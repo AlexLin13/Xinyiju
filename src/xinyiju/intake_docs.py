@@ -15,7 +15,9 @@ import posixpath
 import re
 import unicodedata
 import zlib
+from codecs import getincrementaldecoder
 from html.entities import html5
+from itertools import islice
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
@@ -104,33 +106,197 @@ _COMMON = set(
 )
 
 
-def decode_text(raw: bytes) -> str:
-    """认得准才读：UTF-8、带记号的 UTF-16、确实像中文的 GB18030。其余一律请读者另存，不许静默乱码。"""
-    refuse = "认不准这个 TXT 是什么编码，硬读会变成乱码。请用记事本打开，“另存为”时编码选 UTF-8 再交来。"
+UTF8, GB18030 = "utf-8", "gb18030"  # 读者选定的编码只有这两个值，随书存的也是它们
+ENCODING_NAMES = {UTF8: "UTF-8", GB18030: "GB18030（中文旧编码，含 GBK、GB2312）", "utf-16": "UTF-16", "utf-32": "UTF-32"}
+_UNSURE = "认不准这个 TXT 是什么编码，硬读会变成乱码。请用记事本打开，“另存为”时编码选 UTF-8 再交来。"
+_SIGNED = ((b"\xff\xfe\x00\x00", "utf-32"), (b"\x00\x00\xfe\xff", "utf-32"), (b"\xff\xfe", "utf-16"), (b"\xfe\xff", "utf-16"),
+           (b"\xef\xbb\xbf", UTF8))  # 四字节的记号要先认，它的头两字节和 UTF-16 的一样
+
+MAX_PIECES = 6  # 摆给读者看几处
+MAX_COUNTED = 1000  # 差异最多数到这么多处，再多只说“以上”
+_BESIDE = 24  # 每处前后各带多少字
+_PIECE = 48  # 每处最多解多少字节
+_LOOKED = 20_000  # 判断像不像字时最多看多少处，看完还说不准就问
+
+
+class Piece(NamedTuple):
+    """两种读法读得不同的一处。前后文是两种读法都一样的字；readings 的次序和 options 一样。"""
+
+    before: str
+    readings: tuple[str, str]
+    after: str
+
+
+class TextLook(NamedTuple):
+    """这份 TXT 该怎么读。needs_choice 为真时 encoding 是空串：程序不替读者选，也不先勾一个。"""
+
+    needs_choice: bool
+    encoding: str
+    options: tuple[str, ...]  # 读得通、可以选的编码；界面名在 ENCODING_NAMES
+    pieces: tuple[Piece, ...]
+    total: int  # 一共几处不同
+    more: bool  # 真：不止 total 处
+
+
+class NeedsEncoding(CannotTake):
+    """两种编码都读得通、读出来又不一样，要读者选。look 是给页面对照用的资料。"""
+
+    def __init__(self, look: TextLook) -> None:
+        super().__init__("这个 TXT 按 UTF-8 和按 GB18030 都读得通，读出来的字却不一样，程序不替你猜。请对照着选一种；"
+                         "也可以用记事本打开，确认字都对，“另存为”时编码选“带有 BOM 的 UTF-8”再交来。")
+        self.look = look
+
+
+# GB18030 里连着的一串非 ASCII 字。它的第二个字节可以是 ASCII，所以要整字地认；占有量词不回头，几十 MB 也不堆栈。
+_GB_RUN = re.compile(rb"(?:[\x81-\xfe][0-9][\x81-\xfe][0-9]|[\x81-\xfe][\x40-\x7e\x80-\xfe])++")
+_LATIN = "A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff"
+_ACCENTED = re.compile("[\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017f\u1e00-\u1eff]")
+_HEAD, _TAIL = re.compile(f"[{_LATIN}]*$"), re.compile(f"[{_LATIN}]*")
+# 希腊、西里尔（只算现代字母）、亚美尼亚、希伯来、阿拉伯、印度到泰老、格鲁吉亚、谚文：同一种字母连着三个以上算一个词
+_OTHER_WORD = re.compile("|".join(f"[{r}]{{3,}}" for r in (
+    "\u0386-\u03ce", "\u0400-\u045f", "\u0531-\u0587", "\u05d0-\u05ea", "\u0620-\u0652", "\u0900-\u0dff", "\u0e01-\u0eff", "\u10a0-\u10ff", "\uac00-\ud7a3")))
+# 弯引号、破折号、省略号，日文假名和标点，全角标点：按 GB18030 读，头一个字必是“鈥銆銇銈銉锛锝”这类不成话的字
+_MARKS = re.compile("[\u2010-\u203a\u3001-\u30ff\uff01-\uff5e]")
+
+
+def _even(word: str) -> bool:
+    """大小写像一个词：全小写、只有头一个大写，或者全大写。没有大小写的文字也算。"""
+    return word[1:] == word[1:].lower() or word == word.upper()
+
+
+def _surely_utf8(text: str, other: str) -> bool:
+    """两种都读得通时，UTF-8 这一种像不像字、GB18030 那一种像不像乱码。有一条说得准才放过；说不准交回假。"""
+    chars = set(text)
+    if any(unicodedata.category(c) in ("Cn", "Co") or "\x80" <= c <= "\x9f" for c in chars):
+        return False
+    rare = 0  # GB18030 那种读法里，不在 GB2312 常用字符集里的字有几个
+    for c in set(other):
+        try:
+            c.encode("gb2312")
+        except UnicodeEncodeError:
+            rare += 1
+    # 一、中日文和弯引号
+    if rare:
+        if any(_MARKS.match(c) for c in chars):
+            return True
+        han = [c for c in chars if "\u4e00" <= c <= "\u9fff"]
+        known = sum(c in _COMMON for c in han)
+        if len(han) >= 2 and known == len(han) or len(han) >= 4 and known >= 0.4 * len(han) or len(han) >= 8 and rare >= 3:
+            return True
+    # 二、俄文、希腊文、阿拉伯文、朝鲜文等：两个以上不同的词
+    if rare >= 3:
+        words: set[str] = set()
+        for match in islice(_OTHER_WORD.finditer(text), _LOOKED):
+            word = match[0][:40]
+            if len(set(word)) >= 3 and _even(word):
+                words.add(word)
+                if len(words) == 2:
+                    return True
+    # 三、带重音的西文：两种以上重音字母，落在两个以上不同的词里，至少一处两边都是字母（按 GB18030 读就是词中间夹着汉字）
+    letters: set[str] = set()
+    latin: set[str] = set()
+    wedged = False
+    for match in islice(_ACCENTED.finditer(text), _LOOKED):
+        at, end = match.span()
+        head, tail = _HEAD.search(text[max(0, at - 30):at])[0], _TAIL.match(text[end:end + 30])[0]  # type: ignore[index]
+        word = head + match[0] + tail
+        if max(len(head), len(tail)) == 30 or not _even(word) or not re.search("[A-Za-z]", word):  # 看不全的长词不算
+            continue
+        letters.add(match[0].lower())
+        if len(latin) < 2:
+            latin.add(word.lower())
+        wedged = wedged or head[-1:].isascii() and tail[:1].isascii() and bool(head and tail)
+        if wedged and len(letters) >= 2 and len(latin) == 2:
+            return True
+    return False
+
+
+def _pieces(raw: bytes) -> tuple[tuple[Piece, ...], int, bool]:
+    """两种读法不同的地方：前几处的对照，一共几处，是不是还有更多。同样的一处只摆一次。"""
+    pieces: list[Piece] = []
+    runs = list(islice(_GB_RUN.finditer(raw), MAX_COUNTED + 1))
+    for number, run in enumerate(runs[:MAX_COUNTED]):
+        if len(pieces) == MAX_PIECES:
+            break
+        start, end = run.span()
+        back = max(runs[number - 1].end() if number else 0, start - _BESIDE)
+        ahead = min(runs[number + 1].start() if number + 1 < len(runs) else len(raw), end + _BESIDE)
+        bit = raw[start:min(end, start + _PIECE)]
+        cut = "…" if end - start > _PIECE else ""
+        before = re.split("[\r\n]", raw[back:start].decode("ascii"))[-1]
+        after = re.split("[\r\n]", raw[end:ahead].decode("ascii"))[0]
+        piece = Piece(before, tuple(getincrementaldecoder(e)().decode(bit) + cut for e in (UTF8, GB18030)), after)
+        if piece not in pieces:
+            pieces.append(piece)
+    return tuple(pieces), min(len(runs), MAX_COUNTED), len(runs) > MAX_COUNTED
+
+
+def _read(raw: bytes, encoding: str) -> str | None:
     try:
-        if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
-            text = raw.decode("utf-32")
-        elif raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-            text = raw.decode("utf-16")
-        else:
-            try:
-                text = raw.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                text = raw.decode("gb18030")
-                high = [c for c in text if ord(c) > 127]
-                if sum(c in _COMMON for c in high) < 0.4 * len(high):
-                    raise CannotTake(refuse) from None
+        return raw.decode("utf-8-sig" if encoding == UTF8 else encoding)
     except UnicodeDecodeError:
-        raise CannotTake(refuse) from None
-    if re.search("[\x00-\x08\x0e-\x1a\x1c-\x1f]", text):
+        return None
+
+
+def _look(raw: bytes, chosen: str) -> tuple[TextLook, str]:
+    """看清楚该怎么读，连同读出来的字。要读者选的时候字是空串。"""
+    if chosen not in ("", UTF8, GB18030):
+        raise CannotTake("选的编码不认识，只能选 UTF-8 或 GB18030。")
+    signed = next((name for mark, name in _SIGNED if raw.startswith(mark)), "")
+    if signed:
+        if chosen and chosen != signed:
+            raise CannotTake(f"这个 TXT 开头写明了是 {signed.upper()}，不能按 {chosen.upper()} 读。")
+        text = _read(raw, signed)
+        if text is None:
+            raise CannotTake(_UNSURE)
+        return TextLook(False, signed, (signed,), (), 0, False), text
+    if raw.isascii():
+        return TextLook(False, chosen or UTF8, (UTF8, GB18030), (), 0, False), raw.decode("ascii")
+    text, other = _read(raw, UTF8), _read(raw, GB18030)
+    if text is None and other is not None:  # 只剩 GB18030：确实像中文才认
+        high = [c for c in other if ord(c) > 127]
+        if sum(c in _COMMON for c in high) < 0.4 * len(high):
+            other = None
+    if text is None and other is None:
+        raise CannotTake(_UNSURE)
+    if chosen and (text if chosen == UTF8 else other) is None:
+        raise CannotTake(f"这个 TXT 按 {chosen.upper()} 读不通，硬读会变成乱码。请换另一种读法。")
+    if text is None or other is None or text == other:
+        encoding = chosen or (GB18030 if text is None else UTF8)
+        return TextLook(False, encoding, (encoding,), (), 0, False), text if text is not None else other  # type: ignore[return-value]
+    pieces, total, more = _pieces(raw)
+    encoding = chosen or (UTF8 if _surely_utf8(text, other) else "")
+    look = TextLook(not encoding, encoding, (UTF8, GB18030), pieces, total, more)
+    return look, {UTF8: text, GB18030: other}.get(encoding, "")
+
+
+def _plain(raw: bytes, chosen: str) -> tuple[TextLook, str]:
+    """同上，再挡掉不是文字的和一个字也没有的。"""
+    look, text = _look(raw, chosen)
+    # 控制符是 ASCII，两种读法里都在原处，不必等读者选完再说
+    if re.search(rb"[\x00-\x08\x0e-\x1a\x1c-\x1f]", raw) if look.needs_choice else re.search("[\x00-\x08\x0e-\x1a\x1c-\x1f]", text):
         raise CannotTake("这个文件里有不是文字的内容（也可能是没带记号的 UTF-16）。请以 UTF-8 纯文本另存后再交来。")
-    if not text.strip():
+    if not look.needs_choice and not text.strip():
         raise CannotTake("这个 TXT 里一个字也没有。")
+    return look, text
+
+
+def look_text(raw: bytes, encoding: str = "") -> TextLook:
+    """只看不改：这份 TXT 要不要读者选编码、两种读法差在哪。encoding 是读者已经选定的，空串＝没选。办不了抛 CannotTake。"""
+    return _plain(raw, encoding)[0]
+
+
+def decode_text(raw: bytes, encoding: str = "") -> str:
+    """认得准才读：UTF-8、带记号的 UTF-16、确实像中文的 GB18030。两种都读得通又说不准，抛 NeedsEncoding 请读者选；
+    别的一律请读者另存，不许静默乱码。encoding 是读者选定的，读不通就拒绝，不改用别的。"""
+    look, text = _plain(raw, encoding)
+    if look.needs_choice:
+        raise NeedsEncoding(look)
     return text
 
 
-def text_items(raw: bytes, root: Path) -> tuple[list[Item], list[str]]:
-    text = decode_text(raw).replace("\r\n", "\n").replace("\r", "\n")
+def text_items(raw: bytes, root: Path, encoding: str = "") -> tuple[list[Item], list[str]]:
+    text = decode_text(raw, encoding).replace("\r\n", "\n").replace("\r", "\n")
     body = []
     for number, chunk in enumerate(text.split("\f")):
         # 一行一个 p：空行、缩进、制表原样留着；换页符另起一页
