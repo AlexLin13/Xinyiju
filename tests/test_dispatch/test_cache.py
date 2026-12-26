@@ -319,9 +319,10 @@ class Tampered(Cached):
     def test_changed_after_the_hold_is_not_sent(self) -> None:
         store, wire, disp = self.open(cap=9 * HOLD, orders=2)
         claimed = disp.claim_next_attempt()
-        with mock.patch.object(deepseek, "_RULES", deepseek._RULES + "多一句。"):
+        with mock.patch.object(deepseek, "_RULES", deepseek._RULES[::-1]):  # 一样长，占额那道闸看不出来
             disp.execute_claimed_attempt(claimed)
         self.assertEqual((wire.opened, mg.tally(mg.ledger(store), [], "USD").total), (0, 0))
+        self.assertIn("对不上", self.why(store))
 
     def test_signed_but_no_longer_possible_stops_instead_of_switching(self) -> None:
         """签了用缓存，服务说明却说用不成了：停下来问，不悄悄改走普通办法。"""

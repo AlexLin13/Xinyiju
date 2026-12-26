@@ -92,9 +92,23 @@ class TheSameBookTwice(ApiBookCase):
         with mock.patch.object(offline_service, "reply_of", keeps):
             said = self.tell("委托", self.pdf, book, "--型号", REF, "--上限", "9M", "--金额", "60", "--试读", 1, *cache, code=7)
             self.assertIn("各道工序交给谁", said)
+            self.after_trial(name)
             self.confirm(book, "开工单", "--上限", "9M", code=7)
             self.confirm(book, "报价", "--缺页", "照做", code=0)
         return book, seen, keeps
+
+    def after_trial(self, name: str) -> None:
+        """试读以后的单子：建议照试读的结果重看过，变了哪几道说得出；看单子不发，也不改派单。"""
+        sent = len(self.service.received)
+        deal = workbench.Desk(workbench.Shelf(self.shelf)).ask({"what": "deal", "book": name})
+        json.dumps(deal, ensure_ascii=False)
+        rows = {r["process"]: r for r in deal["advice"]["rows"]}
+        self.assertEqual([p["model"] for p in deal["advice"]["traits"]["trial"]["pages"]], [REF])
+        self.assertEqual({r["current"] for r in rows.values()}, {REF})
+        for x in deal["advice"]["changed"]:
+            self.assertNotEqual(x["before"], x["after"])
+        self.assertTrue(deal["cache"]["can"])
+        self.assertEqual(len(self.service.received), sent)
 
     def account(self, book: Any, seen: Arrivals, keeps: Keeps) -> int:
         """产品的账和手算的账；手算只看假服务自己报的用量。"""
