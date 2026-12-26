@@ -67,6 +67,7 @@ CONNECTOR_NAME, MODEL_NAME = "fake_main", "fake-m1"
 FRONT_CONNECTOR = "fake_front"  # 分阶段办的样书用的模拟连接
 NO_SECOND = "不用"  # --更强型号 这样写就是不换
 NO_PER = "不另选"  # --工序型号 这样写就是各道都用默认的
+CACHE_WORDS = {"on": "用", "off": "不用"}  # --缓存，见 cache_policy
 BUDGET_MICROS = 10_000_000
 WRITER_LOCK = "book_writer"
 LOCK_TRIES, LOCK_PAUSE = 8, 0.05
@@ -350,6 +351,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     if action in ("委托", "开工单", "确认开工", "报价", "确认报价", "换服务", "确认换服务"):
         parser.add_argument("--金额", dest="money", type=money_guard.typed)  # 金额保护；不写就是照旧
         parser.add_argument("--工序型号", dest="per", nargs="+")
+        parser.add_argument("--缓存", dest="cache", choices=tuple(CACHE_WORDS.values()))
         parser.add_argument("--型号", dest="model")
         parser.add_argument("--更强型号", dest="second")  # 只在读页复看仍拿不准时换它再看一次
     if action == "委托":
@@ -858,7 +860,10 @@ class _App:
             raise Halt(REFUSED, f"这份原书只有 {count} 页，没有第 {pages[-1]} 页。没有建书。")
         trial = len(args.wanted) or args.trial
         seen = scenes.before_opening(plan, len(pages), trial, cap, rates=connections.rates, trial_translate=args.try_translate, largest_bound=api_connector.largest_bound)
-        guess = "\n".join(f"{x}。" for x in [*seen["words"], f"照你填的价，前期{seen['cost']['early']['money']['words']}", *plans.words(plan)])
+        from . import app_deal
+
+        guess = "\n".join([*(f"{x}。" for x in [*seen["words"], f"照你填的价，前期{seen['cost']['early']['money']['words']}", *plans.words(plan)]),
+                           *app_deal.advice_words(app_deal.advised(plan, seen["estimates"]["whole"], taken.pdf, pages))])
         if cap is None:
             raise Halt(REFUSED, f"请写明这本书最多准用多少 Token，例如 --上限 {seen['suggest_cap']}。没有建书。\n{guess}")
         self.say("\n".join([*taken.notes, guess]))
@@ -1419,7 +1424,7 @@ def _second(args: argparse.Namespace) -> str | None:
 
 def _plan_asked(args: argparse.Namespace, store: BookStore | None) -> dict[str, Any] | None:
     """读者点的派单。哪一样没提就照书里现在的；都没提交回空。工序型号要写就写全，写“不另选”是都用默认。"""
-    if args.model is None and args.second is None and args.per is None:
+    if args.model is None and args.second is None and args.per is None and args.cache is None:
         return None
     was = (plans.current(store) if store is not None else None) or {"default": "", "processes": {}, "second": ""}
     per = was["processes"] if args.per is None else {}
@@ -1429,7 +1434,8 @@ def _plan_asked(args: argparse.Namespace, store: BookStore | None) -> dict[str, 
             if not mark or not ref:
                 raise Halt(REFUSED, f"--工序型号 要写成 工序=连接号/型号名，或者 {NO_PER}。什么都没有动。")
             per[name] = ref
-    return {"default": args.model or was["default"], "processes": per, "second": was["second"] if args.second is None else _second(args)}
+    cache = {"cache": next(k for k, v in CACHE_WORDS.items() if v == args.cache)} if args.cache else {}
+    return {"default": args.model or was["default"], "processes": per, "second": was["second"] if args.second is None else _second(args), **cache}
 
 
 def _asked(args: argparse.Namespace, money: pricing.Money, store: BookStore | None = None) -> dict[str, Any]:
@@ -1543,7 +1549,8 @@ def _quote_words(offer: dict[str, Any]) -> list[str]:
 def _plan_typed(plan: dict[str, Any]) -> list[str]:
     """派单写成命令：三样都写全。"""
     return ["--型号", plan["default"], "--更强型号", plan["second"] or NO_SECOND, "--工序型号",
-            *([f"{k}={v}" for k, v in plan["processes"].items()] or [NO_PER])]
+            *([f"{k}={v}" for k, v in plan["processes"].items()] or [NO_PER]),
+            *(["--缓存", CACHE_WORDS["on" if plan["cache"] else "off"]] if "cache" in plan else [])]
 
 
 def _cannot_words(why: list[str]) -> list[str]:

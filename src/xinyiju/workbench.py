@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import book_app, bookshelf
 from .d_deliver import open_page, read_snapshot
-from . import about, apart, app_annex, app_connect, app_ledger, connections, credentials, e_publish, e_state, e_store, front_desk, money_guard, page_images, pricing, quote, r_review, tryout, unanswered
+from . import about, apart, app_annex, app_connect, app_ledger, cache_policy, connections, credentials, e_publish, e_state, e_store, front_desk, model_advice, money_guard, page_images, pricing, quote, r_review, tryout, unanswered
 from . import plan as plans
 from .fake_answers import load_answers
 from .fake_book import default_ledger_path
@@ -313,6 +313,11 @@ class Desk:
             except ValueError as exc:
                 raise Refused(f"{exc}。") from exc
             models, granted = list(pricing.models(store)), store.get_book_meta()["budget_limit_micros"]
+            if offer.get("plan"):
+                from . import app_deal
+
+                est = offer.get("whole_estimate") or offer["estimate"]
+                offer |= {"cache": cache_policy.outlook(offer["plan"], est, app_deal._at_once(store)), "advice": model_advice.for_book(store, offer["plan"], est, offer["pages"])}
         offer.pop("basis")
         money = pricing.money_of(offer["price"])
         if money is pricing.TOKEN:

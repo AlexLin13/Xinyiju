@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import commission as cm
-from . import connections, decisions
+from . import cache_policy, connections, decisions
 from .registry import FOUNDATION_PROCESS_NAMES, PROCESS_MODEL_SLOTS, PROCESS_REGISTRY, READING_REVIEW_SECOND_MODEL_KEY, SAME_MODEL_AS
 
 SERVICE = cm.SERVICE
@@ -67,7 +67,7 @@ def make(given: dict[str, Any] | None, store: Any = None) -> dict[str, Any]:
         raise ValueError(f"更强型号“{second}”不能看图，复看用不了")
     if second and second == model_for(made, "reading_review"):
         raise ValueError(f"更强型号和平时复看用的 {second} 一样，等于没选；要选就选另一个，不换就空着")
-    return made
+    return {**made, **cache_policy.choose(given, was, facts)}
 
 
 def sends_to(plan: dict[str, Any]) -> list[dict[str, Any]]:

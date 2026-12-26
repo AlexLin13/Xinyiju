@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from . import api_pace as pace
 from . import api_protocols as protocols
-from . import connections, deepseek, money_guard, pricing
+from . import cache_policy, connections, deepseek, money_guard, pricing
 from .connector import (
     Bound,
     CannotSend,
@@ -239,9 +239,9 @@ class ApiConnector(ModelConnector):
             raise CannotSend("先前有一件的用量超过了发出以前算的最高数，算上限的办法靠不住了，这本书不再用真连接发。"
                              "再点继续也不会发，要等程序换了算法。请把书夹留着交给修程序的人看；看进度、自己动手改书、出网页都不受影响")
         self._secret(fact)
-        return self._measure(fact, request, expected)
+        return self._measure(fact, request, expected, choosing=True)
 
-    def _measure(self, fact: dict[str, Any], request: ConnectorRequest, expected: dict[str, int] | None = None) -> Bound:
+    def _measure(self, fact: dict[str, Any], request: ConnectorRequest, expected: dict[str, int] | None = None, *, choosing: bool = False) -> Bound:
         system, parts = self._compose(request)
         texts = [system, *(p for p in parts if isinstance(p, str))]
         sizes = self._look(fact, [p for p in parts if isinstance(p, deepseek.Picture)], sum(6 * len(t) for t in texts))
@@ -252,7 +252,18 @@ class ApiConnector(ModelConnector):
             sent = sum(map(deepseek.fit_tokens, texts)) + pictures
             back = min(output, _EXPECTED_OUT.get(request.process_name, 1500))
             expected.update(requests=1, tokens=sent + back, input_tokens=sent, output_tokens=back)
-        return Bound(most, output, most + output)
+        return Bound(most, output, most + output, self._caching(fact, request, system) if choosing else None)
+
+    def _caching(self, fact: dict[str, Any], request: ConnectorRequest, system: str) -> dict[str, Any] | None:
+        """这一件带不带缓存断点。签过的办法现在用不成了、价和签的时候不一样了，都不发：改回普通办法也是换方案，要读者重新看过。"""
+        terms = cache_policy.signed(self._store, request.model_name)
+        if terms is None:
+            return None
+        if words := cache_policy.unsupported(fact):
+            raise CannotSend(f"你确认过用缓存，可是{words}，没有发送。请给本书换一次型号确认单，选不用缓存或者换个型号")
+        if cache_policy.stale(terms, self._rates(request.model_name)):
+            raise CannotSend(f"{request.model_name} 现在填的价和你确认缓存办法时的不一样了，没有发送。请给本书换一次型号确认单，照新价再看一遍；也可以选不用缓存")
+        return cache_policy.decide(self._store, terms, fact, request, system, self._clock())
 
     def _look(self, fact: dict[str, Any], pictures: list[Any], total: int) -> list[tuple[int, int] | None]:
         """占额以前照登记的大小和文件开头核每张图，交回各自的宽高。超了就停，不缩图。真字节发的时候再核一遍。"""
@@ -306,8 +317,10 @@ class ApiConnector(ModelConnector):
 
     # --- 发 ---
 
-    def _body(self, fact: dict[str, Any], request: ConnectorRequest, output: int) -> bytes:
+    def _body(self, fact: dict[str, Any], request: ConnectorRequest, output: int, cache: dict[str, Any] | None) -> bytes:
         system, parts = self._compose(request)
+        if cache is not None and cache["prefix"] != cache_policy.prefix(fact, system):
+            raise CannotSend("过闸以后说明、型号或者地址变了，和占额时定的缓存办法对不上，没有发送")
         loaded: list[Any] = []
         for p in parts:
             if isinstance(p, str):
@@ -320,8 +333,10 @@ class ApiConnector(ModelConnector):
             if kind is None:
                 raise CannotSend(f"{p.words}不是能发的图片格式，没有发送")
             loaded.append((kind, data))
-        body = protocols.encode(fact, system, loaded, output)
-        if money_guard.current(self._store) and (extra := protocols.unpriced(body)):
+        body = protocols.encode(fact, system, loaded, output, **({"cached": True} if cache is not None else {}))
+        if protocols.marks_wrong(body, cache is not None):
+            raise CannotSend("请求里的缓存标记和占额时定的对不上，没有发送。这是程序的毛病，请把书夹留着交给修程序的人看")
+        if money_guard.current(self._store) and (extra := protocols.unpriced(body, cached=cache is not None)):
             raise CannotSend(f"请求里带了占额没有算进去的计费项（{'、'.join(extra)}），开着金额保护，没有发送。这是程序的毛病，请把书夹留着交给修程序的人看")
         if len(body) > protocols.MAX_BODY[fact["protocol"]]:
             raise CannotSend(f"这一步的材料有 {len(body) // 1024 // 1024} 兆，超过一次能发的大小，没有发送")
@@ -338,7 +353,8 @@ class ApiConnector(ModelConnector):
             if why := money_guard.stray(self._store, attempt, bound):
                 raise CannotSend(why)
             secret = self._secret(fact)
-            body = self._body(fact, request, bound.output_tokens)
+            cache = cache_policy.reserved(self._store, attempt)  # 带不带照过闸时记下的，不照这一刻重算
+            body = self._body(fact, request, bound.output_tokens, cache)
             path = protocols.path(fact)
             headers = {**protocols.headers(fact, secret.reveal()), "Content-Length": str(len(body)), "Connection": "close"}
         except CannotSend as exc:
@@ -371,7 +387,7 @@ class ApiConnector(ModelConnector):
             self._told_to_wait(pacer, fact, request, limits, retry)
         try:
             # 对方要是把钥匙抄回了回件里，进库以前抹掉
-            response = self._read(request, fact, bound, status, data.replace(secret.reveal().encode(), b"[key]"))
+            response = self._read(request, fact, bound, status, data.replace(secret.reveal().encode(), b"[key]"), cache is not None)
         except Exception as exc:  # noqa: BLE001 - 已经发出去的，看不懂就是结果不明；异常的原话可能带着回件，不留
             response = deepseek.unsent(attempt, "no_response", f"收到的回件看不懂（{type(exc).__name__}）")
         if response.status != "ok":
@@ -415,7 +431,7 @@ class ApiConnector(ModelConnector):
             pace.note(self._store, request.order_id, request.attempt_id, pace.LIMITED,
                       {"connection": fact["connection"], "base": fact["base"], "until": until})
 
-    def _read(self, request: ConnectorRequest, fact: dict[str, Any], bound: Bound, status: int, data: bytes) -> ConnectorResponse:
+    def _read(self, request: ConnectorRequest, fact: dict[str, Any], bound: Bound, status: int, data: bytes, cached: bool = False) -> ConnectorResponse:
         attempt, who = request.attempt_id, fact["label"]
         if verdict := _verdict(status, data):
             self._heard(fact, verdict)
@@ -430,7 +446,7 @@ class ApiConnector(ModelConnector):
                 return deepseek.unsent(attempt, "no_response", f"{who} 限流（状态 429），未能确认这一件办没办，保留占额，不自动重发。"
                                        "接着办以前可以把同时发几件调小")
             return deepseek.unsent(attempt, "no_response", f"{who} 出了故障或未证明未受理（状态 {status}），说不清这一件办没办")
-        reply = protocols.decode(fact, data)
+        reply = protocols.decode(fact, data, cached=cached)
         if reply.problem:
             return ConnectorResponse(attempt, "no_response", error_message=f"{who}：{reply.problem}",
                                      provider_request_id=reply.request_id)

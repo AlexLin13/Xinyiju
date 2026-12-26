@@ -9,7 +9,8 @@
 
 算钱只用整数，单位是纳元（10⁻⁹ 元），每一项向上取整。只对能证明上界的组合开放：官方 Anthropic 地址上的两个型号，
 依据见 https://platform.claude.com/docs/en/about-claude/pricing （2026-12-25 核）：整个上下文内同价；思考算在输出里；
-工作区可以指定在美国推理，全部加价 1.1 倍，所以占额一律乘 1.1。请求里不带缓存标记、工具、快速模式，这几样照样防着。
+工作区可以指定在美国推理，全部加价 1.1 倍，所以占额一律乘 1.1。请求里不带工具、快速模式；缓存标记只认 cache_policy 过闸时定下的
+那一处，它的写价本来就在占额里（取最贵的一档）。别的照样防着。
 """
 
 from __future__ import annotations
@@ -89,6 +90,11 @@ def nano_of(value: Any) -> int:
 def full(rates: dict[str, Any] | None) -> bool:
     """五档价是不是都填了。写成零的也不算：真服务没有不收钱的一档，照零算就等于没有保护。"""
     return all(cells((rates or {}).get(k)) for k in PRICES)
+
+
+def tiered(rates: dict[str, Any] | None) -> bool:
+    """价分档：整件多大就按哪一档收。上界没有照档算过，不拿头一档的价充数。"""
+    return bool((rates or {}).get("tiers"))
 
 
 def lacking(rates: dict[str, Any] | None) -> list[str]:
@@ -392,6 +398,8 @@ def gate(store: Any, model: str, connector: Any, bound: Any) -> Verdict:
         filled = connector.rates(model)
     except ValueError as exc:  # 连接表读不出来：不知道价变没变，当成变了
         return Verdict(why=f"现在填的价读不出来，没有再发：{exc}")
+    if tiered(filled):
+        return Verdict(why=f"{model} 现在填的价分档，证明不了最多花多少，没有再发。请核对所填的价，或者解除金额保护")
     if not same_price(price, filled):
         return Verdict(why=f"{model} 现在填的价和你签金额保护时的不一样了。发过的件照当时的价记着；往下要照新价，请重新看过再签")
     try:
@@ -474,6 +482,7 @@ def eligible(plan: dict[str, Any] | None, store: Any = None, *, rates: Callable[
     prices = {ref: rates(ref) for ref in sorted(plan["services"])}
     why += list(dict.fromkeys(w for f in plan["services"].values() if (w := supported(f))))
     why += [f"{ref} 还没有填齐：缺{'、'.join(lacking(p))}价（五档都要，缓存写分五分钟和一小时）" for ref, p in prices.items() if not supported(plan["services"][ref]) and not full(p)]
+    why += [f"{ref} 的价分档，证明不了最多花多少" for ref, p in prices.items() if tiered(p)]
     kinds = {currency_of(p) for p in prices.values() if p}
     if len(kinds) > 1:
         why.append(f"几个型号填的不是一种币（{'、'.join(sorted(kinds))}），不能相加")

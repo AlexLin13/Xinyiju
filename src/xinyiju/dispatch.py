@@ -2590,6 +2590,7 @@ class BookDispatcher:
                         "part_index": part_index,
                         "service": connector.service(order["model_name"]),  # 这一件照哪份服务说明发的；以后沿用回件要拿它比
                         **({"money": dear.money} if dear.money else {}),  # 金额占额和锁定的价，和发送号一一对应
+                        **({"cache": bound.cache} if bound is not None and bound.cache else {}),  # 带缓存断点的，真发时照这一条核
                     },
                     created_at=now,
                 )

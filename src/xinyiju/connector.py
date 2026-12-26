@@ -173,6 +173,7 @@ class Bound:
     input_tokens: int
     output_tokens: int
     cost_micros: int
+    cache: dict[str, Any] | None = None  # 这一件带缓存断点的话，过闸时要一起记下的，见 cache_policy
 
 
 class CannotSend(Exception):

@@ -158,15 +158,21 @@ _OPENAI_WAYS = {True: {"limit": "max_completion_tokens", "json": True, "detail":
                 False: {"limit": "max_tokens", "json": False, "detail": None}}
 
 
-def encode(fact: dict[str, Any], system: str, parts: list[Any], output: int) -> bytes:
-    """parts 里是字，或者（图片类型，图的字节）。"""
+CACHE_MARK = {"type": "ephemeral", "ttl": "5m"}  # 唯一核过价的写法；放在哪里只有 encode 定
+_CACHE_KEY = b'"cache_control":'  # 正文里的引号都带反斜杠，数得到的只会是真的字段名
+
+
+def encode(fact: dict[str, Any], system: str, parts: list[Any], output: int, *, cached: bool = False) -> bytes:
+    """parts 里是字，或者（图片类型，图的字节）。cached：在说明末尾放一处缓存断点，见 cache_policy；别的一个字不变。"""
     protocol, extra = fact["protocol"], thinking(fact)[0]
+    if cached and protocol != "anthropic":
+        raise CannotSend("这种接口写法没有核过主动缓存，没有发送")
     plain = len(parts) == 1 and isinstance(parts[0], str)
     if protocol == "anthropic":
         content: Any = parts[0] if plain else [
             {"type": "text", "text": p} if isinstance(p, str) else
             {"type": "image", "source": {"type": "base64", "media_type": p[0], "data": _b64(p[1])}} for p in parts]
-        body = {"model": fact["model"], "max_tokens": output, "system": system,
+        body = {"model": fact["model"], "max_tokens": output, "system": [{"type": "text", "text": system, "cache_control": CACHE_MARK}] if cached else system,
                 "messages": [{"role": "user", "content": content}], **extra}
     elif protocol == "gemini":
         made = [{"text": p} if isinstance(p, str) else {"inlineData": {"mimeType": p[0], "data": _b64(p[1])}} for p in parts]
@@ -192,9 +198,20 @@ def encode(fact: dict[str, Any], system: str, parts: list[Any], output: int) -> 
 _PRICED = frozenset({"model", "max_tokens", "system", "messages", "output_config", "thinking"})
 
 
-def unpriced(body: bytes) -> list[str]:
-    """编码好的 Anthropic 请求里，金额保护没有算过价的项：最外层认不得的，和哪一层里的缓存标记。"""
+def marks_wrong(body: bytes, cached: bool) -> bool:
+    """断点的个数和定下的对不上：没说要带的一处也不许有，说了要带的正好一处。"""
+    return body.count(_CACHE_KEY) != cached
+
+
+def unpriced(body: bytes, *, cached: bool = False) -> list[str]:
+    """编码好的 Anthropic 请求里，金额保护没有算过价的项：最外层认不得的，和哪一层里的缓存标记。
+
+    cached：过闸时核过价的那一处断点（说明末尾、五分钟）不算；位置、期限差一点，或者另外还有，照样算。
+    """
     told = json.loads(body)
+    system = told.get("system")
+    if cached and isinstance(system, list) and len(system) == 1 and system[0] == {"type": "text", "text": system[0].get("text"), "cache_control": CACHE_MARK}:
+        told["system"] = system[0]["text"]
     found, rest = sorted(set(told) - _PRICED), [told.get("system"), told.get("messages")]
     while rest:
         value = rest.pop()
@@ -283,7 +300,8 @@ class _Untrusted(Exception):
     pass
 
 
-def decode(fact: dict[str, Any], data: bytes) -> Reply:
+def decode(fact: dict[str, Any], data: bytes, *, cached: bool = False) -> Reply:
+    """cached：这一件带了缓存断点，回件必须写明写了几个、读了几个；没写的不当零。"""
     try:
         reply = parse_json(data)
     except (ValueError, RecursionError):
@@ -308,6 +326,8 @@ def decode(fact: dict[str, Any], data: bytes) -> Reply:
         if doubled(made.raw_usage) or (isinstance(reply, _Twice) and usage_key in reply.names):
             raise _Untrusted("同一项写了两遍而且不一样")
         made.counts = _counts(protocol, made.raw_usage)
+        if cached and (lost := [k for k in ("cache_creation_input_tokens", "cache_read_input_tokens") if made.raw_usage.get(k) is None]):
+            raise _Untrusted(f"带了缓存断点，却没有报 {'、'.join(lost)}")
         if made.counts["input"] + made.counts["cache_read"] + made.counts["cache_write"] <= 0:
             raise _Untrusted("输入用量为零")
         if has_output and made.counts["output"] <= 0:

@@ -81,6 +81,7 @@ def take_apart(path: str, body: dict[str, Any]) -> dict[str, Any]:
         model = body["model"]
         if path.endswith("/messages"):
             protocol, system, content = "anthropic", body["system"], body["messages"][0]["content"]
+            system = system if isinstance(system, str) else "".join(b["text"] for b in system)  # 带缓存断点的写成一块
         else:
             protocol, system, content = "openai", body["messages"][0]["content"], body["messages"][1]["content"]
         for p in [{"type": "text", "text": content}] if isinstance(content, str) else content:
