@@ -113,7 +113,7 @@ def _marking(folder: Path) -> Iterator[BookStore]:
 
 def everywhere(register: bookshelf.Register, library: Path, words: str, *, limit: int = 5) -> dict[str, Any]:
     """在登记的每一本和图书馆里找。只给读者在本机看，不进任何派工单。没查成的写明，不当成没有。"""
-    check_words(words)
+    words = check_words(words)
     books, missed = [], []
     for row in register.rows():
         if row["book"] is None:
@@ -147,7 +147,7 @@ def _case_state(store: BookStore) -> dict[str, Any]:
     given = casebook.granted(store)
     sent = store.conn.execute("SELECT 1 FROM send_attempts a JOIN work_orders o USING (order_id) "
                               "WHERE o.process_name = 'overview' LIMIT 1").fetchone() is not None
-    notes = ["旧案只在通书那一步给模型参考。"]
+    notes = ["翻译案例只在通书那一步给模型参考。"]
     if cm.current(store) is None:
         notes = ["这本书是一路办到底的，没有通书这一步，准了也用不上。"]
     elif sent:

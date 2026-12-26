@@ -27,7 +27,7 @@ USABLE, CORRECTED, WITHDRAWN = "可用", "已更正", "已撤回"
 FIELDS = {"problem": "问题", "practice": "做法", "lesson": "教训", "conditions": "适用条件"}
 INDEX_FILE = "目录.md"
 MAX_FIELD, MAX_QUOTE, MAX_GRANTED = 1000, 120, 10
-OUTSIDE_WORDS = "外送禁用：这本书连的是外部服务，旧案不带出去"
+OUTSIDE_WORDS = "外送禁用：这本书连的是外部服务，翻译案例不带出去"
 _FILE_RE = re.compile(r"C\d{4,}\.md")
 _SOURCE = {"book_id": "书号", "title": "书名", "other_titles": "别的书名", "web_version": "网页版", "kind": "类别", "artifact_kind": "存在哪里", "object_id": "对象",
            "part": "细目", "place": "位置", "version_id": "依据版本", "digest": "依据校验"}
@@ -276,7 +276,7 @@ def look(library: Path, words: str | None = None, *, copies: Callable[[str], lis
          reading: Callable[[Path], Any]) -> list[dict[str, Any]]:
     """图书馆里的案，照案号。words 给了就只列提到它的。usable 为假的不推荐，why_not 说为什么。"""
     if words is not None:
-        check_words(words)
+        words = check_words(words)
     found: list[tuple[str, Case | None, str]] = []
     for path in _files(library):
         try:
@@ -374,7 +374,7 @@ def _allowed(store: Any) -> tuple[list[tuple[dict[str, Any], dict[str, str]]], l
     if given is None:
         return [], []
     why = OUTSIDE_WORDS if goes_outside(store.get_book_meta()["selected_connector_name"]) else \
-        "这本书自己的识书没有办成，先不看旧案" if scouted(store) is None else \
+        "这本书自己的识书没有办成，先不看翻译案例" if scouted(store) is None else \
         "这个书夹搬过或是拷贝，要在这里重新准一次" if not place.is_here(store, given["book_place"]) else ""
     good, held = [], []
     for ref in given["cases"]:
