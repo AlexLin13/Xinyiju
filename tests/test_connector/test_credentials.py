@@ -236,8 +236,8 @@ class AtTheDesk(KeysCase):
         self.assertEqual([bool(m["last_ok"]) for m in row["models"]], [m["name"] == "deepseek-flash" for m in row["models"]])
         time.sleep(0.001)
         credentials.heard({**fact, "model": "deepseek-v4-pro"}, "no_access")  # 只是这个型号用不了，别的不受牵连
-        self.assertEqual([m["name"] for m in is_("no_model", True, "没有权限用 deepseek-v4-pro", "改选连接", "重新填写")["models"] if m["refused"]], ["deepseek-v4-pro"])
-        for verdict, says in (("refused", "对方拒绝，不是这台电脑读不到"), ("expired", "过期了")):
+        self.assertEqual([m["name"] for m in is_("no_model", True, "没有权限使用 deepseek-v4-pro", "改选连接", "重新填写")["models"] if m["refused"]], ["deepseek-v4-pro"])
+        for verdict, says in (("refused", "对方拒绝，不是这台电脑读不到"), ("expired", "API 密钥已过期")):
             credentials.heard(fact, verdict)
             row = is_("refused", False, says, "重新填写", "改选连接")
             self.assertEqual((row["last_ok"], row["expired"]), (None, verdict == "expired"))

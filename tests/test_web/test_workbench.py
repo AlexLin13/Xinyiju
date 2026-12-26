@@ -153,15 +153,15 @@ class TestThePageItself(unittest.TestCase):
             self.assertNotIn(bad, self.js)
         self.assertNotRegex(self.html + self.js, r"(?i)type[\"'=: ]+password")
         self.assertNotRegex(self.html, r"(?i)<style|<script>| style=| on[a-z]+=")
-        self.assertNotRegex(self.html + self.css + self.js, r"https?://|@import")
+        self.assertNotRegex(self.html + self.css + self.js, r"https?://\S|@import")  # 说“从 https:// 开始填写”的不是网址
 
     def test_usd_estimate_identifies_the_source_of_actual_charges(self) -> None:
-        self.assertIn("折算：${usd}。只供参考，不是厂家实扣。实际扣费看你那家服务的账单", self.js)
+        self.assertIn("按所填费率估算：${usd}。不是实际扣费，实际扣费以服务商账单为准", self.js)
         self.assertIn("hint(usdWords(a.usd))", self.js)
-        self.assertIn("p(usdWords(offer.usd)", self.js)
+        self.assertIn("p(offer.usd ? usdWords(offer.usd) : \"费用未知", self.js)
 
     def test_money_is_named_by_what_the_book_says(self) -> None:
-        for words in ("离线样书", "接收", "花的是真钱", "不是厂家实扣", "压在别的窗口后面", "不补发", "两份可能都要付"):
+        for words in ("离线样书", "接收", "花的是真钱", "不是实际扣费", "压在别的窗口后面", "不再补发", "两次可能都收费"):
             self.assertIn(words, self.js)
 
     def test_every_registered_action_is_wired_and_nothing_else_is_called(self) -> None:

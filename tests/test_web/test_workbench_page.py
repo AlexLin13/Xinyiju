@@ -56,7 +56,7 @@ class TestWorkbenchPage(unittest.TestCase):
                         self.assertRegex(body, rf"(?<![\w$]){re.escape(here or given)}(?![\w$])")
         every = set().union(*gives.values())
         for name, text in SCRIPTS.items():  # 用了没引的，点到那一下才报错
-            bare = re.sub(r"(?m)(?<!:)//.*$|\"(?:[^\"\\]|\\.)*\"", "", re.sub(r"(?s)/\*.*?\*/", "", IMPORT.sub("", text)))
+            bare = re.sub(r"(?m)(?<!:)//.*$|\"(?:[^\"\\\n]|\\.)*\"", "", re.sub(r"(?s)/\*.*?\*/", "", IMPORT.sub("", text)))
             has = {x.strip().split(" as ")[-1] for names, _ in IMPORT.findall(text) for x in names.split(",")} | gives[name] | set(re.findall(r"(?:const|let|function) ([\w$]+)", bare))
             called = set(re.findall(r"(?:(?<![\w$.])|(?<=\.\.\.))([\w$]+)\(", bare)) & every
             with self.subTest(file=name):
