@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -42,6 +43,10 @@ _UNITS_EACH = 10  # 一件约带几个单位，估回件最多留多少时用
 _SHORT_BOOK = ("写导读", "注释导读复审")  # 书不长时每件另带全书译文
 
 
+_TOKENS = re.compile(r"\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.([0-9]+))?\s*([KkMm万]?)\s*(?:[Tt][Oo][Kk][Ee][Nn])?\s*")
+_TIMES = {"": 1, "K": 1_000, "M": 1_000_000, "万": 10_000}
+
+
 @dataclass(frozen=True)
 class Money:
     """这本书的账怎么说。per 是一个单位折账上几格。"""
@@ -51,11 +56,13 @@ class Money:
     real: bool
 
     def words(self, micros: int) -> str:
-        """真钱带上“元”，模拟的只写数，和从前一样。"""
+        """Token 写带千分位的原整数；真钱带上“元”，模拟的只写数。"""
+        if self.per == 1:
+            return f"{micros:,} {self.unit}"
         return self.number(micros) + (f" {self.unit}" if self.real else "")
 
     def rough(self, micros: int) -> str:
-        """估出来的数：真钱进到分，Token 写成 K、M，不摆出算得很准的样子。"""
+        """估出来的数：真钱进到分，Token 写成 K、M，不是整整好的自带“约”。"""
         if self.per == 1:
             from . import tokens  # tokens 也要用本模块的件数表
 
@@ -69,11 +76,11 @@ class Money:
         """读者写的上限折成微元。真钱可以写到分，模拟的要整数。"""
         if amount is None:
             return None
-        if self.per == 1:  # Token：整数，或者 800K、2.5M 这样写
-            times = {"K": 1_000, "M": 1_000_000}.get(amount[-1:].upper(), 1)
-            count = Decimal(amount[:-1] if times > 1 else amount) * times
+        if self.per == 1:  # Token：整数、合规的千分位，或者 800K、2.5M、80万 这样写。收的和网页一样，不替读者改数
+            wrote = _TOKENS.fullmatch(amount.replace("，", ","))
+            count = Decimal(f"{wrote[1].replace(',', '')}.{wrote[2] or 0}") * _TIMES[wrote[3].upper()] if wrote else Decimal(0)
             if count != int(count) or not 0 < count <= 10**12:
-                raise ValueError("上限要写成整数个 Token，或者像 800K、2.5M 这样")
+                raise ValueError("上限要写成整数个 Token，或者像 1,000,000、800K、2.5M、80万 这样")
             return int(count)
         if amount[-1:].upper() in ("K", "M"):
             raise ValueError("K、M 只用在按 Token 算的书上")

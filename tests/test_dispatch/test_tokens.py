@@ -9,7 +9,7 @@ from tests.helpers import make_temp_dir, rmtree_safe
 from types import SimpleNamespace
 from unittest import mock
 
-from xinyiju import app_ledger, plan, tokens
+from xinyiju import app_ledger, plan, pricing, tokens
 from xinyiju.storage import BookStore
 
 PLAN = {"default": "c/big", "processes": {"translate": "c/tr"}, "second": "c/strong", "services": {
@@ -24,11 +24,28 @@ def used(i: int, r: int, w: int, o: int, reasoning: int = 0, rates: dict | None 
 
 class TestShortAndEstimate(unittest.TestCase):
     def test_short(self) -> None:
-        cases = {0: "0", 999: "999", 1000: "1K", 1005: "1.01K", 999994: "999.99K", 999995: "1M", 999999: "1M",
-                 1_000_000: "1M", 1234567: "1.23M", 1_500_000_000: "1500M", -1500: "-1.5K", 999.6: "1K", 0.4: "0", -0.4: "0"}
+        """常规读数和网页同一套：不是整整好的加“约”，舍入会跨到下一档的写 <1M，不写成 1M；空的是未知，不是零。"""
+        cases = {0: "0", 999: "999", 1000: "1K", 1005: "约1.01K", 1240: "1.24K", 85_317: "约85.32K", 999_994: "约999.99K", 999_995: "<1M", 999_999: "<1M",
+                 1_000_000: "1M", 1_000_001: "约1M", 1_234_567: "约1.23M", 1_500_000_000: "1,500M", None: "未知"}
         self.assertEqual({n: tokens.short(n) for n in cases}, cases)
+        inside = {-1500: "-1.5K", -85_317: "约-85.32K", -999_999: "约-1M", 999.6: "1K", 0.4: "0", -0.4: "0", 85_316.7: "约85.32K"}  # 估算里会有小数，超出时会有负数：不许抛错
+        self.assertEqual({n: tokens.short(n) for n in inside}, inside)
         for bad in (True, float("nan"), float("inf")):
             self.assertRaises(ValueError, tokens.short, bad)
+        self.assertEqual([tokens.span(*x) for x in ((165_911, 183_246), (2000, 2000), (1000, 85_317), (85_317, 1_000_000))],
+                         ["约165.91K–183.25K", "2K", "1K–约85.32K", "约85.32K–1M"])
+
+    def test_the_words_and_the_caps_of_a_token_book(self) -> None:
+        """要核对的写带千分位的原整数，估的写短写法；上限收的和网页一样，写错的、换算不成整数的一律不收，不替读者四舍五入。"""
+        self.assertEqual([pricing.TOKEN.words(n) for n in (0, 999, 85_317, 999_999)], ["0 Token", "999 Token", "85,317 Token", "999,999 Token"])
+        self.assertEqual([pricing.TOKEN.rough(n) for n in (999, 85_317, 999_999)], ["999 Token", "约85.32K Token", "<1M Token"])
+        good = {"85317": 85_317, "1,000,000": 1_000_000, "1，000，000": 1_000_000, "800K": 800_000, "1.5m": 1_500_000, "80万": 800_000, "1.2345万": 12_345, "85.317K": 85_317, "1000000000000": 10**12, " 800K Token ": 800_000}
+        self.assertEqual({x: pricing.TOKEN.micros(x) for x in good}, good)
+        for bad in ("", "0", "0K", "1.5", "1.2345K", "10,00", "1,0000", "1,000,00", "-1", "1e6", "1K万", "٣", "1000000000001", "Token"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                pricing.TOKEN.micros(bad)
+        self.assertEqual((pricing.FAKE.words(1500), pricing.FAKE.rough(1500), pricing.FAKE.micros("3")), ("1.5", "1.5", 3000))  # 样书的写法不变
+        self.assertRaises(ValueError, pricing.FAKE.micros, "3K")
 
     def test_the_whole_book_rides_along_only_up_to_66_pages(self) -> None:
         """写导读：材料 8000、回件 2000。900×66＝59400 不超过 60000，带全书；67 页 60300，不带。最高：(4×材料＋2048＋8192)×3。"""

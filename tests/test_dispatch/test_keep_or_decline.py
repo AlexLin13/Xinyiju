@@ -159,11 +159,11 @@ class KeepOrDecline(Ledger):
             conn.execute("INSERT INTO order_events (attempt_id, event_type, detail_json, created_at) VALUES (?, ?, ?, 0)", (a, api_pace.WIRE, json.dumps(
                 {"stage": "body", "kind": "truncated", "elapsed_ms": 320, "status": 200, "declared": 9, "received": 2, "service_id": None, "service_id_from": None})))
         got = unanswered.told(store, a)
-        self.assertEqual(got["copy"], f"本地 {a}｜服务编号未知｜读正文截断｜320 ms｜声明 9 B，收到 2 B｜预留 {need} Token｜实际费用未知")
+        self.assertEqual(got["copy"], f"本地 {a}｜服务编号未知｜读正文截断｜320 ms｜声明 9 B，收到 2 B｜预留 {need:,} Token｜实际费用未知")
         with store.immediate_transaction() as conn:
             conn.execute("DELETE FROM order_events WHERE event_type = ?", (api_pace.WIRE,))  # 旧版办的，没有记
         got = unanswered.told(store, a)
-        self.assertEqual(got["copy"], f"本地 {a}｜服务编号未知｜断在哪里未知｜耗时未知｜收了多少未知｜预留 {need} Token｜实际费用未知")
+        self.assertEqual(got["copy"], f"本地 {a}｜服务编号未知｜断在哪里未知｜耗时未知｜收了多少未知｜预留 {need:,} Token｜实际费用未知")
         self.assertEqual([got["facts"][k] for k in ("service_id", "received", "declared", "actual", "elapsed_ms")], [None] * 5)
         with self.assertRaises(ValueError):
             unanswered.told(store, "att_没有")

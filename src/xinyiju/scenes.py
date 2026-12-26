@@ -261,8 +261,8 @@ def before_opening(plan: dict[str, Any], page_count: int, trial_pages: int, cap:
     asked = early["预计"] + (extra["预计"] if trial_translate else 0)
     suggested = tokens.suggest_cap(0, asked, max(early["单件最大"], tryout.LIMIT if trial_translate else 0))
     words = [
-        f"开书先办前期（识书，试读 {trial} 页）：预计约 {_words(early)}，最坏每件都重办、都写满，约 {tokens.short(early['最高'])}。办完停下给你看，你点头才往下办",
-        *([f"再试译试读页里独立读得完的段：另约 {_words(extra)}，最多发一次"] if trial_translate else []),
+        f"开书先办前期（识书，试读 {trial} 页）：预计 {_words(early)}，最坏每件都重办、都写满，{tokens.short(early['最高'])}。办完停下给你看，你点头才往下办",
+        *([f"再试译试读页里独立读得完的段：另加 {_words(extra)}，最多发一次"] if trial_translate else []),
         f"{page_count} 页整本办完粗估 {_words(whole)}，含前面这一步，两项附项都算在内。这个数很粗：现在只知道页数，按平常和图说、名字、毛病都多两种情形估，"
         "字的疏密还不知道，字比样本密一倍，随页的那几项也跟着翻倍。读过试读页会照实际再估",
         f"建议上限 {tokens.short(suggested)} Token，只管到试读结束，不含往下办的。实际扣费看供应商", *early["words"]]

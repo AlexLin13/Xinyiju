@@ -87,9 +87,9 @@ class TestFromCommissionToThePage(ApiBookCase):
         self.assertIn(f"127.0.0.1:{self.service.port}", said)  # 发出以前先说清发到哪里
 
         said = self.confirm(book, "开工单", "--上限", "3M", code=7)
-        for words in ("授权上限（连已经花掉的）：3000000 Token", "建议上限", "花多少钱以各家的账单为准"):
+        for words in ("授权上限（连已经花掉的）：3,000,000 Token", "建议上限", "花多少钱以各家的账单为准"):
             self.assertIn(words, said)
-        self.assertRegex(said, r"整本办到成书还要约 [0-9.]+[KM] 到 [0-9.]+[KM] Token")  # 这一张只办到定名，整本另说，给低高两头
+        self.assertRegex(said, r"整本办到成书还要 ?约?[0-9.]+[KM] 到 约?[0-9.]+[KM] Token")  # 这一张只办到定名，整本另说，给低高两头
         self.assertNotIn(" 元", said)
         # 报价时另选：校对改回甲家
         said = self.confirm(book, "报价", "--缺页", "照做", "--型号", self.ref["甲家"], "--工序型号", f"translate={self.ref['乙家']}", code=0)
@@ -138,7 +138,7 @@ class TestFromCommissionToThePage(ApiBookCase):
             usage = json.loads(raw)["usage"]
             told = usage["原始"]
             self.assertEqual(actual, told["input_tokens"] + told["output_tokens"] if "input_tokens" in told else told["total_tokens"])
-        self.assertIn(f"账上：{sum(r[1] for r in rows)} Token", self.tell("进度", book, code=0))
+        self.assertIn(f"账上：{sum(r[1] for r in rows):,} Token", self.tell("进度", book, code=0))
         for path in (p for p in book.rglob("*") if p.is_file()):
             for key in KEYS.values():
                 self.assertFalse(key.encode() in path.read_bytes(), path.name)
