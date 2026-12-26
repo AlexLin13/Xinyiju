@@ -291,10 +291,10 @@ class TheMoney(Cached):
     def test_a_tighter_cache_rule_needs_a_new_yes(self) -> None:
         """签了以后本机资料说缓存条件变紧了：停下、零发送；放宽的照发。开没开金额保护都一样。"""
         real = connections.snapshot
-        for name, over, goes in (("没有五分钟", {"ttls": ["1h"]}, False), ("要更长", {"min_tokens": 900_000}, False), ("没有断点", {"marks": 0}, False), ("更短也行", {"min_tokens": 1}, True)):
+        for n, (name, over, goes) in enumerate((("没有五分钟", {"ttls": ["1h"]}, False), ("要更长", {"min_tokens": 900_000}, False), ("没有断点", {"marks": 0}, False), ("更短也行", {"min_tokens": 1}, True))):
             for guarded in (True, False):
                 with self.subTest(name, guarded=guarded):
-                    store, wire, disp = self.open(f"{name}{guarded}", cap=9 * HOLD, orders=2, book_id=f"b{name}{guarded}")
+                    store, wire, disp = self.open(f"{name}{guarded}", cap=9 * HOLD, orders=2, book_id=f"b{n}{int(guarded)}")
                     if not guarded:
                         self.sign(store, None)
 

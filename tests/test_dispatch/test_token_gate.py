@@ -216,7 +216,7 @@ class MixedServices(Ledger):
                 self.order(disp)
                 self.assertIsNone(self.one(disp))
                 self.assertEqual((wire.opened, self.money(store)), (0, (0, 0, 0)))
-                self.assertRegex(store.get_book_meta()["stop_reason"], "没有钥匙" if host else "对不上")
+                self.assertRegex(store.get_book_meta()["stop_reason"], "没有 API 密钥" if host else "对不上")
 
 
 class OneEachTime(Ledger):

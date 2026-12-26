@@ -178,7 +178,7 @@ class WhatIsSent(Base):
         # 书里带来的地址换成了别的主机：按（连接号，地址）认钥匙，取不到
         moved = w.fact("openai", base="https://elsewhere.example.invalid/v1", host="elsewhere.example.invalid")
         keys = {("openai", connections.OFFICIAL["openai"]["base"]): w.FAKE_KEY}
-        with self.assertRaisesRegex(CannotSend, "没有钥匙"):
+        with self.assertRaisesRegex(CannotSend, "没有 API 密钥"):
             self.link(wire, {w.ref(moved): moved}, keys=keys).bound(request("openai"))
         self.assertEqual(wire.opened, 0)
         self.assertIsNone(api_connector.capacity_problem(w.fact("anthropic"), "translate",

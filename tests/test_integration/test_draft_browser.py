@@ -474,7 +474,8 @@ class TestTwoWaysToReadOneText(FirstPage):
         for words in ("重新排页", "作废"):
             self.assertIn(words, page.run(f"{self.at('reread')}.innerText"))
         self.click("reread-go")
-        page.wait("document.querySelector('[data-key=one]')?.innerText.includes('按 UTF-8 读') && document.querySelector('.signline.whole')")
+        page.wait("document.querySelector('[data-key=own]')?.dataset.book === 'pp-utf-8' && document.querySelector('.signline.whole')")
+        self.assertIn("按 UTF-8", page.run("document.querySelector('[data-key=one] .facts').innerText"))
         (again,) = self.sent("reread_source")
         self.assertEqual((again["pdf"], again["encoding"]), ("pp-gb18030", "utf-8"))
         self.assertEqual((old["pdf"], self.priced[-1]["pdf"]), ("pp-gb18030", "pp-utf-8"))

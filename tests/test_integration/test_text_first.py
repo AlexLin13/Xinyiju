@@ -389,6 +389,17 @@ class TestDoingTheFailedOnesAgain(TextCase):
         self.assertEqual(first.index_path.read_bytes(), page)
 
 
+    def test_a_nod_before_anything_was_published_does_not_contradict_itself(self) -> None:
+        """导读没办成、一版也还没出过时点头补办：正文照样核得过、记得下，不会说附项早有了交代而停在那里。"""
+        self.open_noted(notes=False)
+        self.answer("guide", lambda request, made: "写不出来。")
+        self.assertTrue(self.annotate())
+        self.assertEqual(edition.current(self.store).scope, "完整")
+        self.assertTrue(app_annex.accept(self.store, "导读", app_annex.offer(self.store, "导读")["token"]))
+        self.assertEqual(e_publish.settle_text(self.store).scope, "正文")
+        self.assertTrue(self.annotate())  # 又没办成：这回真有交代了，出的是完整的
+        self.assertEqual((edition.current(self.store).scope, self.web().web_version), ("完整", "v0001"))
+
     def test_failing_again_needs_another_nod(self) -> None:
         """补办又没办成：不自己再来一回，旧码不认，手上完整的那一版照样是它；要再试得看新单子、另点一次头。"""
         self.open_noted(notes=False)

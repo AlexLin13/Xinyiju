@@ -31,7 +31,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from . import e_state
+from . import decisions, e_state
 from .config import DEFAULT_PAGE_IMAGE_CONFIG, PageImageConfig
 from .d_deliver import _plainly, check_draft
 from .d_doubts import seam_of
@@ -1903,11 +1903,13 @@ class _Check:
             self._say("K22", "选了的附项都已经有了交代，这一版却只声明先读的正文；要出就出完整的")
 
     def _annex_open(self) -> bool:
-        """附项还有没有没办的：照派工单和收下的成果自己数，不听制作的一方说。"""
-        rows = self.store.conn.execute("SELECT process_name, status, target_units_json FROM work_orders "
-                                       "WHERE round_no BETWEEN 71 AND 74 AND status != 'voided'").fetchall()
-        if any(r["status"] not in ("completed", "failed") for r in rows):
+        """附项还有没有没办的：照派工单和收下的成果自己数，不听制作的一方说。读者点过头要重办的那几件，先前没办成的不算交代。"""
+        found = self.store.conn.execute("SELECT order_id, process_name, status, target_units_json, step_materials_json FROM work_orders "
+                                        "WHERE round_no BETWEEN 71 AND 74 AND status != 'voided' ORDER BY rowid").fetchall()
+        if any(r["status"] not in ("completed", "failed") for r in found):
             return True
+        again = {(order, unit) for one in decisions.listed(self.store, decisions.REDO_ANNEX) for order, unit in one.detail["units"]}
+        rows = [{**dict(r), "units": left} for r in found if (left := [u["unit_id"] for u in json.loads(r["target_units_json"]) if (r["order_id"], u["unit_id"]) not in again])]
         sent = Counter(r["process_name"] for r in rows)
         plan, drafts, verdicts = self._kept("note_plan").get("book"), self._kept("note_draft"), self._kept("note_verdict")
         held = {(r["step"], r["id"]) for r in self._kept("annex_blocked").get("book", {"rows": []})["rows"]}  # 预先算过发不出去的，也是交代
@@ -1918,11 +1920,10 @@ class _Check:
         if plan is None:  # 没有交来的统筹：没派过、或者派过没成。派过没成又没有别的要办，才算有交代
             if ("统筹", "book") in held or sent["note_plan"]:
                 return False
-            last = self.store.conn.execute("SELECT status, step_materials_json FROM work_orders WHERE process_name = 'note_window' AND status != 'voided' "
-                                           "ORDER BY rowid DESC LIMIT 1").fetchone()  # 分窗的：没办成的，或者最后一窗收下了却没定完的，才算到头
+            last = next((r for r in reversed(rows) if r["process_name"] == "note_window"), None)  # 分窗的：没办成的，或者最后一窗收下了却没定完的，才算到头
             return last is None or (last["status"] != "failed" and not json.loads(last["step_materials_json"])["step1"]["last_window"])
-        written = {uid for step, uid in held if step == "写注"} | {u["unit_id"] for r in rows if r["process_name"] == "note_write" for u in json.loads(r["target_units_json"])}
-        judged = {uid for step, uid in held if step == "复审"} | {u["unit_id"] for r in rows if r["process_name"] == "note_audit" for u in json.loads(r["target_units_json"])}
+        written = {uid for step, uid in held if step == "写注"} | {u for r in rows if r["process_name"] == "note_write" for u in r["units"]}
+        judged = {uid for step, uid in held if step == "复审"} | {u for r in rows if r["process_name"] == "note_audit" for u in r["units"]}
         kept = {k for k, v in verdicts.items() if v["verdict"] == "留" and k != "guide"}
         return (len(written) < len(plan["topics"]) or any(c["text"] and k not in judged for k, c in drafts.items())
                 or bool(kept - set(self._kept("ai_note"))))

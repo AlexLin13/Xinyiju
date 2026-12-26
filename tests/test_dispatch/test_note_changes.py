@@ -89,7 +89,7 @@ class WhoGetsIt(Changed):
         self.order(disp)
         self.assertIsNone(self.one(disp))
         self.assertEqual((wire.opened, self.money(store)), (0, (0, 0, 0)))
-        self.assertIn("没有钥匙", store.get_book_meta()["stop_reason"])
+        self.assertIn("没有 API 密钥", store.get_book_meta()["stop_reason"])
 
     def test_a_new_protocol_version_sends_nothing_before_or_after_signing(self) -> None:
         store = self.book(default=self.ref)
