@@ -386,7 +386,7 @@ const ownForm = async (got, head) => {
 /* 先收进书房的那一本：同一张第一屏，照当时选的摆；原件已经在书里，不用再点选 */
 export const heldForm = async (b) => {
   const who = { book: b.name, book_id: b.book_id }, got = await lookAll("connections"), first = await lookAll("opening_deal", { ...who, plan: got.default_plan });
-  const was = first.draft || {}, file = { name: b.title || first.name, generated: ["epub", "docx", "txt"].includes(first.format), pages: first.pages, format: first.format, ask: who, held: true, src: (no) => `/page?name=${encodeURIComponent(b.name)}&id=${encodeURIComponent(b.book_id)}&no=${no}` };
+  const was = first.draft || {}, file = { name: b.title || first.name, generated: ["epub", "docx", "txt"].includes(first.format), pages: first.pages, format: first.format, encoding: first.encoding, ask: who, held: true, src: (no) => `/page?name=${encodeURIComponent(b.name)}&id=${encodeURIComponent(b.book_id)}&no=${no}` };
   const mine = { plan: was.plan, pages: was.pages || "", trial: was.trial_pages ? pagesOf(was.trial_pages, first.pages) : undefined, tryIt: was.try_translate };
   return openingForm(file, got, mine, { again: () => hooks.reload(), head: p(PROMISE, { class: "promise" }), picks: null });
 };
@@ -519,7 +519,7 @@ const openingForm = async (file, got, was, { again, head, picks }) => {
   const price = el("aside", { "data-key": "price", "data-book": file.held ? null : file.ask.pdf, class: "price", "aria-label": "报价" }, el("details", { class: "pricebar", open: innerWidth >= 1100, "data-k": "pricebar" }, el("summary", {}, el("b", {}, "报价　"), brief),
     lead, prices, guard.node, sends, out, p("这一次只到试读结束，整本翻译另行确认。"), rows, el("div", { class: "payfoot" }, sum, el("label", { class: "capline" }, el("span", {}, "累计上限"), cap, adopt), capSaid, warn, acts(agree, keep))));
   return [el("div", { "data-key": "own", "data-book": file.held ? null : file.ask.pdf, class: "withside" }, el("div", { class: "steps-col", oninput: (e) => { if (e.target.dataset.k === "trial") draft.note(); } }, head, draft.node,
-    section("one", "一、核对原件", facts(["文件", file.name, "big"], ["格式", formatWords(file.format)], file.other_reading ? ["读法", `按 ${encodingName(file.encoding)} 读`] : null, ["页数", file.generated ? `${file.pages} 个生成页` : `${file.pages} 页，第 1 页到第 ${file.pages} 页`]),
+    section("one", "一、核对原件", facts(["文件", file.name, "big"], ["格式", formatWords(file.format)], file.other_reading || (file.held && file.encoding) ? ["读法", `按 ${encodingName(file.encoding)} 读${file.held ? "，已经收进书房，不能再改" : ""}`] : null, ["页数", file.generated ? `${file.pages} 个生成页` : `${file.pages} 页，第 1 页到第 ${file.pages} 页`]),
       file.other_reading ? rereadFold(file, draft, again) : null,
       file.generated ? p("这种文件没有固定页面，页面由程序在本机排出，译本里写“第几个生成页”。", { class: "hint" }) : null, file.notes?.length ? list(file.notes) : null,
       gaps.length ? p(`文件名里跳过了 ${gaps.join("、")}，请核对是否缺页。`, { class: "bad" }) : null,

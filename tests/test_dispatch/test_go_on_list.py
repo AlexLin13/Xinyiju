@@ -132,6 +132,24 @@ class Listed(Ledger):
         connections.set_rates(OPENAI, {"input": "2", "output": "8"})
         self.assertEqual(disp.go_on_list()["blocked"], "")
 
+    def test_a_yes_counts_after_a_yes_to_another_model(self) -> None:
+        """甲上准许、换乙又准许、再换回甲重新准许：最后这一次算数，只发一件。"""
+        store, disp, wire, (a,) = self.lost(1)
+        disp.pause_book()
+
+        def change(ref: str) -> None:
+            plans.accept_change(store, plans.change_offer(store, plan={"default": ref})["token"], plan={"default": ref})
+
+        self.agree(disp, a)
+        for ref in (ANTHROPIC, OPENAI):
+            change(ref)
+            self.go_on(disp)
+            self.assertEqual(len(wire.sent), 1)
+            self.agree(disp, a)
+        self.assertEqual(self.item(disp, a)["choice"], "approved")
+        self.go_on(disp)
+        self.assertEqual(len(wire.sent), 2)
+
     def test_a_yes_does_not_carry_over_to_a_new_price(self) -> None:
         """准许补发以后照新价换过单子：原来的准许作废，要对着新的再准许，光点继续不发它。"""
         connections.set_rates(OPENAI, {"input": "2", "output": "8"})

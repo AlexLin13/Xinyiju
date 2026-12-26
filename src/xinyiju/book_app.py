@@ -992,6 +992,9 @@ class _App:
                 raise Halt(REFUSED, f"还有发出去的没有收清，请先停下再换：\n{_command('停止', args.folder)}")
             stops = plans.stopped_times(store)
             self.change_offer(store, lambda *a, **kw: plans.accept_change(*a[:1], args.token, **kw), args)
+            if getattr(args, "at_once", None):
+                cm.set_at_once(store, args.at_once)
+            args.listed = self.going(store, None)["token"]  # 码里记着停过几次，解开停办的那个事务里会再核一遍
             if plans.stopped_times(store) != stops:  # 刚换好又有窗口叫停：听停的，不接着开工
                 raise Halt(HALTED, f"换好了；这时另一个窗口敲了停止，没有接着办。要办请敲：\n{_command('继续', args.folder)}")
             self.say("换好了，接着办。")

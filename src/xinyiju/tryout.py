@@ -18,7 +18,7 @@ from typing import Any
 
 from . import commission as cm
 from . import api_connector, connections, d_draft as d
-from . import d_phase, decisions, deepseek, money_guard, pricing, tokens
+from . import d_phase, decisions, deepseek, money_guard, pricing, tokens, unanswered
 from . import plan as plans
 from .config import DEFAULT_CONFIG
 from .connector import CannotSend
@@ -263,7 +263,8 @@ def offer(store: Any, *, picks: list[str] | None = None, cap_micros: int | None 
     made["bound"] = {"input": bound.input_tokens, "output": bound.output_tokens, "total": bound.cost_micros}
     guard = money_guard.propose(store, plan, money, largest={"model": ref, "input": bound.input_tokens, "output": bound.output_tokens}, est=made["estimate"])
     made["money"] = guard["view"]
-    made["why_not"] = [*guard["why"], *money_guard.too_little(guard["view"])]
+    made["why_not"] = [*guard["why"], *money_guard.too_little(guard["view"]), *(
+        f"{ref} 的资料或者费率在开书以后变过：{'；'.join(x['words'])}。请先看下面的单子，照现在的重新确认" for x in unanswered.changed(store) if x["model"] == ref)]
     over = bound.cost_micros > LIMIT
     if over:
         made["why_not"].append(f"这几段连同写回来的，最多要占 {bound.cost_micros:,} 个 Token，超过试译一件准许的 {LIMIT:,}。没有截短，也没有压低预留；"
@@ -328,8 +329,9 @@ def run(store: Any, dispatcher: Any) -> bool:
         return True
     if status is None:
         _open(store, dispatcher, asked)
-    if not any(o["sent"] for o in _orders(store)) and _outdated(store, asked):  # 没发过的作罢，单子留着交代为什么
-        dispatcher.void_work_order(asked.used_for, "同意试译以后，要送的段、译名或者服务变了")
+    link = dispatcher.connectors.get(store.get_book_meta()["selected_connector_name"])
+    if not any(o["sent"] for o in _orders(store)) and (_outdated(store, asked) or link is not None and link.refuses(asked.detail["model"])):
+        dispatcher.void_work_order(asked.used_for, "同意试译以后，要送的段、译名、服务或者费率变了")  # 没发过的作罢，单子留着交代为什么
         return True
     BookRunner(dispatcher).run_until_idle()
     return d.order_status(store, asked.used_for) in TERMINAL_ORDER_STATUSES

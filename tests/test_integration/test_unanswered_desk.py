@@ -7,6 +7,7 @@ import time
 from unittest import mock
 
 from tests import f_book_runs as f
+from tests.test_dispatch.test_stop_and_redo import state_of, stop_elsewhere
 from tests.test_integration import test_api_book as base
 from xinyiju import app_ledger, book_app, workbench
 from xinyiju.storage import BookStore
@@ -88,6 +89,30 @@ class TestDeskAndCommand(base.ApiBookCase):
         self.assertRegex(facts["service_id"], r"^msg_off_\d+$")
         self.assertEqual((facts["account"], facts["kind"], used["choice"], used["account"]), ("settled", "ok", "used", "uncertain_charged"))
         self.assertEqual((first_facts["kind"], used["facts"]), ("http_error", first_facts))
+
+    def test_a_stop_while_changing_the_service_is_heard(self) -> None:
+        """换服务核过码、正在建连接时，另一个窗口点了停止：听停的，一件不发。"""
+        self.tell("停止", self.book_dir, code=3)
+        typed = f.spoken_args([x for x in self.tell("换服务", self.book_dir, "--上限", "4M", code=0).splitlines() if "--码" in x][-1])
+        real, sent = book_app._App.connect, len(self.service.received)
+
+        def late(app, *args, **more):
+            made = real(app, *args, **more)
+            stop_elsewhere(self.book_dir)
+            return made
+
+        with mock.patch.object(book_app._App, "connect", late):
+            self.assertIn(f.command(*typed)[0], (3, 5))
+        self.assertEqual((state_of(self.book_dir), len(self.service.received)), ("stopped", sent))
+
+    def test_record_only_is_refused_once_it_is_going(self) -> None:
+        """确认框里写的是“现在不会发送”，点下去时书已经开工：不记，请他重看。"""
+        item = self.ask("unknown")["items"][0]
+        self.state("running")
+        self.desk.jobs["混"] = [mock.Mock(action="继续", running=True, facts=lambda: {"action": "继续", "running": True, "code": None, "said": ""})]
+        with self.assertRaises(workbench.Refused) as caught:
+            self.do("reissue", attempt=item["attempt"], token=item["token"], now=False)
+        self.assertEqual((caught.exception.status, f.rows(self.book_dir, "SELECT COUNT(*) FROM decisions WHERE kind = '补发'")), (409, [(0,)]))
 
     def state(self, run_state: str) -> None:
         store = BookStore.open_book(self.book_dir)

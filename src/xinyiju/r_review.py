@@ -14,7 +14,7 @@ from typing import Any
 
 from . import commission as cm
 from . import d_draft as d
-from . import decisions, e_apply, edition, money_guard, plan, pricing, quote, r_edit, r_ripple, r_state, unanswered
+from . import e_apply, edition, money_guard, plan, pricing, quote, r_edit, r_ripple, r_state, unanswered
 from .front_desk import MAX_COST_MICROS
 from .models import NOTE_MARKER_RE
 from .r_formats import DROP_NOTE, FIX_NOTE, FIX_SOURCE, LEAVE, REDO, REWORD, STAY
@@ -292,7 +292,7 @@ def _to_pay_again(store: Any) -> list[str]:
     return [r["order_id"] for r in store.conn.execute(
         "SELECT o.order_id, a.attempt_id FROM work_orders o JOIN send_attempts a ON a.order_id = o.order_id "
         "WHERE o.status = 'uncertain' AND a.outcome = 'uncertain' AND a.is_superseded = 0")
-        if r["attempt_id"] not in kept and decisions.unused(store.conn, decisions.REISSUE, r["attempt_id"]) is not None]
+        if r["attempt_id"] not in kept and unanswered.consent(store.conn, r["attempt_id"]) is not None]
 
 
 def give_up(store: Any, dispatcher: Any, case: str) -> dict[str, Any]:

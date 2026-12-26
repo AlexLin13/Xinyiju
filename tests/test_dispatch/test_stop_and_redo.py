@@ -21,7 +21,7 @@ from tests.test_dispatch import test_pay_again as pay  # 只借它的办法，�
 from tests.test_dispatch.test_go_on_list import units_of
 from tests.test_dispatch.test_token_gate import ANTHROPIC, OPENAI, Ledger
 from tests.test_integration.test_two_signatures import TwoSignatures
-from xinyiju import api_connector, app_annex, book_app, e_check, e_state, r_review, tryout
+from xinyiju import api_connector, app_annex, book_app, connections, e_check, e_state, r_review, tryout
 from xinyiju import commission as cm
 from xinyiju import plan as plans
 from xinyiju.connector import ConnectorRegistry, ConnectorResponse
@@ -117,6 +117,27 @@ class ATrialCalledOff(TwoSignatures):
         self.assertTrue(offer["can"], offer["why_not"])
         self.do("try_translate", token=offer["token"])
         self.assertEqual((self.code, self.sent("translate"), self.facts(lambda s: tryout.result(s)["state"])), (7, 1, "办妥"), self.said)
+
+    def test_a_new_price_before_the_trial_leaves_a_way_out(self) -> None:
+        """开书以后调过价：试译的单子写明不能点，开工单照新价摆得出来，书没有卡住。"""
+        connections.set_rates(self.ref["甲家"], {"input": "4", "output": "20"})
+        self.opened()
+        connections.set_rates(self.ref["甲家"], {"input": "5", "output": "20"})
+        offer = self.look("trial")["offer"]
+        self.assertFalse(offer["can"])
+        self.assertIn("输入价从 4 变成 5", "".join(offer["why_not"]))
+        self.assertEqual(self.sent("translate"), 0)
+        self.assertTrue(self.look("deal", cap="9M")["stops"]["定名"]["token"])
+
+    def test_a_new_price_after_the_nod_drops_it_and_leaves_a_way_out(self) -> None:
+        """点过头、发出以前停下，再调价：那一次作罢，不再停在同一处。"""
+        connections.set_rates(self.ref["甲家"], {"input": "4", "output": "20"})
+        self.opened()
+        self.stop_before_sending()
+        connections.set_rates(self.ref["甲家"], {"input": "5", "output": "20"})
+        self.go_on(7)
+        self.assertEqual((self.sent("translate"), self.facts(lambda s: tryout.result(s)["state"])), (0, "作罢，没有发"))
+        self.assertTrue(self.look("deal", cap="9M")["stops"]["定名"]["token"])
 
 
 # --- 补办 ---
@@ -269,6 +290,18 @@ class NoLongerThatBook(ReviseBook):
         self.assertEqual(self.disp.go_on_list()["counts"]["reissue"], 0)
         with self.assertRaises(ValueError):
             self.disp.grant_reissue(item["attempt"], item["token"])
+
+    def test_an_outdated_one_not_yet_sent_is_not_listed(self) -> None:
+        """点过头、还没发就停下的查错，书又改过：一开工就作废，清单里不能还写着要发。"""
+        self.opened()
+        ask = self.question(self.WRECK, "“沙洲”是哪里的沙洲？")
+        case = r_review.accept(self.store, ask, r_review.offer(self.store, ask)["token"])
+        self.disp.stop_book()
+        self.assertFalse(r_review.send(self.store, self.disp, case))
+        self.assertEqual(self.disp.go_on_list()["counts"]["ordinary"], 1)
+        self.change(self.sid(self.WRECK), "读者自己改好了。")
+        got = self.disp.go_on_list()
+        self.assertEqual((got["counts"]["ordinary"], got["later"]), (0, 0))
 
     def test_agreed_and_not_edited_goes_once(self) -> None:
         case = self.lost_and_agreed()

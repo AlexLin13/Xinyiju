@@ -58,6 +58,11 @@ def unused(conn: Any, kind: str, subject: str) -> Decision | None:
     return _one(conn, "kind = ? AND subject = ? AND used_at IS NULL", (kind, subject))
 
 
+def unused_one(conn: Any, number: int) -> Decision | None:
+    """点名的这一条还没用过，就交回它。"""
+    return _one(conn, "decision_id = ? AND used_at IS NULL", (number,))
+
+
 def use(conn: Any, decision: Decision, used_for: str) -> None:
     """用掉。和它准许的那件事（占额、开单）在同一个事务里；用过的再用，库里的触发器报错，整个事务回滚。"""
     done = conn.execute("UPDATE decisions SET used_at = ?, used_for = ? WHERE decision_id = ? AND used_at IS NULL",

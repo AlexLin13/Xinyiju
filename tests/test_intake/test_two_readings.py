@@ -126,6 +126,7 @@ class FromPickToBook(TwoReadings):
         self.addCleanup(store.close)
         self.assertEqual((sources.encoding_of(store), store.read_original_bytes("given_1")), ("utf-8", RAW))
         self.assertEqual(store.read_original_bytes("orig_pdf"), self.desk.picked["pdf"])  # 读者看过的那几页，就是书里的那几页
+        self.assertEqual(self.desk.ask({"what": "opening_deal", "book": "收着", "plan": PLAN})["encoding"], "utf-8")  # 收着的那本，付费以前也看得见照哪种读的
 
     def test_the_command_line_stops_and_says_how_to_write_it(self) -> None:
         folder = self.shelf / "命令"

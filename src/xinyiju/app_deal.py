@@ -281,7 +281,7 @@ def _held_source(store: Any) -> dict[str, Any]:
     if c is None or c["stage"] != cm.HELD:
         raise _refused("这本书已经委托过了，看现在的单子。")
     original = next(o for o in store.list_originals() if o.original_id == book_app.ORIGINAL_ID)
-    return {"name": original.filename, "pages": len(c["pages"]), "format": sources.format_of(store), "pdf": lambda: store.read_original_bytes(book_app.ORIGINAL_ID), "draft": c["choices"]["当时选的"],
+    return {"name": original.filename, "pages": len(c["pages"]), "format": sources.format_of(store), "encoding": sources.encoding_of(store) or None, "pdf": lambda: store.read_original_bytes(book_app.ORIGINAL_ID), "draft": c["choices"]["当时选的"],
             "is": {**decisions.identity(store), "委托": cm.adopted_version(store, "commission"), **cm.stops(store)}}
 
 
@@ -309,7 +309,7 @@ def _opening(source: dict[str, Any], ask: dict[str, Any]) -> tuple[dict[str, Any
     why_not = [*([] if cap else ["先写这一次累计最多准用多少 Token"]), *guard["why"]]
     sheet = {
         "kind": OPENING, "money": guard["view"], "token": cm.token_of(basis), "can_sign": not why_not, "why_not": why_not,
-        "name": source["name"], "pages": source["pages"], "format": source["format"], "allowed": allowed, "draft": source["draft"],
+        "name": source["name"], "pages": source["pages"], "format": source["format"], "encoding": source.get("encoding"), "allowed": allowed, "draft": source["draft"],
         "trial": {"count": count, "pages": wanted, "words": f"试第 {'、'.join(map(str, wanted))} 页" if wanted else f"试 {count} 页，识书以后照难易挑，挑了哪几页会写明"},
         "sends_to": plans.sends_to(plan), "plan": {k: plan[k] for k in ("default", "processes", "second")}, "steps": _steps(plan, early),
         "may_see": {"pages": allowed, "scout_first": first_pages, "scout_more": more,

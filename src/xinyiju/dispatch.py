@@ -2282,9 +2282,13 @@ class BookDispatcher:
             raise commission.StaleConfirmation("给的码对不上这一件现在的样子：占额、型号变过，或者停过。请重新看过再定。什么都没有动")
         return found
 
-    def grant_reissue(self, attempt: str, token: str) -> dict[str, Any]:
-        """读者同意这一次再付：只准补发这一个发送号，只准一次。这里不发，过闸时照同一个码再核；交回这一件。同一次点两下只算一条。"""
+    def grant_reissue(self, attempt: str, token: str, *, going: Callable[[], bool] = lambda: False) -> dict[str, Any]:
+        """读者同意这一次再付：只准补发这一个发送号，只准一次。这里不发，过闸时照同一个码再核；交回这一件。同一次点两下只算一条。
+
+        going 是读者答应的只是“先记下”时给的：此刻书已经在办，记下就会马上发，那就不记，请他重看。"""
         with self.store.immediate_transaction() as conn:
+            if self.store.get_book_meta()["run_state"] == "running" and going():
+                raise commission.StaleConfirmation("书刚刚开始办理，现在批准会马上补发。没有记下，也没有发送，请重新看过再决定")
             found = self._answer(attempt, token)
             if not found["can_reissue"]:
                 raise ValueError(f"现在不能补发这一件：{found['why_not']}")
@@ -2294,7 +2298,7 @@ class BookDispatcher:
                 raise commission.StaleConfirmation("这一条准许已经用过了。什么都没有动")
             if new or found["choice"] == "kept" or attempt in unanswered.asked(conn):  # 留着以后、重新问过以后又准许：最后说的算，哪怕码和先前那次一样
                 self.store._append_event(conn, order_id=found["order"], attempt_id=attempt, event_type=unanswered.AGREED,
-                                         detail=detail, created_at=self._now())
+                                         detail={**detail, "decision": decision.number}, created_at=self._now())
             self._question_answered_in_tx(conn)
         return {**found, "granted": True}
 
@@ -2409,7 +2413,7 @@ class BookDispatcher:
             # 准许作废以后又说先留着的、又重新问过还没有再准许的（换走型号又换回来，码会碰巧一样），旧准许都不能再算数
             held = {*unanswered.kept(conn), *unanswered.asked(conn)} if reissue_rows else set()
             old = unanswered.outdated(self.store, reissue_rows)  # 准许以后书又改过的查错、牵连，补发回来也是过期的
-            unasked = [r for r in reissue_rows if (r["uncertain_attempt_id"] in held or r["order_id"] in old or decisions.unused(conn, decisions.REISSUE, r["uncertain_attempt_id"]) is None)
+            unasked = [r for r in reissue_rows if (r["uncertain_attempt_id"] in held or r["order_id"] in old or unanswered.consent(conn, r["uncertain_attempt_id"]) is None)
                        and connector.reissue_question(int(r["uncertain_reserved"]), "") is not None]
             waiting = {r["uncertain_attempt_id"] for r in unasked}
             candidates: list[tuple[sqlite3.Row, str | None, int | None]] = [
@@ -2515,7 +2519,7 @@ class BookDispatcher:
                     max_cost = int(step_costs[current_step - 1])
                 else:
                     max_cost = int(order["max_cost_micros"])
-                consent = decisions.unused(conn, decisions.REISSUE, uncertain_att_id) if is_reissue else None
+                consent = unanswered.consent(conn, uncertain_att_id) if is_reissue else None
                 if consent is not None and consent.token != unanswered.token(
                         self.store, uncertain_att_id, model=order["model_name"], reserved=int(order["uncertain_reserved"]), again=max_cost):
                     unasked.append(order)  # 点过以后停过、换过型号，或者要占的数变了：那一次点头不算，重新问

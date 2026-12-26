@@ -89,12 +89,15 @@ def offer(store: Any, annex: Any) -> dict[str, Any]:
     if any(x["step"] != n_state.AUDIT for x in items):
         words += "补回来的还要再审" + ("，已经写好的导读跟着一起审、不重写" if annex == n_state.NOTES else "") + "；由它接出来的几件另按件占额，都算在上限里。"
     words += "正文和已经留下的不重买；办齐以后另出完整的一版，手上那一版不动。"
+    if ready := int(store.conn.execute("SELECT COUNT(*) FROM work_orders WHERE status = 'pending'").fetchone()[0]):
+        words += f"另有 {ready} 件已经开好、还没有发送，确认以后会一起发。"
+    given["ready"] = ready
     if b._unsettled(store).get("uncertain"):
         return {**given, "words": words + "眼下还有未收到有效响应的，先把它定下来，不能借补办跨过去。"}
     if guard["why"]:  # 这张单子不带金额，保护要重签的先去那边签
         return {**given, "words": words + "；".join(guard["why"]) + "。"}
     token = cm.token_of({"单子": "补办附项", **decisions.identity(store), **cm.stops(store), "附项": annex,
-                         "哪几件": [[x["order"], x["units"]] for x in items], "依据": _words_now(store, annex), "委托": cm.adopted_version(store, "commission"), "已计": spent, **money_guard.mark(store)})
+                         "哪几件": [[x["order"], x["units"]] for x in items], "依据": _words_now(store, annex), "委托": cm.adopted_version(store, "commission"), "已计": spent, **({"开好没发": ready} if ready else {}), **money_guard.mark(store)})
     return {**given, "token": token, "words": words}
 
 

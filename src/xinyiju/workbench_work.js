@@ -226,7 +226,7 @@ const redoSheet = (b, { annex, offer }) => {
       const yes = await askSend({ title: `确认补办${annex}`, count: count ? `${count} 项，完成后还要复审，复审的次数未知` : undefined, items: rows.map((x) => [`${x.step} ${x.units.length} 项`]), yes: "确认并补办",
         to: whoGets(b), what: "要补办的那几处对应的原文和译文", hold: Number.isFinite(offer.most) ? `这几项最多 ${amtText(offer.most / perOf_(b), unitOf(b))}，复审另计` : undefined,
         cost: `未知，这张单子没有按费率给出金额${Number.isFinite(offer.estimate) ? `。预计用量 ${amtText(offer.estimate / perOf_(b), unitOf(b))}` : ""}`,
-        scope: `补办${annex}。这本书停着的，会一起接着办：${(b.lacking || []).filter((x) => x.what !== annex).map((x) => x.what).join("、") || "其他还没有完成的任务"}也可能发送，数量未知。都算在现有的累计上限里，到上限、金额保护或下一次确认时停下`, not: "正文和已经完成的部分不重新发送" });
+        scope: `补办${annex}。${offer.ready ? `另有 ${offer.ready} 项已经安排、还没有发送，会一起发送。` : ""}这本书停着的，会一起接着办：${(b.lacking || []).filter((x) => x.what !== annex).map((x) => x.what).join("、") || "其他还没有完成的任务"}也可能发送，数量未知。都算在现有的累计上限里，到上限、金额保护或下一次确认时停下`, not: "正文和已经完成的部分不重新发送" });
       if (yes && await doHere("redo_annex", { annex, token: offer.token }, "", me)) done();
     }, { class: "go", "data-k": "redo-go" }) : null, button("先不办", done, { "data-k": "redo-no" })));
 };
@@ -254,7 +254,7 @@ const deeds = (b, x) => {
       hold: `${again}。原请求的 ${held} 继续预留`, cost: "未知，这一项没有单独给出金额，实际扣费以服务商账单为准", scope: "只这一项，只补发一次", not: "其他未收到有效响应的请求" })
       : await sure(`批准补发这一项？\n\n${title}，由 ${whoGets(b, [x.model]) || "未知"} 接收。\n${twice}\n\n新增预留：${again}\n原预留：${held}，继续保留\n范围：只这一项，只补发一次\n\n现在只记录批准，不会发送。继续以前会再列出完整清单。`, "批准补发一次", "again");
     if (!yes) return;
-    const got = await doHere("reissue", who, "", me);
+    const got = await doHere("reissue", { ...who, now: going }, "", me);
     if (got) tell(got.sends === "now" ? "已批准。正在办理，会随即补发这一项。" : "已批准，尚未发送。看过继续清单并确认以后才发送。");
   };
   return {
@@ -412,7 +412,7 @@ const JOB_NAMES = { "继续": "继续发送", "委托": "确认发送试读", "�
 export const saidBlock = (b) => {
   const sayings = b.jobs.filter((j, i) => !j.running && ![0, 7].includes(j.code) && (j.said || j.why === "list") && !b.jobs.slice(i + 1).some((x) => x.action === j.action) &&
     (j.why === "list" || (!(j.code === 5 && b.asking && !j.action.startsWith("确认")) && !(j.code === 3 && b.halted && j.action !== "停止"))));
-  return sayings.slice(-1).map((j) => (j.why === "list" ? el("section", { class: "warn", "data-key": "said", "data-book": b.name }, el("h3", {}, "清单已变化，没有发送"), p("确认以后情况又有变化，这一次一项也没有发送，累计上限也没有改动。请重新查看继续清单。"),
+  return sayings.slice(-1).map((j) => (j.why === "list" ? el("section", { class: "warn", "data-key": "said", "data-book": b.name }, el("h3", {}, "清单已变化，没有发送"), p(`确认以后情况又有变化，这一次一项也没有发送${/什么都没有动/.test(j.said || "") ? "，累计上限也没有改动" : ""}。请重新查看继续清单。`),
     j.said ? fold("said-more", "详细说明", el("pre", { class: "said" }, j.said)) : null)
     : el("section", { class: j.code === 3 ? null : "warn", "data-key": "said", "data-book": b.name }, el("h3", {}, `“${JOB_NAMES[j.action] || j.action}”没有完成`), el("pre", { class: "said" }, j.said))));
 };

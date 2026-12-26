@@ -70,6 +70,18 @@ class StaleList(commission.StaleConfirmation):
     """读者照着点继续的那张清单对不上了：一件都不发。和别的单子对不上分开认，工作台要叫他重新看清单。"""
 
 
+def consent(conn: sqlite3.Connection, attempt_id: str) -> decisions.Decision | None:
+    """读者最后一次准许补发这一件，指的是哪一条；用掉了、没准许过的是空的。
+
+    两个型号上先后都准许过，再换回头一个又准许，记的还是头一条：照先后取最后一条就认错了。早先的记录没写是哪一条，照旧取最后那条。
+    """
+    row = conn.execute("SELECT json_extract(detail_json, '$.decision') FROM order_events WHERE attempt_id = ? AND event_type = ? ORDER BY event_id DESC LIMIT 1",
+                       (attempt_id, AGREED)).fetchone()
+    if row is None or row[0] is None:
+        return decisions.unused(conn, decisions.REISSUE, attempt_id)
+    return decisions.unused_one(conn, int(row[0]))
+
+
 def outdated(store: Any, rows: list[Any]) -> set[str]:
     """这几件里改书的付费单子，点头以后书又改过的单号：不能补发，先前的准许也不算数。"""
     from . import r_review
@@ -196,7 +208,7 @@ def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pri
     elif why is None and bound is not None and (dear := money_guard.gate(store, row["model_name"], link, bound)).why:
         why = "金额保护里剩的钱不够再占这一件，要补发得先加金额" if dear.short else dear.why
     can, code = why is None, token(store, attempt_id, model=row["model_name"], reserved=reserved, again=again)
-    said_yes = decisions.unused(store.conn, decisions.REISSUE, attempt_id)
+    said_yes = consent(store.conn, attempt_id)
     granted = said_yes is not None and said_yes.token == code and not held and not open_ and not old
     choice = "kept" if held else "approved" if granted else "stale" if said_yes is not None else "none"
     may = ready and asks  # 没等到头、连接会自己查清的，都还轮不到读者定
@@ -331,7 +343,8 @@ def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DE
     known = {i["attempt"]: i for i in found}
     again = [] if round_no is None else [r for r in reissue_rows(conn, round_no, now, wait_seconds)
                                          if (i := known[r["uncertain_attempt_id"]])["granted"] or not i["asks"]]
-    plain = [] if round_no is None else [r for r in pending_rows(conn, round_no, None) if r["order_id"] not in back]
+    gone = outdated(store, conn.execute("SELECT order_id, process_name FROM work_orders WHERE status = 'pending'").fetchall())  # 书又改过的查错、牵连，一开工就作废
+    plain = [] if round_no is None else [r for r in pending_rows(conn, round_no, None) if r["order_id"] not in back | gone]
     guard = money_guard.current(store) if link is not None else None
     blocked = place.words(store) or ""
     if not blocked and link is not None and deepseek.broken_ceiling(store, link.name):
@@ -376,7 +389,7 @@ def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DE
             sums[x["currency"]] = sums.get(x["currency"], 0) + nano
     spare = min((m[2] for m in models.values() if m[2] is not None), default=None)
     going = {x["attempt"] for x in reissue}
-    later = int(conn.execute("SELECT COUNT(*) FROM work_orders WHERE status = 'pending'").fetchone()[0]) - len(back) - len(ordinary)
+    later = int(conn.execute("SELECT COUNT(*) FROM work_orders WHERE status = 'pending'").fetchone()[0]) - len(back | gone) - len(ordinary)
     code = commission.token_of({**decisions.identity(store), **commission.stops(store), "单子": "继续清单", "上限": cap,
                                 "件": [[x["order"], x.get("attempt", ""), x["model"], x["hold"], x["units"]] for x in lines], **money_guard.mark(store)})
     return {"ordinary": ordinary, "reissue": reissue, "counts": {"ordinary": len(ordinary), "reissue": len(reissue)}, "waiting": [i["attempt"] for i in found if i["attempt"] not in going],

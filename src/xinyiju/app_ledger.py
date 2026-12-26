@@ -289,10 +289,14 @@ def _deciding(folder: Path, config: FoundationConfig) -> Iterator[BookDispatcher
         store.close(do_checkpoint=False)
 
 
-def _decide(folder: Path, again: bool, attempt: str, token: str, config: FoundationConfig = DEFAULT_CONFIG) -> tuple[dict[str, Any], dict[str, Any]]:
-    """定这一件；交回（这一件，这本书现在停没停）。"""
+def _decide(folder: Path, again: bool, attempt: str, token: str, config: FoundationConfig = DEFAULT_CONFIG,
+            sending: Callable[[], bool] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """定这一件；交回（这一件，这本书现在停没停）。sending 只在读者答应的是“先记下、现在不发”时给。"""
     with _deciding(folder, config) as dispatcher:
-        item = (dispatcher.grant_reissue if again else dispatcher.decline_reissue)(attempt, token)
+        if again and sending is not None:
+            item = dispatcher.grant_reissue(attempt, token, going=lambda: sending() or book_app.run_facts(dispatcher.store)["working"])
+        else:
+            item = (dispatcher.grant_reissue if again else dispatcher.decline_reissue)(attempt, token)
         return item, book_app.run_facts(dispatcher.store)
 
 
@@ -425,7 +429,8 @@ def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, A
     if not isinstance(attempt, str) or not attempt:
         raise Refused("要先说是哪一次发送。")
     try:
-        item, run = _decide(_of_a_book(folder), again, attempt, _token(ask))
+        only_note = again and ask.get("now") is False  # 确认框里写的是“现在不会发送”
+        item, run = _decide(_of_a_book(folder), again, attempt, _token(ask), sending=(lambda: _sending(desk, ask.get("book"))) if only_note else None)
     except (ValueError, commission.StaleConfirmation, sqlite3.Error) as exc:
         raise Refused(book_app._plain(exc), HTTPStatus.CONFLICT) from exc
     said, others = {"attempt": attempt, "item": item, "going": None}, None  # 决定已经记下：清单取不出来，也不能说成没记上
