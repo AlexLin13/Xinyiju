@@ -1,18 +1,18 @@
-name: 报毛病
+name: 报告问题
 description: 程序出错，或者和说明书写的不一样
 labels: ["缺陷"]
 body:
   - type: markdown
     attributes:
       value: |
-        **不要贴 API 钥匙、整本书、书文件夹或账单原件。** 截图先遮掉书名、正文、路径和账号。
-        钥匙或书稿外泄、没点同意就发送，请改走安全报告里的私下渠道。
+        **不要贴 API 密钥、整本书、书文件夹或账单原件。** 截图先遮掉书名、正文、路径和账号。
+        密钥或书稿外泄、没点同意就发送，请改走安全报告里的私下渠道。
   - type: input
     id: version
     attributes:
       label: 新译局版本
       description: 在书房点“免费开源 · 官方下载与源码”能看到
-      placeholder: v1.0.0
+      placeholder: v1.1.0
     validations:
       required: true
   - type: input
@@ -25,7 +25,7 @@ body:
   - type: textarea
     id: steps
     attributes:
-      label: 怎样走到那一步
+      label: 重现步骤
       description: 从打开程序算起，一步一步写
       placeholder: |
         1.
@@ -36,25 +36,25 @@ body:
   - type: textarea
     id: expected
     attributes:
-      label: 本来以为会怎样
+      label: 预期结果
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: 实际怎样
-      description: 屏上的话请照抄
+      label: 实际结果
+      description: 屏幕上的话请照抄
     validations:
       required: true
   - type: textarea
     id: material
     attributes:
       label: 脱敏的材料
-      description: 用的是示例书还是自己的书（只写格式和大概页数），哪家服务、哪个型号，遮好的截图
+      description: 用的是示例书还是自己的书（只写格式和大概页数），哪家服务、哪个模型，遮好的截图。断线的可以附上那一件的对账线索
   - type: checkboxes
     id: safe
     attributes:
       label: 发出以前
       options:
-        - label: 我看过了，上面没有钥匙、整本书、账号和本机路径
+        - label: 我看过了，上面没有密钥、整本书、账号和本机路径
           required: true
