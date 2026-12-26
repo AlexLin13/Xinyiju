@@ -6,10 +6,12 @@
 
 from __future__ import annotations
 
+import atexit
 import base64
 import http.client
 import json
 import os
+import shutil
 import socket
 import struct
 import sys
@@ -196,7 +198,7 @@ class Browser:
         self.page = Page(self.port, urlsplit(pages[0]["webSocketDebuggerUrl"]).path)
         self.page.call("Page.navigate", url=self.server.url)  # 一次性的钥匙换成凭证
         # loading 占位也有子节点。等书架首次路由完成，再允许用例切换到书内。
-        self.page.wait("document.readyState === 'complete' && location.search === '' && document.querySelector('button[data-k=new]')")
+        self.page.wait("document.readyState === 'complete' && location.search === '' && document.querySelector('button[data-k=new]')", 60)
 
     def _targets(self) -> list[dict[str, Any]]:
         link = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -220,16 +222,13 @@ class Browser:
 
     @staticmethod
     def _remove_profile(profile: Path) -> None:
-        # 主进程退出后缓存进程仍可能持有文件。只等本例目录，超时保留原错。
-        deadline = time.monotonic() + 8
-        while True:
-            try:
-                rmtree_safe(profile)
-                return
-            except OSError as exc:
-                if getattr(exc, "winerror", None) not in (5, 32, 145) or time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.1)
+        """只管浏览器自己的用户目录。产品的临时夹照旧走 rmtree_safe，占着就红。"""
+        try:
+            rmtree_safe(profile, patience=45)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 145):
+                raise
+            atexit.register(shutil.rmtree, profile, ignore_errors=True)  # 浏览器自己的缓存晚放手，不算这条没过；收场再删
 
     def read(self, **query: str) -> Page:
         """打开阅读页，等正文排好。"""

@@ -47,7 +47,7 @@ class TestRealBook(unittest.TestCase):
     def setUp(self) -> None:
         self.root = make_temp_dir("real_book_")
         self.addCleanup(rmtree_safe, self.root)
-        patcher = mock.patch.dict(os.environ, {"USERPROFILE": str(self.root / "家"), "HOME": str(self.root / "家")})
+        patcher = mock.patch.dict(os.environ, {"USERPROFILE": str(self.root / "家"), "HOME": str(self.root / "家"), "XINYIJU_HOME": str(self.root / "设置")})
         patcher.start()
         self.addCleanup(patcher.stop)
         cache_page_rendering(self)
@@ -152,7 +152,7 @@ class TestRealBook(unittest.TestCase):
                      "raise SystemExit(book_app.main(sys.argv[1:]))")
             return real_popen([sys.executable, "-c", probe, *argv[2:]], **how)
 
-        desk.picked = {"id": "p", "paths": [self.pdf], "name": "x.pdf", "pages": 8, "format": "pdf"}
+        desk.picked = {"id": "p", "paths": [self.pdf], "name": "x.pdf", "pages": 8, "format": "pdf", "pdf": BOOK.pdf}
         plan = {"default": "anthropic/claude-sonnet-5-6", "processes": {"translate": "deepseek/deepseek-v4-pro"}, "second": ""}
         with mock.patch.object(workbench.subprocess, "Popen", popen):
             asked = {"pdf": "p", "cap": "1.5M", "trial": 1, "plan": plan}

@@ -315,7 +315,7 @@ def _take(desk: Any, paths: list[Path], encoding: str = "", seal: list[str] | No
     seal 是他对照着选的那一份原件，读到的不是同一份就不算。
     """
     try:
-        with tempfile.TemporaryDirectory(prefix="xinyiju-") as work:
+        with tempfile.TemporaryDirectory(prefix="xinyiju-", ignore_cleanup_errors=True) as work:
             taken = intake.prepare(paths, Path(work), *([encoding] if encoding else []))
         info = open_pdf_info(taken.pdf)
     except intake.NeedsEncoding as exc:

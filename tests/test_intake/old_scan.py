@@ -84,7 +84,7 @@ def scanned_pdf(workdir: Path | str, *, dpi: int = 200, seed: int = 261225) -> b
     """要先有排版组件（intake.renderer）。"""
     import pypdfium2 as pdfium
 
-    with tempfile.TemporaryDirectory(dir=workdir) as temp:
+    with tempfile.TemporaryDirectory(dir=workdir, ignore_cleanup_errors=True) as temp:
         root = Path(temp)
         (root / "site").mkdir()
         (root / "site" / "p.xhtml").write_text(page_of("".join(_page_html(n) for n in (1, 2, 3)), "body{margin:0}"), encoding="utf-8")

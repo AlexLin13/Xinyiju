@@ -862,7 +862,7 @@ class _App:
         cap = _micros(args.cap, pricing.TOKEN)
         try:
             plan = plans.make(_plan_asked(args, None))
-            with tempfile.TemporaryDirectory(prefix="xinyiju-") as work:
+            with tempfile.TemporaryDirectory(prefix="xinyiju-", ignore_cleanup_errors=True) as work:
                 taken = intake.prepare([args.pdf, *args.more], Path(work), args.encoding)
             count = open_pdf_info(taken.pdf).page_count
         except intake.NeedsEncoding as exc:

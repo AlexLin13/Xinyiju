@@ -77,7 +77,7 @@ class TestDeskAndCommand(base.ApiBookCase):
         self.assertEqual(len(self.service.received), sent)
         self.tell("继续", self.book_dir, "--清单", going["token"], code=3)
         gone = [json.loads(json.loads(r["body"])["messages"][0]["content"][0]["text"].split("\n")[1])["units"][0]["unit_id"] for r in self.service.received[sent:]]
-        self.assertEqual(gone, [x["units"][0] for x in (*going["reissue"], *going["ordinary"])])
+        self.assertEqual(sorted(gone), sorted(x["units"][0] for x in (*going["reissue"], *going["ordinary"])))  # 几件同时在外，谁先到不一定
 
         # 逐件详情：服务方编号是对方给的，本地号不冒充
         used = next(c for c in self.ask("unknown")["closed"] if c["attempt"] == second["attempt"])

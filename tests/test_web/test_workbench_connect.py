@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.h_books import StagedBook
-from tests.helpers import make_temp_dir, rmtree_safe
+from tests.helpers import make_temp_dir, own_settings, rmtree_safe
 from tests import old_price
 from tests.x_deepseek import FakeWire, connector
 from xinyiju import commission as cm
@@ -47,6 +47,7 @@ class DeskCase(unittest.TestCase):
 
 class TestLedgerElsewhere(DeskCase, StagedBook):
     def test_only_the_very_same_ledger_is_taken(self) -> None:
+        own_settings(self)
         self.at_quote(gaps="照做")
         self.disp.close()
         self.fake.close()

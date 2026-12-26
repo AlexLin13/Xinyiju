@@ -45,7 +45,12 @@ class TestApart(shell.ShellCase):
             words.append(shell.text_of(child))
             return True
 
-        ctypes.windll.user32.EnumChildWindows(ctypes.c_void_p(hwnd), each, 0)
+        def read() -> list[str]:
+            words.clear()
+            ctypes.windll.user32.EnumChildWindows(ctypes.c_void_p(hwnd), each, 0)
+            return words if any(len(x) > 6 for x in words) else []  # 钮比字先建好，光有钮不算
+
+        shell.until(read, 20, "说明里的字")
         shell.post(hwnd, 0x0010)  # WM_CLOSE
         self.assertEqual(process.wait(20), 2)
         return "\n".join(words)

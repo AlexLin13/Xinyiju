@@ -122,7 +122,7 @@ class Lost(Guarded):
         self.assertEqual(self.tally(store, wire), (0, HOLD))
         self.assertIsNone(self.one(disp))
         self.assertEqual((len(wire.sent), self.why(store)), (1, "money_exhausted"))
-        got = disp.connectors.get("api")._read(self._request(first), w.fact("anthropic"), mock.Mock(input_tokens=4135, output_tokens=32768), 200, ok())
+        got = disp.connectors.get("api")._read(self._request(first), w.fact("anthropic"), mock.Mock(input_tokens=4135, output_tokens=32768), 200, ok(), PRICE)
         self.assertTrue(disp.deliver_external_response(got))
         self.assertEqual(self.tally(store, wire), (ONE, 0))
         for _ in range(3):
@@ -414,6 +414,7 @@ class NoWayAround(Guarded):
         real = api_protocols.encode
         for extra in ({"tools": []}, {"speed": "fast"}, {"service_tier": "auto"}, {"inference_geo": "us"}, {"cache_control": {"type": "ephemeral"}},
                       {"system": [{"type": "text", "text": "x", "cache_control": {"type": "ephemeral"}}]}):
+            self.assertTrue(api_protocols.unpriced(json.dumps({"model": "m", "max_tokens": 1, "system": "s", "messages": [], **extra}).encode()))
             with self.subTest(extra), mock.patch.object(api_protocols, "encode", lambda *a: json.dumps({**json.loads(real(*a)), **extra}).encode()):
                 disp.resume_book()
                 self.one(disp)
@@ -427,7 +428,7 @@ class NoWayAround(Guarded):
         wire = w.ApiWire(w.openai(GOOD))
         disp = self.dispatcher(store, wire)
         self.order(disp)
-        with mock.patch.object(connections, "rates", side_effect=AssertionError("没开保护，过闸不该去问价")):
+        with mock.patch.object(mg, "worst", side_effect=AssertionError("没开保护，过闸不该算钱")):
             claimed = disp.claim_next_attempt()
         disp.execute_claimed_attempt(claimed)
         detail = json.loads(store.conn.execute("SELECT detail_json FROM order_events WHERE event_type = 'gate_passed_and_reserved'").fetchone()[0])

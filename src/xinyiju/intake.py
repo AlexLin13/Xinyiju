@@ -463,6 +463,8 @@ def prepare(paths: Sequence[str | os.PathLike[str]] | str | os.PathLike[str], wo
                     break
             except OSError:
                 continue
+        else:
+            shutil.rmtree(work, ignore_errors=True)  # 能删的先删，书的材料不留下；只剩网页组件自己还占着的
 
 
 def _prepare(sources: list[tuple[str, bytes]], work: Path, encoding: str = "") -> Prepared:

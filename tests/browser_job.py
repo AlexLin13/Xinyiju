@@ -40,6 +40,8 @@ class BrowserJob:
         k.AssignProcessToJobObject.argtypes = (w.HANDLE, w.HANDLE)
         k.TerminateJobObject.argtypes = (w.HANDLE, w.UINT)
         k.CloseHandle.argtypes = (w.HANDLE,)
+        k.OpenProcess.argtypes, k.OpenProcess.restype = (w.DWORD, w.BOOL, w.DWORD), w.HANDLE
+        k.WaitForSingleObject.argtypes = (w.HANDLE, w.DWORD)
         self.handle = k.CreateJobObjectW(None, None)
         if not self.handle:
             raise ctypes.WinError(ctypes.get_last_error())
@@ -69,8 +71,19 @@ class BrowserJob:
             raise ctypes.WinError(ctypes.get_last_error())
         return info.active
 
+    def _hold(self) -> list[int]:
+        """作业里每个进程的句柄先拿在手上：作业说没有活的，比进程真放开文件早。"""
+        class Ids(ctypes.Structure):
+            _fields_ = [("assigned", w.DWORD), ("count", w.DWORD), ("ids", ctypes.c_size_t * 512)]
+
+        got = Ids()
+        if not self.k.QueryInformationJobObject(self.handle, 3, ctypes.byref(got), ctypes.sizeof(got), None):
+            return []
+        return [h for h in (self.k.OpenProcess(0x00100000, False, pid) for pid in got.ids[:got.count]) if h]
+
     def finish(self) -> None:
         """浏览器已收到正常退出请求。回收仅属于本例的留驻进程，再让清理器处理缓存。"""
+        held = self._hold()
         try:
             try:
                 self.launcher.wait(10)
@@ -86,4 +99,7 @@ class BrowserJob:
                         raise AssertionError("本例浏览器子进程未退出")
                     time.sleep(0.02)
         finally:
+            for h in held:
+                self.k.WaitForSingleObject(h, 20_000)
+                self.k.CloseHandle(h)
             self.k.CloseHandle(self.handle)

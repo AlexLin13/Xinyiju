@@ -13,6 +13,7 @@ from tests.test_integration.test_api_book import ApiBookCase
 
 PAGES = 60
 QUOTA = {"requests": 40, "tokens": 120_000, "window": 2.0}
+TIGHT = {"requests": 8, "tokens": 120_000, "window": 15.0}  # 先紧一窗：机器快慢都得等一回
 
 
 class TestSmallQuota(ApiBookCase):
@@ -22,6 +23,14 @@ class TestSmallQuota(ApiBookCase):
         self.service.quota = QUOTA
         folder = self.shelf / "长"
         self.tell("委托", self.pdf, folder, "--型号", self.ref["甲家"], "--上限", "100M", "--试读", 1, code=7)
+        begun = len(self.heard)
+
+        def loosen(_request) -> None:  # 第九件到了，就是等过了；往下照平常的
+            if len(self.heard) - begun == 9:
+                self.service.quota, self.service._window = QUOTA, 0.0
+
+        self.trouble = loosen
+        self.service.quota, self.service._window = TIGHT, 0.0
         self.confirm(folder, "开工单", "--上限", "100M", code=7)
         self.assertIn("正式报价", self.tell("报价", folder, code=0))
         self.assertEqual(self.service.limited, 0)

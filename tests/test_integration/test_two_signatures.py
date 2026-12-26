@@ -49,7 +49,7 @@ class TwoSignatures(ApiBookCase):
         return {"book": name}
 
     def pick(self) -> dict:
-        self.desk.picked = {"id": "x", "paths": [self.pdf], "name": self.pdf.name, "pages": len(self.book.data["照录"]), "format": "pdf", "generated": False, "notes": [],
+        self.desk.picked = {"id": "x", "paths": [self.pdf], "name": self.pdf.name, "pages": len(self.book.data["照录"]), "format": "pdf", "generated": False, "notes": [], "pdf": self.pdf.read_bytes(),
                             "seal": [hashlib.sha256(self.pdf.read_bytes()).hexdigest()]}
         return {"pdf": "x", "plan": {"default": self.ref["甲家"], "processes": {}, "second": ""}}
 

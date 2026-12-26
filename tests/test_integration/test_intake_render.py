@@ -155,7 +155,8 @@ class IntakeRenderTest(unittest.TestCase):
             data = old_scan.scanned_pdf(self.dir, dpi=100)
             self.assertEqual(["", "", ""], texts(data))
             self.assertEqual({1, 2, 3}, {block["page"] for block in old_scan.expected()})
-        self.assertEqual([], list((self.dir / "work").iterdir()), "临时件要清干净")
+        left = [p for p in (self.dir / "work").rglob("*") if p.is_file() and "EBWebView" not in p.parts]
+        self.assertEqual([], left, "书的材料要清干净；网页组件自己晚放手的缓存不算")
 
     def prepare(self, name: str, data: bytes) -> intake.Prepared:
         path = self.dir / name

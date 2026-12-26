@@ -120,7 +120,7 @@ def hold(app: Any, args: argparse.Namespace) -> int:
     book_app._check_target(args.folder)
     try:
         draft = json.loads(args.draft)
-        with tempfile.TemporaryDirectory(prefix="xinyiju-") as work:
+        with tempfile.TemporaryDirectory(prefix="xinyiju-", ignore_cleanup_errors=True) as work:
             taken = intake.prepare([args.pdf, *args.more], Path(work), args.encoding)
         count = open_pdf_info(taken.pdf).page_count
     except intake.NeedsEncoding as exc:
