@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import json
 import re
+import socket
 import ssl
 import time
 from contextlib import AbstractContextManager, nullcontext
@@ -324,12 +325,51 @@ def tls_context() -> ssl.SSLContext:
     return context
 
 
+class CutShort(http.client.HTTPException):
+    """收到的比对方说的长度少。"""
+
+
+class OddLength(http.client.HTTPException):
+    """对方说的长度不是数，或者说了几个还不一样：收没收齐无从核对。"""
+
+
+class TooLong(http.client.HTTPException):
+    """超过本地一件回件至多收的大小。"""
+
+
+# 断在哪一步、哪一类。只认这张表里的，异常的原话不留；次序有讲究，窄的在前
+STAGES = {"connect": "建立连接", "begin": "写请求头", "write": "写正文", "head": "等回话", "body": "读正文", "check": "核对回件", "done": "收齐"}
+KINDS = {"certificate": "证书核不过", "no_reply": "没有回话就断开", "truncated": "截断", "odd_length": "长度不合法", "too_long": "超过本地上限",
+         "timeout": "等过了时限", "refused": "对方拒绝连接", "reset": "连接被重置", "aborted": "连接中断", "name": "域名查不到", "tls": "加密连接出错",
+         "protocol": "回话格式不对", "network": "网络出错", "other": "说不清", "http_error": "对方回了错误", "bad_reply": "回件看不懂或者对不上", "ok": "正常"}
+_KIND_OF: tuple[tuple[type[BaseException], str], ...] = (
+    (ssl.SSLCertVerificationError, "certificate"), (http.client.RemoteDisconnected, "no_reply"), (CutShort, "truncated"),
+    (http.client.IncompleteRead, "truncated"), (OddLength, "odd_length"), (TooLong, "too_long"), (TimeoutError, "timeout"),
+    (ConnectionRefusedError, "refused"), (ConnectionResetError, "reset"), (ConnectionError, "aborted"), (socket.gaierror, "name"),
+    (ssl.SSLError, "tls"), (http.client.HTTPException, "protocol"), (OSError, "network"))
+
+
+def kind_of(exc: BaseException) -> str:
+    return next((kind for sort, kind in _KIND_OF if isinstance(exc, sort)), "other")
+
+
+def _declared(reply: http.client.HTTPResponse) -> int | None:
+    """对方说正文有几个字节；分块送的、没说的、按规矩没有正文的是空的。几处说法不一或者不是数的，抛 OddLength。"""
+    said = {x.strip() for line in reply.headers.get_all("Content-Length") or () for x in line.split(",")}
+    if reply.chunked or not said or reply.status in (204, 304):
+        return None
+    if len(said) > 1 or not re.fullmatch("[0-9]{1,18}", one := said.pop()):
+        raise OddLength
+    return int(one)
+
+
 class Link:
     """连好了的一条线：先写请求头（算开始发），再写正文，最后等回件。"""
 
     def __init__(self, connection: http.client.HTTPConnection) -> None:
         self._connection = connection
         self._sock = connection.sock
+        self.seen: dict[str, Any] = {}  # 收到哪里了：status、declared、received。断在半路也留着，给诊断用
 
     def begin(self, headers: dict[str, str]) -> None:
         self._post(PATH, headers)
@@ -345,11 +385,17 @@ class Link:
         self._connection.send(body)
 
     def read(self, seconds: float) -> tuple[int, bytes]:
-        """等回件，一共至多等这么久。等的时候对方会不断送空行，所以每收一截都看一次时限。"""
+        """等回件，一共至多等这么久。等的时候对方会不断送空行，所以每收一截都看一次时限。
+
+        交回的一定是收齐的：对方说了长度的，照字节数核过；分块送的，标准库见不到收尾那一块会报错。
+        说了长度却提前关线，标准库只当成读完了，不核就会把半份当整份。没说长度的以关线为完，只能靠后面核 JSON。
+        """
         until = time.monotonic() + seconds
         self._sock.settimeout(seconds)
         reply = self._connection.getresponse()
         self.headers = dict(reply.headers)  # 新连接照它认限流标头，见 api_pace
+        self.seen.update(status=reply.status, received=0)
+        self.seen["declared"] = declared = _declared(reply)
         got = bytearray()
         while True:
             left = until - time.monotonic()
@@ -358,10 +404,13 @@ class Link:
             self._sock.settimeout(min(IDLE_SECONDS, left))
             piece = reply.read1(65536)
             got += piece
+            self.seen["received"] = len(got)
             if len(got) > MAX_REPLY_BYTES:
-                raise http.client.HTTPException
+                raise TooLong
             # 照长度收满时套接字当场就关了，再去设时限会报错，把收齐的回件当成断线
             if not piece or reply.isclosed():
+                if declared is not None and len(got) != declared:
+                    raise CutShort
                 return reply.status, bytes(got)
 
     def close(self) -> None:
@@ -378,36 +427,49 @@ def unsent(attempt_id: str, status: str, words: str) -> ConnectorResponse:
 
 
 def exchange(attempt_id: str, who: str, open_link: Callable[[], Any], gate: AbstractContextManager[None],
-             begin: Callable[[Any], None], body: bytes, seconds: float,
-             clock: Callable[[], float]) -> ConnectorResponse | tuple[int, bytes, tuple[float, float]]:
+             begin: Callable[[Any], None], body: bytes, seconds: float, clock: Callable[[], float],
+             facts: dict[str, Any] | None = None) -> ConnectorResponse | tuple[int, bytes, tuple[float, float]]:
     """连上、在闸里写请求头、写正文、等回件。写头以前算没发；写头以后说不清一律结果不明，不自己重发。
 
     收到了交回（状态，正文，起止时刻）；没收到交回该记的那一种回件。异常的原话一律不留：里面可能夹着请求头或者回件。
+    给了 facts 的，往里记断在哪一步、哪一类、用了多久、说要收多少、收到多少；这几样都不含请求和回件里的字。
     """
+    facts, since, link = {} if facts is None else facts, time.monotonic(), None
+
+    def ended(stage: str, kind: str) -> None:
+        facts.update(getattr(link, "seen", {}), stage=stage, kind=kind, elapsed_ms=round((time.monotonic() - since) * 1000))
+
     try:
         link = open_link()
     except ssl.SSLCertVerificationError:
+        ended("connect", "certificate")
         return unsent(attempt_id, "connector_unavailable", "对方出示的证书核不过，可能有别的东西挡在中间。没有发送，请先查一下网络")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        ended("connect", kind_of(exc))
         return unsent(attempt_id, "not_accepted", f"没有连上 {who}，这一件没有发出去")
     try:
-        started, begun = clock(), False
+        started, begun, broken = clock(), False, ""
         with gate:  # 停了的在这里跳出去，一个字也没写
             try:
                 begin(link)
                 begun = True
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                broken = kind_of(exc)
         if not begun:
+            ended("begin", broken)
             return unsent(attempt_id, "not_accepted", "刚要发就断了线，正文一个字也没有送出去")
         try:
             link.write(body)
-        except Exception:  # noqa: BLE001
-            pass  # 对方可能没收完就先回了话，看看它说了什么
+        except Exception as exc:  # noqa: BLE001
+            broken = facts["write_failed"] = kind_of(exc)  # 对方可能没收完就先回了话，看看它说了什么
         try:
             status, data = link.read(seconds)
-        except Exception:  # noqa: BLE001
-            return unsent(attempt_id, "no_response", "发出去以后断了线或者等过了时限")
+        except Exception as exc:  # noqa: BLE001
+            replied = "status" in getattr(link, "seen", {})
+            stage, kind = ("write", broken) if broken and not replied else ("body" if replied else "head", kind_of(exc))
+            ended(stage, kind)
+            return unsent(attempt_id, "no_response", f"发出去以后断了线或者等过了时限（{STAGES[stage]}：{KINDS[kind]}）")
+        ended("done", "ok")
     finally:
         link.close()
     return status, data, (started, clock())

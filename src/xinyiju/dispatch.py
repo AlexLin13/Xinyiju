@@ -86,12 +86,8 @@ def _strip_local_paths(text: str) -> str:
 
 
 def _sanitize_exception_detail(exc: BaseException) -> str:
-    """只保留异常类别名与去掉本机路径的简短说明。"""
-    exc_type = type(exc).__name__
-    msg = _strip_local_paths(str(exc)).strip()
-    if msg:
-        return f"{exc_type}: {msg}"
-    return exc_type
+    """只留异常的类别名。原话可能夹着请求头、书稿或者回件，不进书库，也不往外说。"""
+    return type(exc).__name__
 
 
 @dataclass(frozen=True)
@@ -2846,7 +2842,7 @@ class BookDispatcher:
                 error_code=f"book_{stopped}", error_message="全书已停止或暂停，发前取消并释放占额",
             )
         except Exception as exc:
-            # 发出过程中出现未知异常，查不清对方是否受理 -> 一律按结果不明办理；库内只存异常类别与去路径说明
+            # 发出过程中出现未知异常，查不清对方是否受理 -> 一律按结果不明办理；库内只存异常类别
             now = self._now()
             safe_exc_detail = _sanitize_exception_detail(exc)
             with self.store.immediate_transaction() as conn:
