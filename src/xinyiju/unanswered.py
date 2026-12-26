@@ -241,6 +241,35 @@ def closed(store: Any, *, registry: ProcessRegistry = PROCESS_REGISTRY) -> list[
     return out
 
 
+TALLY = ("done", "out", "ready", "approved", "to_decide", "kept", "waiting", "failed")
+
+
+def tally(store: Any, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """每一轮的单子各在哪一格，一张单只算一格，八格加起来就是 total；作废的不算。found 是 items() 刚交回的那一份。
+
+    done 办完、out 在外、ready 点继续就轮得到、approved 准许过补发还没发、to_decide 等读者定、kept 先留着、
+    waiting 还没等到头或者不能再补发、failed 没办成。没了结的几格另给单号，和 items、go_on_list 里的 order 是同一个号。
+    数的是单子，不是页，也不是发送次数；还没开出来的单子不在里面。
+    """
+    of = {"completed": "done", "in_progress": "out", "pending": "ready", "failed": "failed"}
+    back = {r["order_id"] for r in unsent_reissues(store.conn)}
+    seen: dict[str, set[str]] = {}
+    for i in found:
+        seen.setdefault(i["order"], set()).add("to_decide" if i["prompt"] else i["choice"] if i["choice"] in ("kept", "approved") else "waiting")
+    rounds: dict[int, dict[str, Any]] = {}
+    for order, number, status in store.conn.execute("SELECT order_id, round_no, status FROM work_orders WHERE status != 'voided' ORDER BY round_no, created_at, order_id"):
+        if status == "uncertain":  # 拆成几份的单子可能有几份都不明：最要紧的那一样说了算
+            where = next(k for k in ("to_decide", "waiting", "kept", "approved") if k in seen.get(order, {"waiting"}))
+        else:
+            where = "to_decide" if order in back else of[status]
+        row = rounds.setdefault(int(number), {"round": int(number), "total": 0, "counts": dict.fromkeys(TALLY, 0), "orders": {}})
+        row["total"] += 1
+        row["counts"][where] += 1
+        if where != "done":
+            row["orders"].setdefault(where, []).append(order)
+    return list(rounds.values())
+
+
 def _again(store: Any, registry: ProcessRegistry, row: Any, link: Any, old: str | None) -> tuple[int, str | None, Any]:
     """这一件要另占多少，照真要发的那一份算；算不出、装不下的说为什么。真连接的另交回输入、输出各自的上界。old 是补发接替的那一次，普通的没有。"""
     has = row.keys()
@@ -268,8 +297,11 @@ def _again(store: Any, registry: ProcessRegistry, row: Any, link: Any, old: str 
 
 
 def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DEFAULT_CONFIG.uncertain_wait_seconds,
-               most_out: int = DEFAULT_CONFIG.max_in_flight_orders, connector: Any = None, registry: ProcessRegistry = PROCESS_REGISTRY) -> dict[str, Any]:
+               most_out: int = DEFAULT_CONFIG.max_in_flight_orders, connector: Any = None, registry: ProcessRegistry = PROCESS_REGISTRY,
+               cap: int | None = None) -> dict[str, Any]:
     """点继续以后，眼下这些单子里哪几件会发：普通的、准许过的补发分开列。只看，不写，不要钥匙，不发，也不用掉准许。
+
+    cap 是打算同时提到的上限：照提了以后的样子列，码也跟着它走；上限本身不在这里改。
 
     筛法、次序、各道闸都和 claim_next_attempt 用同一份；差别只在这里不占额，所以一路办下去的钱只能给最坏的合计。
     往后照流程还会生出多少件，现在说不出，不猜。钥匙、对方的额度、网络通不通，也要真发时才知道。
@@ -305,7 +337,8 @@ def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DE
                       **({"attempt": old, "old_reserved": int(row["uncertain_reserved"])} if old else {}),
                       "_nano": nano, "_why": commission.refusal(store, row["process_name"], [u.unit_id for u in to_send[1]], to_send[2])
                       or commission.model_refusal(store, model) or cannot or dear_why or ""})
-    left = store.recompute_summary()["remaining_micros"]
+    cap = store.get_book_meta()["budget_limit_micros"] if cap is None else cap
+    left = cap - store.recompute_summary()["committed_micros"]
     stuck = conn.execute("SELECT COUNT(*) FROM work_orders WHERE status IN ('in_progress', 'uncertain')").fetchone()[0] + len(back) - len(again)
     for n, line in enumerate(lines):  # 领活是一件件往下领的：哪一件过不了闸，书就停在它那里，后面的也不发
         why = blocked or line["_why"] or ("" if n or line["hold"] <= left else f"还能占用 {money.words(max(left, 0))}，不够占 {money.words(line['hold'])}")
@@ -324,10 +357,10 @@ def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DE
     spare = min((m[2] for m in models.values() if m[2] is not None), default=None)
     going = {x["attempt"] for x in reissue}
     later = int(conn.execute("SELECT COUNT(*) FROM work_orders WHERE status = 'pending'").fetchone()[0]) - len(back) - len(ordinary)
-    code = commission.token_of({**decisions.identity(store), **commission.stops(store), "单子": "继续清单", "上限": store.get_book_meta()["budget_limit_micros"],
+    code = commission.token_of({**decisions.identity(store), **commission.stops(store), "单子": "继续清单", "上限": cap,
                                 "件": [[x["order"], x.get("attempt", ""), x["model"], x["hold"], x["units"]] for x in lines], **money_guard.mark(store)})
     return {"ordinary": ordinary, "reissue": reissue, "counts": {"ordinary": len(ordinary), "reissue": len(reissue)}, "waiting": [i["attempt"] for i in found if i["attempt"] not in going],
-            "hold": hold, "left": left, "may_run_short": hold > left or (spare is not None and sum(sums.values()) > spare), "money": {k: money_guard.text(n) for k, n in sums.items()}, "money_unknown": unpriced,
+            "hold": hold, "left": left, "cap": cap, "may_run_short": hold > left or (spare is not None and sum(sums.values()) > spare), "money": {k: money_guard.text(n) for k, n in sums.items()}, "money_unknown": unpriced,
             "old_reserved": sum(x["old_reserved"] for x in reissue), "later": later, "later_new": None, "blocked": blocked, "token": code,
             "words": _list_words(money, ordinary, reissue, hold, later, blocked)}
 

@@ -97,6 +97,23 @@ class TestDeskAndCommand(base.ApiBookCase):
         self.assertEqual(told["going"]["counts"]["reissue"], 2)
         self.assertIn(f"另外 {told['going']['counts']['ordinary'] + 1} 件", told["words"])
 
+    def test_raising_the_cap_with_a_list(self) -> None:
+        """提上限和清单一起用：清单照提了以后列；旧码对不上时上限也不动。"""
+        self.tell("停止", self.book_dir, code=3)
+        cap = lambda: f.rows(self.book_dir, "SELECT budget_limit_micros FROM book_meta")[0][0]
+        was, plain = cap(), self.ask("go_on_list")
+        for wrong in ("1", "3M"):
+            with self.assertRaises(workbench.Refused):
+                self.ask("go_on_list", cap=wrong)
+        shown = self.ask("go_on_list", cap="4M")
+        self.assertEqual((shown["cap"], shown["left"] - plain["left"], cap()), (4_000_000, 1_000_000, was))
+        self.assertNotEqual(shown["token"], plain["token"])
+        sent = len(self.service.received)
+        self.tell("继续", self.book_dir, "--上限", "4M", "--清单", plain["token"], code=5)  # 没提上限时看的那张
+        self.assertEqual((cap(), len(self.service.received)), (was, sent))
+        self.tell("继续", self.book_dir, "--上限", "4M", "--清单", shown["token"], code=3)
+        self.assertEqual(cap(), 4_000_000)
+
     def test_nothing_private_goes_out_with_the_details(self) -> None:
         shown = json.dumps([self.ask("unknown"), self.ask("go_on_list"), self.desk.look("混")["unknown"]], ensure_ascii=False)
         for secret in (*base.KEYS.values(), "x-api-key", "authorization", "upstream"):

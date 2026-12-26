@@ -240,6 +240,7 @@ class Desk:
             pulse = _pulse(store)
             left, tried = app_annex.left(store, status), tryout.state(store) if status["stage"] == front_desk.WAIT_START else None
             account, unknown = app_ledger.account(store, each=False), unanswered.items(store)
+            tally = [{**t, "name": book_app._round_name(t["round"], {})} for t in unanswered.tally(store, unknown)]
             publish = None if status["working"] or not (status["readable"]["ready"] or status["web"]["published"]) else e_publish.look(store, status["edition"])
         web, working = status["web"], status["working"] or any(j["running"] for j in jobs)
         halted, waiting = status["run_state"] != "running", status["your_turn"]
@@ -251,7 +252,7 @@ class Desk:
             "state": book_app._state_words(status), "pages": status["pages"], "images": status["images"],
             "steps": status["steps"], "waiting": status["waiting"], "pulse": pulse, "sent": book_app._sent_words(status), "reissue_asked": status["reissue_asked"], "reissue_kept": status["reissue_kept"], "moved": status["moved"],
             "short_of_money": halted and status["staged"] and status["stop_reason"] == "budget_exhausted", "money": {k: v / money.per for k, v in status["money"].items()},
-            "account": account, "unknown": unknown, "plan": plan and {k: plan[k] for k in ("default", "processes", "second")},
+            "account": account, "unknown": unknown, "tally": tally, "plan": plan and {k: plan[k] for k in ("default", "processes", "second")},
             "sends_to": plans.sends_to(plan) if plan else [], "format": status["format"], "unit": money.unit,
             "at_once": at_once, "currency": money.unit, "real": money.real, "connector": status["connector"], "model": status["model"],
             "missing": status["missing"], "settled": status["settled"], "broken": status["code"] != book_app.OK,

@@ -392,17 +392,27 @@ def look_unknown(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
                 "kept": [i["attempt"] for i in items if i["choice"] == "kept"], "closed": unanswered.closed(store)}
 
 
-def _going(store: Any) -> dict[str, Any]:
-    """点继续会发哪几件；名额照这本书真开工时的那个数。"""
+def _going(store: Any, cap: int | None = None) -> dict[str, Any]:
+    """点继续会发哪几件；名额照这本书真开工时的那个数。cap 是打算一起提到的上限。"""
     most = max(commission.at_once(store) or 0, DEFAULT_CONFIG.max_in_flight_orders)
-    return unanswered.go_on_list(store, most_out=most)
+    return unanswered.go_on_list(store, most_out=most, cap=cap)
 
 
 def look_going(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
-    """继续以前看的清单：普通的、准许过的补发各几件、逐件是哪一件、最多另占多少。只看，不发，也不用掉准许。"""
+    """继续以前看的清单：普通的、准许过的补发各几件、逐件是哪一件、最多另占多少。只看，不发，也不用掉准许。
+
+    带 cap 的（和“继续”那里一样写法）照提了上限以后列；继续时 cap、list 两样要一起交回来。"""
+    from .workbench import Refused, _text
+
     with book_app.reading(_of_a_book(folder)) as store:
         money = pricing.money(store)
-        return {"unit": money.unit, "per": money.per, "working": book_app.run_facts(store)["working"], **_going(store)}
+        try:
+            cap = money.micros(_text(ask, "cap") or None)
+        except (ValueError, ArithmeticError) as exc:
+            raise Refused("上限写得不对。") from exc
+        if cap is not None and cap <= store.get_book_meta()["budget_limit_micros"]:
+            raise Refused("新的上限要比现在的多。")
+        return {"unit": money.unit, "per": money.per, "working": book_app.run_facts(store)["working"], **_going(store, cap)}
 
 
 def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, Any]:

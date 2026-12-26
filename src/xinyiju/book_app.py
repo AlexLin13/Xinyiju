@@ -1022,8 +1022,14 @@ class _App:
             if ORIGINAL_ID not in {o.original_id for o in store.list_originals()}:
                 raise Halt(REFUSED, "这本书里没有存下原来的 PDF，接不下去。请换一个空文件夹重新开办。")
             catalog, ledger = self.outside(store, args)
-            if args.cap is not None:
-                self.raise_cap(store, _micros(args.cap, pricing.money(store)))
+            cap = _micros(args.cap, pricing.money(store))
+            if args.listed is not None:  # 先核清单再提上限：对不上的，上限也不动
+                seen = unanswered.go_on_list(store, wait_seconds=self.config.uncertain_wait_seconds, cap=cap,
+                                             most_out=max(cm.at_once(store) or 0, self.config.max_in_flight_orders))
+                if seen["token"] != args.listed:
+                    raise Halt(UNCONFIRMED, "接着要发的和你看过的那张清单不一样了，请重新看过再点。什么都没有动。")
+            if cap is not None:
+                self.raise_cap(store, cap)
             return self.work(store, args, catalog, ledger)
 
     def raise_cap(self, store: BookStore, cap: int) -> None:

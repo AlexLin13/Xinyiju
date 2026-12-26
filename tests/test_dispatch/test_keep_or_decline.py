@@ -107,6 +107,22 @@ class KeepOrDecline(Ledger):
         self.assertTrue(disp.deliver_external_response(late(a, "U0001")))  # 放弃以后回件才到：只更正这一笔
         self.assertEqual((self.money(store), disp.get_work_order("tl_1")["status"]), ((90, 0, held - on_the_wire(wire.sent[0])), "failed"))
 
+    def test_every_order_is_in_one_place(self) -> None:
+        store, disp, wire, (a, b, c, x) = self.lost(1, 2, 3, 4)
+        disp.stop_book()
+        disp.keep_waiting(b, self.item(disp, b)["token"])
+        self.agree(disp, c)
+        disp.decline_reissue(x, self.item(disp, x)["token"])
+        for n in (5, 6):
+            self.order(disp, f"tl_{n}", units=pay.one_unit(n))
+        (row,) = unanswered.tally(store, disp.uncertain_items())
+        self.assertEqual((row["round"], row["total"], row["counts"]),
+                         (11, 6, {"done": 0, "out": 0, "ready": 2, "approved": 1, "to_decide": 1, "kept": 1, "waiting": 0, "failed": 1}))
+        self.assertEqual(row["orders"], {"to_decide": ["tl_1"], "kept": ["tl_2"], "approved": ["tl_3"], "failed": ["tl_4"], "ready": ["tl_5", "tl_6"]})
+        self.go_on(disp)
+        (row,) = unanswered.tally(store, disp.uncertain_items())
+        self.assertEqual((sum(row["counts"].values()), row["counts"]["done"], row["counts"]["to_decide"], row["counts"]["kept"]), (6, 3, 1, 1))
+
     def test_wrong_ones_change_nothing(self) -> None:
         store, disp, wire, a, b, _ = self.two("甲书")
         other_store, other, _, x, _, _ = self.two("乙书")
