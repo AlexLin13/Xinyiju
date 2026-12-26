@@ -14,6 +14,7 @@ from unittest import mock
 from tests.s_shelf_books import PutShelf
 from xinyiju import d_draft as d
 from xinyiju import edition, search
+from xinyiju.find import lookup_for_model
 from xinyiju.storage import BookStore
 from xinyiju.workbench import Refused
 
@@ -79,6 +80,42 @@ class TestTwoBooks(unittest.TestCase):
                     {"kinds": "译文"}, {"version": "v0009"}, {"version": "../v0001"}):
             with self.subTest(bad=bad), self.assertRaises(Refused):
                 self.shelf.desk.ask({"what": "search", "book": "甲", "book_id": "book-jia", "words": "假译", **bad})
+
+
+class TestWhatCountsAsTooLong(unittest.TestCase):
+    """空的和太长的各说各的；去掉前后空白再数，照 Unicode 的字数。单书、跨书、案例三处一样。"""
+
+    def setUp(self) -> None:
+        self.shelf = PutShelf(self)
+
+    def ways(self):
+        desk = self.shelf.desk
+        return (("单书", lambda w: self.shelf.ask("search", "甲", words=w)), ("跨书", lambda w: desk.ask({"what": "find_everywhere", "words": w})),
+                ("案例", lambda w: desk.ask({"what": "cases", "words": w})))
+
+    def test_empty_and_too_long_are_two_things(self) -> None:
+        for name, ask in self.ways():
+            for words, says in ((" \u3000\n", "^请输入关键词"), ("客" * 201, "最多 200 个字，现在是 201 个"), ("  " + "\U00020000" * 201, "现在是 201 个")):
+                with self.subTest(name, words=words[:4]), self.assertRaisesRegex(Refused, says):
+                    ask(words)
+        for name, ask in self.ways()[:2]:
+            with self.subTest(name), self.assertRaisesRegex(Refused, "请输入关键词"):
+                ask("")
+
+    def test_spaces_around_do_not_count(self) -> None:
+        for name, ask in self.ways():
+            for words in ("  " + "客" * 199 + "\u3000 ", "\U00020000" * 200, " " + "\U00020000" * 200 + " "):
+                with self.subTest(name, words=words[:4]):
+                    ask(words)
+        self.assertEqual([ask("  客栈\u3000")["words"] for _, ask in self.ways()[:2]], ["客栈", "客栈"])
+        self.assertEqual(self.shelf.found("甲", " 琉璃 "), self.shelf.found("甲", "琉璃"))
+
+    def test_what_the_model_is_told_never_changes(self) -> None:
+        """模型那一路另有一句，会写进给它的调阅答复：原文、收哪些词都钉住，不跟着读者那一路改。"""
+        got = lookup_for_model("guide", "译文", {"U0001": "灯塔守了三十年。"}, {"read_segments": [], "find_words": ["，" * 300, " ", " " + "灯" * 200, " 灯塔 "]}, most=12)
+        self.assertEqual(got["looked_up"], [{"segment_id": "U0001", "text": "灯塔守了三十年。"}])
+        self.assertEqual(got["not_given"], [f"“{'，' * 40}”：查不了，要写上找什么字，最多 200 个", "“ ”：查不了，要写上找什么字，最多 200 个",
+                                            f"“ {'灯' * 39}”：查不了，要写上找什么字，最多 200 个"])
 
 
 class TestVersions(unittest.TestCase):

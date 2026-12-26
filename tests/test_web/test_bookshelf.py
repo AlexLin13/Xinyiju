@@ -11,7 +11,8 @@ from unittest import mock
 
 from tests.helpers import rmtree_safe
 from tests.s_shelf_books import TITLE, PutShelf
-from xinyiju import app_library, bookshelf, pick, workbench
+from xinyiju import app_library, bookshelf, e_store, edition, pick, unanswered, workbench
+from xinyiju.storage import BookStore
 
 
 class TestTrialExit(unittest.TestCase):
@@ -90,6 +91,47 @@ class TestWhichBook(ShelfCase):
         (self.shelf.root / bookshelf.FILE).unlink()  # 登记也丢了：别处的重新选一次就回来
         self.assertEqual(self.desk.shelf.names(), ["乙"])
         self.assertEqual({w: self.shelf.found(self.add(self.shelf.tmp / "别的地方" / "甲"), w) for w in asked}, before)
+
+
+class TestWhatTheCardMayPromise(ShelfCase):
+    """书卡给不给读：只认此刻打得开的入口。没有的，说清是丢了、停在半路、有缺项没看过，还是要先做一份。"""
+
+    def test_files_gone_is_not_readable(self) -> None:
+        self.assertEqual(self.shelf.rows()["甲"]["book"]["web_state"], "ready")
+        rmtree_safe(self.shelf.root / "甲" / "web" / "v0001")
+        book = self.shelf.rows()["甲"]["book"]
+        self.assertEqual((book["web_state"], book["entry_exists"], book["current"]), ("lost", False, "v0001"))
+        self.assertEqual(self.shelf.rows()["乙"]["book"]["web_state"], "ready")
+        with mock.patch.object(e_store, "being_made", return_value=True):  # 正在补的时候不催着修
+            self.assertEqual(self.shelf.rows()["甲"]["book"]["web_state"], "making")
+
+    def test_before_the_first_edition(self) -> None:
+        """一版也没有出过：正文没好、停在半路、有缺项、只差做一份，四样分开。"""
+        store = BookStore.open_book(self.shelf.root / "甲")
+        self.addCleanup(store.close)
+        now, real = edition.current(store), bookshelf.d.adopted
+        clean = {"没抄出来": [], "没对校": [], "没译成": [], "没校完": []}
+        gap = {**clean, "没抄出来": [{"page_id": "p2", "pages": [2]}]}
+
+        def state() -> str:
+            return bookshelf.brief(store)["web_state"]
+
+        with mock.patch.object(bookshelf.d, "adopted", side_effect=lambda s, kind: {} if kind == "web_version" else real(s, kind)):
+            self.assertEqual(state(), "half")  # 请求留着，网页记录一份也没有
+            with mock.patch.object(e_store, "current_web_request", return_value=None):
+                self.assertEqual(state(), "none")
+                with mock.patch.object(edition.e_state, "missing_items", return_value=gap):
+                    edition.settle(store, now)
+                self.assertEqual(state(), "gaps")
+                with mock.patch.object(edition.e_state, "missing_items", return_value=clean):
+                    edition.settle(store, now)
+                self.assertEqual(state(), "make")
+
+    def test_only_the_undecided_wait_for_the_reader(self) -> None:
+        """暂留、批准过的不再催：书卡数的是还等读者定的，不是全部没有回音的。"""
+        with mock.patch.object(unanswered, "prompts", return_value=["a"]):
+            self.assertEqual(self.shelf.rows()["甲"]["book"]["to_decide"], 1)
+        self.assertEqual(self.shelf.rows()["甲"]["book"]["to_decide"], 0)
 
 
 class TestTheList(ShelfCase):

@@ -275,6 +275,10 @@ class TestCommands(CaseShelf):
         self.assertIn("译文（原书第 3 页；网页 v0001 的 #s-6）：〔假译〕【琉璃】客栈", text)
         self.assertIn("依据 translation:U0006", text)
         self.assertEqual(run("找", folder, "，" * 300)[0], book_app.REFUSED)
+        for argv in (("找", folder, " "), ("到处找", " ", *root), ("旧案", *root, "--找", " ")):  # 命令行三处也分开说
+            code, text = run(*argv)
+            self.assertEqual(code, book_app.REFUSED)
+            self.assertIn("请输入关键词", text)
         told = [x for k, flag in app_library._FLAGS.items() for x in (f"--{flag}", FIRST[k])]
         self.assertEqual(run("摘记", folder, "--依据", "translation:U0006", "--原话", "琉璃", *told, *root)[0], 0)
         self.assertIn("C0001（可用", run("旧案", *root, "--找", "珊瑚")[1])

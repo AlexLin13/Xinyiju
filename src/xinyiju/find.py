@@ -132,8 +132,12 @@ def find_any(text: str, words: Iterable[str]) -> list[tuple[int, int, str]]:
 
 
 def check_words(words: Any) -> str:
-    if not isinstance(words, str) or len(words) > MAX_WORDS or _pattern(words) is None:
-        raise ValueError(f"要写上找什么字，最多 {MAX_WORDS} 个")
+    """读者写的检索词：去掉前后空白再数，照 Unicode 的字数。空的和太长的各说各的；交回去过空白的，往下都用它。"""
+    words = words.strip() if isinstance(words, str) else ""
+    if len(words) > MAX_WORDS:
+        raise ValueError(f"关键词最多 {MAX_WORDS} 个字，现在是 {len(words)} 个，请删短一些")
+    if _pattern(words) is None:
+        raise ValueError("请输入关键词")
     return words
 
 
@@ -145,6 +149,13 @@ FOR_MODEL: dict[str, str] = dict.fromkeys(("read_through", "note_plan", "note_wi
 
 class NotAllowed(ValueError):
     """这道工序不准调阅。"""
+
+
+def _asked_by_model(words: Any) -> str:
+    """模型要查的词。这句原话会写进给它的答复，收哪些、不收哪些也看得见：两样都不跟着读者那一路改。"""
+    if not isinstance(words, str) or len(words) > MAX_WORDS or _pattern(words) is None:
+        raise ValueError(f"要写上找什么字，最多 {MAX_WORDS} 个")
+    return words
 
 
 def lookup_for_model(process_name: str, kind: str, texts: dict[str, str], asked: dict[str, list[str]], *, most: int,
@@ -167,7 +178,7 @@ def lookup_for_model(process_name: str, kind: str, texts: dict[str, str], asked:
             denied.append(f"段 {sid}：{'就在你手上这一份里' if sid in own else '这本书的译文里没有'}")
     for word in dict.fromkeys(asked["find_words"]):
         try:
-            finder = Finder(check_words(word))
+            finder = Finder(_asked_by_model(word))
         except ValueError as exc:
             denied.append(f"“{word[:40]}”：查不了，{exc}")
             continue

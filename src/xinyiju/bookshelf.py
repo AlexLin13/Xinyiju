@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import book_app, e_publish, e_store, front_desk, money_guard, place, pricing, quote, sources
+from . import book_app, e_publish, e_store, edition, front_desk, money_guard, place, pricing, quote, sources, unanswered
 from . import commission as cm
 from . import d_draft as d
 from .registry import PROCESS_REGISTRY, WEB_ENTRY_FILE
@@ -122,6 +122,24 @@ def size_of(folder: Path) -> int:
 # --- 一本书的几样轻的 ---
 
 
+def _web_state(store: BookStore, name: str | None, there: bool) -> str:
+    """阅读版现在给不给读，书卡照它给去处。不重放整本书，所以只看入口在不在，里头哪个文件坏了要点开才知道。
+
+    ready 打得开；making 正在做；lost 做过，文件不见了；half 头一次就停在半路；gaps 正文好了，有缺项要读者先看过；
+    make 正文好了，读以前要先做一份；none 正文还没好。
+    """
+    if there:
+        return "ready"
+    if e_store.being_made(store):
+        return "making"
+    if name is not None:
+        return "lost"
+    if book_app._request_state(store)[0] in (e_store.REQUEST_UNFINISHED, e_store.REQUEST_PREPARED):
+        return "half"
+    text = edition.pinned(store)
+    return "none" if text is None else "gaps" if cm.still_to_ask(store, text["missing"]) else "make"
+
+
 def brief(store: BookStore) -> dict[str, Any]:
     """书名、作者、委托、账、网页版和大概办到哪里。不碰译文，几百页的书也是一眼的事。"""
     meta, commission, money = store.get_book_meta(), cm.current(store), pricing.money(store)
@@ -130,6 +148,7 @@ def brief(store: BookStore) -> dict[str, Any]:
                   key=lambda r: int(r["web_version"][1:]))
     name = e_store.current_version(store, webs)
     current = next((r for r in webs if r["web_version"] == name), None)
+    entry_exists = name is not None and (e_store.web_dir(store) / name / e_publish.WEB_ENTRY_FILE).is_file()
     working = ProcessSessionLock.is_token_alive(store.locks_dir, book_app.WRITER_LOCK)
     if commission is None or commission["stage"] == cm.TRANSLATING:
         stage = "作注和导读" if current and e_store.scope_of(store, current["production_id"]) == e_store.TEXT_ONLY else "办完了" if webs else "翻译" if cm.adopted_version(store, "draft_snapshot") is not None else "读页"
@@ -158,7 +177,8 @@ def brief(store: BookStore) -> dict[str, Any]:
         "commissions": store.conn.execute("SELECT COUNT(*) FROM artifact_versions WHERE artifact_kind = 'commission'").fetchone()[0],
         "spent": cm.committed_micros(store) / money.per, "cap": meta["budget_limit_micros"] / money.per, "unit": money.unit,
         "webs": [r["web_version"] for r in webs],
-        "entry_exists": name is not None and (e_store.web_dir(store) / name / e_publish.WEB_ENTRY_FILE).is_file(), "current": name,
+        "entry_exists": entry_exists, "current": name, "web_state": _web_state(store, name, entry_exists),
+        "to_decide": len(unanswered.prompts(store.conn)),  # 没有回音的里头还等读者定的；暂留的、批准过的不算
     }
 
 
@@ -182,7 +202,7 @@ def outstanding(places: dict[str, Path]) -> list[dict[str, str]]:
 
 _STOPS = {
     "book_stopped": "停止", "book_paused": "暂停", "gate_blocked_budget": "额度不够", "gate_blocked_commission": "委托没有准许",
-    "gate_blocked_money": "金额保护里剩的钱不够再发下一件", "gate_blocked_capacity": "有一件发不出去", "gate_blocked_uncertain": "有一件没有回音，等你定",
+    "gate_blocked_money": "金额保护里剩的钱不够再发下一件", "gate_blocked_capacity": "有一件发不出去", "gate_blocked_uncertain": "有一项未收到有效响应，等你决定",
     "gate_blocked_place": "书换了地方，等你认",
     "not_accepted_timeout_paused": "模型那边一直没受理", "connector_unavailable_stopped": "连接用不了",
     "consecutive_failures_triggered_stop": "连着几件没办成",

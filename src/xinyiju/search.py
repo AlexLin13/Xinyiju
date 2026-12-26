@@ -312,7 +312,8 @@ def search(store: Any, words: str, *, version: str | None = None, kinds: Iterabl
 
     version 给网页版号就只查那一版；不给查现稿，锚点指到最新出的那一版网页。after 是上一批交回的 next。
     """
-    finder = Finder(check_words(words))
+    words = check_words(words)
+    finder = Finder(words)
     wanted = list(KINDS) if kinds is None else [k for k in KINDS if k in set(kinds)]
     if kinds is not None and (not wanted or set(kinds) - set(KINDS)):
         raise ValueError(f"只能查这几类：{'、'.join(KINDS)}")
