@@ -1,12 +1,12 @@
 取得源码
 
-这一页说的是新译局 v1.0.0（64 位 Windows 版）。源码都可以免费下载，不用登录。
+这一页说的是新译局 v1.1.0（64 位 Windows 版）。源码都可以免费下载，不用登录。
 
 一、新译局自己的源码
 
 官方仓库：https://github.com/AlexLin13/Xinyiju
-这一版的源码：https://github.com/AlexLin13/Xinyiju/tree/v1.0.0
-整份下载：https://github.com/AlexLin13/Xinyiju/archive/refs/tags/v1.0.0.zip
+这一版的源码：https://github.com/AlexLin13/Xinyiju/tree/v1.1.0
+整份下载：https://github.com/AlexLin13/Xinyiju/archive/refs/tags/v1.1.0.zip
 
 · 桌面外壳和排版程序的源码在 desktop，其余程序在 src 和 scripts，测试在 tests。
 · 怎样从源码做出这个程序包，见 docs/构建与测试.md。
