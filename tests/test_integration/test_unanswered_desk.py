@@ -8,7 +8,7 @@ from unittest import mock
 
 from tests import f_book_runs as f
 from tests.test_integration import test_api_book as base
-from xinyiju import workbench
+from xinyiju import app_ledger, workbench
 
 
 class TestDeskAndCommand(base.ApiBookCase):
@@ -84,6 +84,18 @@ class TestDeskAndCommand(base.ApiBookCase):
         self.assertEqual(self.ask("attempt", attempt=second["attempt"])["facts"]["kind"], "http_error")
         with self.assertRaises(workbench.Refused):
             self.ask("attempt", attempt="att_没有")
+
+    def test_what_is_said_after_a_yes(self) -> None:
+        """准许记下以后的回话：清单取不出来也说记下了；另外有几件，照清单数。"""
+        self.tell("停止", self.book_dir, code=3)
+        one, two, *_ = self.ask("unknown")["items"]
+        with mock.patch.object(app_ledger, "_going", side_effect=ValueError("读不出")):
+            told = self.do("reissue", attempt=one["attempt"], token=one["token"])
+        self.assertEqual((told["going"], told["words"][:4]), (None, "记下了，"))
+        self.assertEqual(f.rows(self.book_dir, "SELECT subject FROM decisions WHERE kind = '补发'"), [(one["attempt"],)])
+        told = self.do("reissue", attempt=two["attempt"], token=two["token"])
+        self.assertEqual(told["going"]["counts"]["reissue"], 2)
+        self.assertIn(f"另外 {told['going']['counts']['ordinary'] + 1} 件", told["words"])
 
     def test_nothing_private_goes_out_with_the_details(self) -> None:
         shown = json.dumps([self.ask("unknown"), self.ask("go_on_list"), self.desk.look("混")["unknown"]], ensure_ascii=False)
