@@ -280,10 +280,11 @@ class Listed(Ledger):
     def test_a_late_reply_after_a_reissue_that_never_went(self) -> None:
         store, disp, wire, (a,) = self.lost(1)
         self.agree(disp, a)
-        self.refuse(wire, "没连上")
+        mend = self.refuse(wire, "没连上")
         self.go_on(disp)
         self.assertTrue(disp.deliver_external_response(late(a, "U0001")))
         self.assertFalse(disp.deliver_external_response(late(a, "U0001")))
+        mend()  # 线修好了：要是还会发，就真发得出去
         self.now += 11
         self.go_on(disp)
         self.assertEqual((len(wire.sent), self.money(store), disp.get_work_order("tl_1")["status"]), (1, (90, 0, 0), "completed"))
@@ -305,12 +306,13 @@ class Listed(Ledger):
         """v1.0.0 把没连上的补发退成普通待派留在书里：接手以后照样要重新问，不在清单里充普通的。"""
         store, disp, wire, (a,) = self.lost(1)
         self.agree(disp, a)
-        self.refuse(wire, "没连上")
+        mend = self.refuse(wire, "没连上")
         disp._return_unsent_reissues_in_tx = lambda conn, now: None
         disp.resume_book()
         BookRunner(disp).step()
         self.assertEqual(disp.get_work_order("tl_1")["status"], "pending")  # 旧版留下的样子
         del disp._return_unsent_reissues_in_tx
+        mend()  # 线修好了：要是还会发，就真发得出去
         self.assertEqual(disp.go_on_list()["counts"], {"ordinary": 0, "reissue": 0})
         self.now += 11
         self.go_on(disp)

@@ -329,6 +329,7 @@ class Tampered(Cached):
                 disp.resume_book()
                 self.one(disp)
                 self.assertEqual((wire.opened, mg.tally(mg.ledger(store), [], "USD").total), (0, 0))
+                self.assertRegex(self.why(store), "缓存标记|计费项")  # 是那两道闸拦的，不是改坏的那一步自己出错
         disp.resume_book()
         self.assertIsNotNone(self.one(disp))
         self.assertEqual(len(wire.sent), 1)
@@ -352,6 +353,7 @@ class Tampered(Cached):
         with mock.patch.object(cache_policy, "least", lambda fact: None):
             self.assertIsNone(disp.claim_next_attempt())
         self.assertEqual((wire.opened, store.get_book_meta()["run_state"]), (0, "paused"))
+        self.assertIn("你确认过用缓存", self.why(store))
 
     def test_no_other_protocol_takes_a_mark(self) -> None:
         for which in ("openai", "gemini", "deepseek"):

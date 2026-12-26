@@ -110,6 +110,23 @@ class WhoGetsIt(Changed):
 
 
 class NothingNewGoesOut(Changed):
+    def test_a_change_while_queueing_is_seen_before_the_head_is_written(self) -> None:
+        store = self.book(default=self.ref)
+        wire = w.ApiWire(self.reply())
+        disp = self.dispatcher(store, wire)
+        self.order(disp)
+        claimed, link = disp.claim_next_attempt(), disp.connectors.get("api")
+        real = link._wait_turn
+
+        def waited(*told: Any) -> Any:
+            got = real(*told)
+            connections.set_rates(self.ref, {**RATES, "output": "50"})  # 排着队的时候调了价
+            return got
+
+        link._wait_turn = waited
+        disp.execute_claimed_attempt(claimed)
+        self.assertEqual((wire.opened, self.money(store), [r[1] for r in self.attempts(store)]), (0, (0, 0, 0), ["released"]))
+
     def test_tighter_facts_and_new_prices_stop_the_next_piece(self) -> None:
         for name, change, word in (
                 ("普通价", lambda: connections.set_rates(self.ref, {**RATES, "input": "4"}), "输入"),
@@ -284,7 +301,7 @@ class WhatIsOutStaysAsItWas(Changed):
 
     def test_a_note_altered_in_the_book_sends_nothing(self) -> None:
         plan = plans.make({"default": self.ref})
-        plan["services"][self.ref]["context_tokens"] = 900_000
+        plan["services"][self.ref]["context_tokens"] = 150_000  # 比本机的小：资料没有变紧，只有摘要拦得住
         store = self.book(default=self.ref)
         self.grant(store, plan)
         wire = w.ApiWire()
@@ -292,6 +309,7 @@ class WhatIsOutStaysAsItWas(Changed):
         self.order(disp)
         self.assertIsNone(self.one(disp))
         self.assertEqual((wire.opened, self.money(store)), (0, (0, 0, 0)))
+        self.assertIn("校验值对不上", store.get_book_meta()["stop_reason"])
 
 
 class OldBooks(Changed):

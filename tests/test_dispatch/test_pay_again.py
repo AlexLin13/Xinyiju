@@ -285,6 +285,7 @@ class EveryStep(Ledger):
         self.assertIsNone(self.one(disp))
         self.check(store, wire, 0, 0, 0)
         self.assertEqual((wire.opened, store.get_book_meta()["run_state"]), (0, "paused"))
+        self.assertIn("一次最多交回多少 Token", store.get_book_meta()["stop_reason"])
 
     def test_stop_and_claim_at_the_same_moment(self) -> None:
         for n in range(6):

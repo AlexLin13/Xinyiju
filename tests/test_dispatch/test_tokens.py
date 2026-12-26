@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from tests.helpers import make_temp_dir, rmtree_safe
+from tests.helpers import make_temp_dir, own_settings, rmtree_safe
 from types import SimpleNamespace
 from unittest import mock
 
@@ -139,6 +139,7 @@ class TestShortAndEstimate(unittest.TestCase):
 
 class TestLedger(unittest.TestCase):
     def setUp(self) -> None:
+        own_settings(self)
         root = make_temp_dir("tok_")
         self.addCleanup(rmtree_safe, root)
         self.store = BookStore.create_book(root / "b", book_id="b", title="账", selected_connector_name="api",
