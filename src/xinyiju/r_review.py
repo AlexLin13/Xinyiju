@@ -14,7 +14,7 @@ from typing import Any
 
 from . import commission as cm
 from . import d_draft as d
-from . import e_apply, edition, money_guard, plan, pricing, quote, r_edit, r_ripple, r_state
+from . import decisions, e_apply, edition, money_guard, plan, pricing, quote, r_edit, r_ripple, r_state, unanswered
 from .front_desk import MAX_COST_MICROS
 from .models import NOTE_MARKER_RE
 from .r_formats import DROP_NOTE, FIX_NOTE, FIX_SOURCE, LEAVE, REDO, REWORD, STAY
@@ -27,6 +27,7 @@ LOOK, FOLLOW = "查错", "牵连"
 PER_SHEET = 8  # 牵连复看一张单放几段（待试验）
 WAITING, OUTDATED = "待定", "过期"
 GIVEN_UP = "放弃"  # 记在那张单子的委托里
+NOT_AGAIN = "书在点头以后又改过，准许过的补发没有发；先前发出去的那一次，费用照账上的记"
 
 
 class Guarded(RuntimeError):
@@ -268,13 +269,25 @@ def send(store: Any, dispatcher: Any, case: str) -> bool:
 
 
 def drop_outdated(store: Any, dispatcher: Any) -> None:
-    """开了单、等着发，可是点头以后书又改过的：作废，不发。运行器见单就发，所以每次接着办以前都先过这一下。"""
-    waiting = [i for i, status in _orders(store).items() if status == "pending"]
+    """开了单、等着发，可是点头以后书又改过的：作废，不发。运行器见单就发，所以每次接着办以前都先过这一下。
+
+    没有回音、读者准许过再付一次的也一样会发，一起作废：先前那一次的占额不放也不结，回件晚到了照收照结账。没有准许过的不动。
+    """
+    waiting = {i: "书在点头以后又改过" for i, status in _orders(store).items() if status == "pending"} | dict.fromkeys(_to_pay_again(store), NOT_AGAIN)
     for g in _grants(store).values() if waiting else ():
         mine = [i for i in _order_ids(g["basis"]) if i in waiting]
         if mine and _changed_since(store, g["basis"]):
             for order_id in mine:
-                dispatcher.void_work_order(order_id, "书在点头以后又改过")
+                dispatcher.void_work_order(order_id, waiting[order_id])
+
+
+def _to_pay_again(store: Any) -> list[str]:
+    """没有回音、准许过补发、还没有发的单子；准许以后又说先留着的不算。"""
+    kept = set(unanswered.kept(store.conn))
+    return [r["order_id"] for r in store.conn.execute(
+        "SELECT o.order_id, a.attempt_id FROM work_orders o JOIN send_attempts a ON a.order_id = o.order_id "
+        "WHERE o.status = 'uncertain' AND a.outcome = 'uncertain' AND a.is_superseded = 0")
+        if r["attempt_id"] not in kept and decisions.unused(store.conn, decisions.REISSUE, r["attempt_id"]) is not None]
 
 
 def give_up(store: Any, dispatcher: Any, case: str) -> dict[str, Any]:
@@ -537,7 +550,7 @@ def cases(store: Any) -> list[dict[str, Any]]:
     spent = {r[0]: int(r[1]) for r in store.conn.execute(
         "SELECT order_id, SUM(CASE accounting_state WHEN 'settled' THEN actual_cost_micros WHEN 'released' THEN 0 "
         "ELSE reserved_max_cost_micros END) FROM send_attempts GROUP BY order_id")}
-    reasons = {r[0]: r[1] or "" for r in store.conn.execute("SELECT order_id, failure_reason FROM work_orders WHERE status = 'failed'")}
+    reasons = {r[0]: r[1] or "" for r in store.conn.execute("SELECT order_id, failure_reason FROM work_orders WHERE status = 'failed' OR failure_reason = ?", (NOT_AGAIN,))}
     for case, g in _grants(store).items():
         mine = _order_ids(g["basis"])
         states = [orders.get(i) for i in mine]
@@ -564,6 +577,8 @@ def stuck(store: Any) -> list[str]:
 
 def _why(reason: str) -> str:
     """派工单上记的没办成原因，说成读者看得懂的。"""
+    if reason == NOT_AGAIN:
+        return reason
     for part, words in (("format_error", "交回来的东西不合要求，退回去重交一次还是不行"), ("truncated", "回件太长，没有交完"),
                         ("refused", "模型不肯办这一件"), ("uncertain", "发出去以后没有回音，查不到结果，按最高费用记着")):
         if part in reason:

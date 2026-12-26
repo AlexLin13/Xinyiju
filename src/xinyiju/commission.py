@@ -42,6 +42,9 @@ _ALLOWED = {
 }
 _IMAGE_ID = re.compile(r"(?:page_img|zoom\d*|rz)_(p\d+)(?:_[ab])?")
 BLOCKED = "commission:"  # 停下原因的开头，后面是说给读者听的话
+# 发送记录里的一行，其实一个字也没有发：过了闸、写请求头以前书停了，派工当场取消放额。只认派工自己写的这个开头；
+# 没连上、对方明说没受理的，都算发过一次
+NEVER_LEFT = "(outcome = 'not_accepted' AND accounting_state = 'released' AND COALESCE(error_detail, '') LIKE 'aborted_before_send:%')"
 
 
 class StaleConfirmation(RuntimeError):
@@ -238,7 +241,7 @@ def _trial_refusal(store: Any, c: dict[str, Any], unit_ids: list[str], step_cont
 
 
 def _sent(store: Any, order_id: str) -> bool:
-    return store.conn.execute("SELECT 1 FROM send_attempts WHERE order_id = ? LIMIT 1", (order_id,)).fetchone() is not None
+    return store.conn.execute(f"SELECT 1 FROM send_attempts WHERE order_id = ? AND NOT {NEVER_LEFT} LIMIT 1", (order_id,)).fetchone() is not None
 
 
 def model_refusal(store: Any, model: str) -> str | None:

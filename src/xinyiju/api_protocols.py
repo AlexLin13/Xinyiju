@@ -300,12 +300,15 @@ def doubled(value: Any) -> bool:
     return isinstance(value, list) and any(map(doubled, value))
 
 
-def refusal_in_doubt(data: bytes) -> bool:
-    """退回的话里有没有“其实收下了、办了、计费了”的迹象。有就不能放占额。"""
+def refusal_in_doubt(data: bytes, *, whole: bool = True) -> bool:
+    """退回的话里有没有“其实收下了、办了、计费了”的迹象。有就不能放占额。
+
+    whole：传输那一头核过是收齐了的。没有凭据、又像 JSON 却解不开的，可能是半份，后半说了什么不知道，也算有。
+    """
     try:
         payload = parse_json(data) if data.strip() else None
     except (ValueError, RecursionError):
-        return False
+        return not whole and data.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"[")
     if isinstance(payload, list) and len(payload) == 1:
         payload = payload[0]
     if not isinstance(payload, dict):
@@ -475,6 +478,8 @@ _READERS = {"anthropic": _read_anthropic, "gemini": _read_gemini}
 
 # --- 用量 ---
 
+MOST_TOKENS = 10**12  # 一件回件报的数，单项、合计都到这里为止，和读者能写的上限同一个顶；再大就是乱写的，也存不进账
+
 
 def _number(source: dict[str, Any], name: str, default: int | None = None) -> int | None:
     """缺着的给 default；写了的必须是非负整数（布尔不算）。"""
@@ -483,6 +488,8 @@ def _number(source: dict[str, Any], name: str, default: int | None = None) -> in
         return default
     if type(value) is not int or value < 0:
         raise _Untrusted(f"{name} 不是非负整数")
+    if value > MOST_TOKENS:
+        raise _Untrusted(f"{name} 大得不像真的")
     return value
 
 
@@ -584,6 +591,8 @@ def _counts(protocol: str, usage: Any) -> dict[str, int]:
         total = _number(usage, "total_tokens", prompt + output)
         if total != prompt + output:
             raise _Untrusted("总用量和分项之和对不上")
+    if total > MOST_TOKENS:
+        raise _Untrusted("总用量大得不像真的")
     if fresh < 0:
         raise _Untrusted("缓存用量大于输入总量")
     if reasoning > output:

@@ -9,9 +9,11 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import re
 import socket
 import time
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import replace
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
@@ -455,11 +457,15 @@ class ApiConnector(ModelConnector):
             self._note_wire(request, facts, heard, None, secret)
             return got
         status, data, _ = got
+        # 说了长度的照字节数核过，分块的见到了收尾；都不是的以关线为完，收没收齐说不准
+        whole = facts.get("declared") is not None or any(str(k).lower() == "transfer-encoding" and str(v).strip().lower() == "chunked" for k, v in heard.items())
         if status == 429:
             self._told_to_wait(pacer, fact, request, limits, retry)
         try:
-            # 对方要是把钥匙抄回了回件里，进库以前抹掉
-            response = self._read(request, fact, bound, status, data.replace(secret.reveal().encode(), b"[key]"), price, cached=cache is not None)
+            # 对方要是把钥匙抄回了回件里，进库以前抹掉；换了转义写法的，解开以后再抹一遍
+            key = _spelled(secret.reveal())
+            clean = key.sub(_BLANK, data.decode("latin-1")).encode("latin-1")
+            response = _without(self._read(request, fact, bound, status, clean, price, cached=cache is not None, whole=whole), key)
         except Exception as exc:  # noqa: BLE001 - 已经发出去的，看不懂就是结果不明；异常的原话可能带着回件，不留
             response = deepseek.unsent(attempt, "no_response", f"收到的回件看不懂（{type(exc).__name__}）")
         if response.status != "ok":
@@ -504,13 +510,13 @@ class ApiConnector(ModelConnector):
                       {"connection": fact["connection"], "base": fact["base"], "until": until})
 
     def _read(self, request: ConnectorRequest, fact: dict[str, Any], bound: Bound, status: int, data: bytes,
-              price: dict[str, Any] | None, *, cached: bool = False) -> ConnectorResponse:
+              price: dict[str, Any] | None, *, cached: bool = False, whole: bool = True) -> ConnectorResponse:
         attempt, who = request.attempt_id, fact["label"]
         if verdict := _verdict(status, data):
             self._heard(fact, verdict)
         if status != 200:
             if status in _REFUSED or 300 <= status < 400:
-                if protocols.refusal_in_doubt(data):
+                if protocols.refusal_in_doubt(data, whole=whole):
                     return deepseek.unsent(attempt, "no_response",
                                            f"{who} 返回了自相矛盾或状态不明的错误（状态 {status}），说不清这一件办没办")
                 words = who + " " + _REFUSED.get(status, f"要求转到别的地址（状态 {status}），没有跟过去，也没有办。请核对接口地址")
@@ -542,6 +548,32 @@ class ApiConnector(ModelConnector):
 
     def query(self, attempt_id: str, provider_request_id: str | None = None) -> ConnectorQueryResult:
         return ConnectorQueryResult(attempt_id, "unknown")
+
+
+_BLANK = "[key]"
+
+
+def _spelled(secret: str) -> re.Pattern[str]:
+    """这把钥匙抄在 JSON 里可能的写法：原样的，和逐字转义过的（\\/、\\u002f）；交件本身又是一份 JSON，斜杠会叠几层，也认。整把对上才算。"""
+    def one(c: str) -> str:
+        plain = r"\\{1,8}" if c == "\\" else r"\\{0,8}" + c if c in '/"' else re.escape(c)
+        return rf"(?:{plain}|\\{{1,8}}u(?i:{ord(c):04x}))"
+
+    return re.compile("".join(map(one, secret)))
+
+
+def _without(response: ConnectorResponse, key: re.Pattern[str]) -> ConnectorResponse:
+    """交进书里的每一处字都不带钥匙：正文、用量的原样和里面的名字、型号、说不清时的话。编号里夹着的，整个不要。"""
+    def wipe(value: Any) -> Any:
+        if isinstance(value, str):
+            return key.sub(_BLANK, value)
+        if isinstance(value, dict):
+            return {wipe(k): wipe(v) for k, v in value.items()}
+        return [wipe(v) for v in value] if isinstance(value, list) else value
+
+    number = wipe(response.provider_request_id)
+    return replace(response, raw_text=wipe(response.raw_text), usage=wipe(response.usage), error_message=wipe(response.error_message),
+                   error_code=wipe(response.error_code), provider_request_id=None if number and _BLANK in number else number)
 
 
 def _verdict(status: int, data: bytes) -> str:
