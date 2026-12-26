@@ -186,7 +186,7 @@ def change_offer(store: Any, *, plan: dict[str, Any] | None = None, cap_micros: 
     guard = money_guard.propose(store, made, money, largest={"total": estimate["单件最大"]}, est=estimate)
     if again := _still_agreed(store, made, guard["record"] is not None):  # 确认以后接着开工，补发排在最前头：先写明白
         estimate["words"].append(f"先前准许过的补发 {len(again)} 件会先发，最多另占 {pricing.money(store).words(sum(i['again'] for i in again))}："
-                                 + "、".join(f"{i['label']}（{'、'.join(i['units'])}）发送号 {i['attempt']}" for i in again) + "。")
+                                 + "、".join(f"{i['label']}（{'、'.join(i['units'])}）" for i in again) + "。")
     basis = {"单子": "换服务", **decisions.identity(store), "委托": cm.adopted_version(store, "commission"),
              SERVICE: made, "已花": spent, "上限": cap, "计价": pricing.price_of(store), "价": pricing.rates_of(made),
              # 确认换服务会接着开工，所以看过单子以后又叫过停的，旧码不认
@@ -194,7 +194,7 @@ def change_offer(store: Any, *, plan: dict[str, Any] | None = None, cap_micros: 
              **({"准许过的补发": [[i["attempt"], i["order"], i["again"]] for i in again]} if again else {})}
     return {"token": cm.token_of(basis), "basis": basis, "money": guard["view"], "why_not": guard["why"], "can_sign": not guard["why"], "plan": made, "was": current(store), "model": made["default"], "spent": spent,
             "estimate": estimate, "rates": basis["价"], "cap_micros": cap, "price": basis["计价"], "pages": c["pages"],
-            "suggest_cap": cap}
+            "suggest_cap": cap, "agreed": [i["attempt"] for i in again]}
 
 
 def accept_change(store: Any, token: str, **asked: Any) -> None:

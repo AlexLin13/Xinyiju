@@ -248,7 +248,7 @@ class TestHistory(ShelfCase):
         finally:
             store.close()
         got = self.shelf.ask("history", "甲")
-        self.assertEqual([s["why"] for s in got["stops"]], ["你敲过停止", "额度不够再发下一件"])
+        self.assertEqual([s["why"] for s in got["stops"]], ["你停止了发送", "额度不够再发下一件"])
         self.assertIn("额度不够", got["state"])
 
     def test_isolation_never_calls_system_browser(self) -> None:

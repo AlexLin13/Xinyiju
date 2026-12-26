@@ -55,7 +55,7 @@ class TestLedgerElsewhere(DeskCase, StagedBook):
         shelf, right = self.tmp, self.tmp / "quote.账"
         self.bench(shelf)
         seen = self.desk.look("quote")
-        self.assertIn("指出收件记录", seen["ledger_notice"])
+        self.assertIn("指定收件记录", seen["ledger_notice"])
         self.assertFalse(seen["can"]["go_on"])
         self.assertIsNone(seen["sheet"])
 

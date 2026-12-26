@@ -527,7 +527,7 @@ export const scan = (no, b = thisBook()) => el("button", { type: "button", class
 
 /* --- 本机小窗 --- */
 export const popup = (words) => { const box = $(".popup"); box.textContent = words; box.hidden = !words; };
-const WINDOWS = { key: "填写 API 密钥", pdf: "选文件", source: "选文件", images: "选图片", ledger: "指出收件记录" };
+const WINDOWS = { key: "填写 API 密钥", pdf: "选文件", source: "选文件", images: "选图片", ledger: "指定收件记录" };
 let watching = false;
 /* 后台另起的小窗：一直看到它关掉，再说它的结果 */
 export const watchWindow = async (kind, after) => {

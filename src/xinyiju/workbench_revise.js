@@ -1,9 +1,9 @@
 /* 修订：对照原页改译文、改注、改名，拆并挪补删；请模型检查一处（先看报价再发）；建议、相关改动。 */
 import { $, acts, at, askSend, button, capCheck, cell, choose, doHere, el, fail, field, fold, hint, hooks, list, look as lookRaw, learnSpots, amt, amtText, oops, p, panel, perOf, popup, readUrl, scan,
   section, showPage, still, sums, sure, table, tabName, talk as talkRaw, tell, thisBook, tick, touched, typing, unitOf, wrong } from "./workbench_base.js";
-import { edition, figureRow } from "./workbench_book.js";
+import { edition, figureRow, goodWords } from "./workbench_book.js";
 import { capField } from "./workbench_deal.js";
-import { guardForm } from "./workbench_money.js";
+import { cash, guardForm } from "./workbench_money.js";
 import { keyGate, sendsList, slowPicker } from "./workbench_open.js";
 
 /* 修订这几样的话里都带段号：一律先换成读者认得的 */
@@ -49,7 +49,7 @@ const askSays = (offer, unit) => {
   const m = (n) => amtText(n / offer.per, unit);
   return { title: `确认发送${kindName(offer.kind)}`, yes: "确认并发送", count: "发送前不能确定，合计不超过下面的预留", to: [offer.connector, offer.model].filter(Boolean).join("；") || undefined,
     what: (offer.sends?.length ? offer.sends : offer.scope).join("；"), hold: `最多 ${m(offer.estimate["最高"])}`,
-    cost: offer.real ? `未知，这张报价没有折算金额。预计用量 ${m(offer.estimate["预计"])}，最多 ${m(offer.estimate["最高"])}，实际扣费以服务商账单为准` : "模拟，不收费",
+    cost: !offer.real ? "模拟，不收费" : `${offer.money?.next ? `按所填费率估算，每次请求最多 ${cash(offer.money.next, offer.money.currency)}` : "未知，没有可以用来估算的费率"}。预计用量 ${m(offer.estimate["预计"])}，最多 ${m(offer.estimate["最高"])}，实际扣费以服务商账单为准`,
     scope: `只限这一次检查，返回的都是建议，不会改动译文。累计上限 ${m(offer.cap_micros)}`, not: "没有列在这里的段落" };
 };
 const offerBox = (ask, spot, sent) => {
@@ -118,10 +118,10 @@ const revisePanel = () => {
   const pickOne = async () => {
     const finding = Boolean(at.reviseWords || at.reviseOnly);
     const got = await look("revise_book", finding ? { words: at.reviseWords, only: at.reviseOnly } : { page: at.revisePage || 0 });
-    const page = el("input", { type: "number", min: 1, max: at.book?.pages, value: got.page ?? "", "data-free": true }), words = el("input", { type: "search", maxlength: 200, value: at.reviseWords, "data-free": true });
+    const page = el("input", { type: "number", min: 1, max: at.book?.pages, value: got.page ?? "", "data-free": true }), words = el("input", { type: "search", value: at.reviseWords, "data-free": true });
     const only = choose([["", "不限"], ["没办成", "没有译成、没有校完的"], ["改定过", "我改定过的"]].map(([v, w]) => [v, w, { selected: v === at.reviseOnly }]), { "data-free": true });
     const turn = (n) => { Object.assign(at, { revisePage: n, reviseWords: "", reviseOnly: "" }); return reviseNow(); };
-    const jump = () => turn(Math.max(1, Math.floor(Number(page.value)) || 1)), find = () => { Object.assign(at, { reviseWords: words.value.trim(), reviseOnly: only.value }); return reviseNow(); };
+    const jump = () => turn(Math.max(1, Math.floor(Number(page.value)) || 1)), find = () => { if (words.value.trim() && !goodWords(words)) return undefined; Object.assign(at, { reviseWords: words.value.trim(), reviseOnly: only.value }); return reviseNow(); };
     page.onkeydown = (e) => { if (e.key === "Enter") jump(); };
     words.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) find(); };
     const row = (s) => el("li", {}, el("div", {}, el("div", { class: "hint" }, `${s.role}，原书第 ${s.pages.join("、")} 页`, ["译成", "无文字"].includes(s.state) ? "" : `，${s.state}`, s.protected ? "，你改定过" : ""),

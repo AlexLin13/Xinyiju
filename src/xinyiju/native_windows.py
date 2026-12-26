@@ -38,12 +38,12 @@ class KeyForm:
         from tkinter import ttk
 
         self.root, self.secret, self.kept, self.name = root, None, "", name
-        root.title(f"新译局：填 {label} 的钥匙")
+        root.title(f"新译局：填写 {label} 的 API 密钥")
         root.resizable(False, False)
         root.protocol("WM_DELETE_WINDOW", self.cancel)
         box = ttk.Frame(root, padding=18)
         box.grid()
-        ttk.Label(box, text=f"钥匙只留在这台电脑上，只在向 {label} 发请求时用。这里不显示内容。").grid(columnspan=3, sticky="w")
+        ttk.Label(box, text=f"API 密钥只留在这台电脑上，只在向 {label} 发请求时用。这里不显示内容。").grid(columnspan=3, sticky="w")
         self.entry = ttk.Entry(box, show="●", width=52)
         self.entry.grid(row=1, columnspan=3, pady=10, sticky="we")
         self.entry.bind("<Return>", lambda _: self.confirm())
@@ -60,7 +60,7 @@ class KeyForm:
     def pick(self) -> None:
         from tkinter import filedialog
 
-        path = filedialog.askopenfilename(parent=self.root, title="选那一份写着钥匙的 Word 文档", filetypes=[("Word 文档", "*.docx")])
+        path = filedialog.askopenfilename(parent=self.root, title="选那一份写着 API 密钥的 Word 文档", filetypes=[("Word 文档", "*.docx")])
         if path:
             self.take(Path(path))
 

@@ -426,7 +426,7 @@ def _chinese(store: Any) -> tuple[str, str, int, int]:
     if done["state"] == "作罢，没有发":
         return NOT_SENT, "中文试译作罢了，没有发", sent, 0
     unknown = done["state"] == "结果不明" or done["why"] == "single_send_uncertain"
-    return (UNKNOWN, "中文试译没有回音，结果不明", sent, 0) if unknown else (LOST, "中文试译没有办成", sent, 0)
+    return (UNKNOWN, "中文样稿未收到有效响应，结果不明", sent, 0) if unknown else (LOST, "中文样稿没有办成", sent, 0)
 
 
 # --- 开译时沿用 ---

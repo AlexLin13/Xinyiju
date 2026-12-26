@@ -103,7 +103,7 @@ def _money(store: Any, expect: int | None, done: bool) -> dict[str, Any]:
         out[sign] = {**{k: money_guard.text(n) for k, n in row.items()}, "unknown_items": short, "expect": more and [money_guard.text(n) for n in more],
                      "total": more and [money_guard.text(spent + n) for n in more], "total_partial": bool(more and short)}
         told.append(f"照发出时记的价 {money_guard.text(row['recorded'])} {sign}" + "".join(
-            f"，{what} {money_guard.text(row[k])}" for k, what in (("backfilled", "没记价的照现在所填的价补算约"), ("held", "在途、没回音和估记的按最高占着")) if row[k]))
+            f"，{what} {money_guard.text(row[k])}" for k, what in (("backfilled", "没记价的照现在所填的价补算约"), ("held", "在途、未收到有效响应和按最高值计入的按最高占着")) if row[k]))
     gaps = [*([f"{unpriced} 件没有价，不知道花了多少，没有算进去"] if unpriced else []), *([f"{lost} 件没有分项用量也没有价"] if lost else []),
             *([f"有 {odd} 件的计费方式和标准的不一样，按能证明的最高数记着，说不准"] if odd else [])]
     partial = f"不含没定价的 {short} 件，实际会更多" if short and ahead else ""
@@ -228,8 +228,8 @@ def _stop(store: Any, sums: dict[str, int], one: dict[str, Any] | None, guard: d
             enough = _enough_money(store, guard, expect, least)
             out.update(short_money=money_guard.text(short), least_money=least, enough_money=enough)
             needs.append(f"金额保护至少加到 {least} {guard['currency']}，只够发下一件" + (f"；要办完这一段，建议加到 {enough}" if enough else ""))
-    needs += {"capacity": ["换一个装得下的型号，或者缩小范围；加上限没有用"], "unanswered": [] if reason == "uncertain_answered" else ["未收到有效响应的那几件，逐件决定"],
-              "commission": ["照上面说的重新确认"], "connection": ["先把连接、钥匙或者余额弄好"]}.get(kind, [])
+    needs += {"capacity": ["换一个装得下的模型，或者缩小范围；加上限没有用"], "unanswered": [] if reason == "uncertain_answered" else ["未收到有效响应的那几件，逐件决定"],
+              "commission": ["照上面说的重新确认"], "connection": ["先把连接、API 密钥或者余额弄好"]}.get(kind, [])
     return {**out, "kind": kind, "words": book_app._stop_words(reason), "can_continue": not needs or kind == "connection", "needs": needs,
             "resign": kind in ("token", "money", "commission", "capacity") or bool(out["short_tokens"] or out["short_money"])}
 

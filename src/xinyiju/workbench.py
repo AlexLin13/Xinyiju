@@ -43,8 +43,8 @@ PAGES = {"/": ("workbench.html", "text/html"),  # 网页自己的几个文件，
          **{f"/{name}": (name, "text/css") for name in ("look.css", "workbench.css")},
          **{f"/{name}": (name, "text/javascript") for name in SCRIPTS}}
 MAX_BODY = 64 * 1024
-_EXTERNAL_LEDGER = ("找不到这本样书的收件记录，先不能接着办。开办时用 --收件记录 放到别处的，请点“指出收件记录”选那一份；"
-                    "也可以用原命令带同一个 --收件记录 继续办理。不会另建一份空的顶替。")
+_EXTERNAL_LEDGER = ("找不到这本样书的收件记录，先不能接着办。开办时用 --收件记录 放到别处的，请点“指定收件记录”选那一份；"
+                    "也可以用原命令带同一个 --收件记录 继续。不会另建一份空的顶替。")
 # 停在哪一步，页面摆哪一张单子
 _SHEETS = {front_desk.HOLD: "first", front_desk.WAIT_START: "start", front_desk.WAIT_QUOTE: "quote"}
 _NAME_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')

@@ -302,7 +302,7 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
         self.book("补注中")
         self.assertNotIn(words, self.shown())
         now = self.desk.books["补注中"]
-        with mock.patch.dict(self.desk.books["补注中"], halted=True, working=False, state="停着，原因：你敲过停止", waiting={}, can={**now["can"], "stop": False, "go_on": True},
+        with mock.patch.dict(self.desk.books["补注中"], halted=True, working=False, state="停着，原因：你停止了发送", waiting={}, can={**now["can"], "stop": False, "go_on": True},
                              account={**now["account"], "expect_unsent": 23_000}):
             self.page.wait("document.querySelector('[data-k=go-on]')")
             self.assertIn(f"{words} 23K Token，在现有上限里扣", self.shown())

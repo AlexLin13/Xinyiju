@@ -117,7 +117,7 @@ STEP_NAMES = {
 _AFTER_READING = frozenset({*e_state.ROUNDS.values(), *n_state.ROUNDS.values(), *r_state.ROUNDS.values()})  # 不分趟的轮号
 
 STOP_WORDS = {
-    "user_stop": "你敲过停止", "stop_here": "你说就到这里，已有的都留着", "user_pause": "你敲过暂停", "budget_exhausted": "额度不够再发下一件",
+    "user_stop": "你停止了发送", "stop_here": "你说就到这里，已有的都留着", "user_pause": "你暂停过", "budget_exhausted": "额度不够再发下一件",
     "not_accepted_timeout": "模型那边一直没受理，等到了上限", "consecutive_failures": "连着几件没办成",
     "money_exhausted": "金额保护里剩的钱不够再发下一件",
     "uncertain_answered": "未收到有效响应的那几件，你都决定过了；看过继续清单再接着办",
@@ -242,7 +242,7 @@ def _stop_words(reason: str | None) -> str:
     if reason.startswith(cm.BLOCKED):
         return reason[len(cm.BLOCKED):]
     if reason.startswith(_STOP_AFTER):
-        return f"你敲过停止；在那以前已经暂停，因为{_stop_words(reason[len(_STOP_AFTER):])}"
+        return f"你停止了发送；在那以前已经暂停，因为{_stop_words(reason[len(_STOP_AFTER):])}"
     return STOP_WORDS.get(reason, reason or "没有记下原因")
 
 
@@ -2024,7 +2024,7 @@ def _state_words(status: dict[str, Any]) -> str:
 
 def _sent_words(status: dict[str, Any]) -> str:
     parts = [f"{words} {status['waiting'][key]} 件" for key, words in (
-        ("in_flight", "在外"), ("received_unprocessed", "回件存下还没处理"), ("uncertain", "结果不明"))
+        ("in_flight", "在途"), ("received_unprocessed", "回件存下还没处理"), ("uncertain", "结果不明"))
         if status["waiting"].get(key)]
     if status.get("retry_waiting"):
         why = status.get("retry_reason") or "未受理"

@@ -46,7 +46,7 @@ def connections(sham: bool = False) -> list[dict[str, Any]]:
                 _model("see-1"), _model("see-2", missing=["一次最多写多少 Token"]), official=False),
             row("anthropic", "Anthropic 官方", "anthropic", "official-one.test", "unchecked", "尚未检查这条连接", [CHECK, FILL], _model("claude-opus-5-6")),
             row("openai", "OpenAI 官方", "openai", "official-two.test", "none", "没有填写 API 密钥", [FILL], _model("gpt-5.4")),
-            row("gemini", "Google Gemini 官方", "gemini", "a-rather-long-official-name.example.test", "refused", "Google Gemini 官方说不认这把钥匙：填错了，或者已经作废（12 月 25 日，对方拒绝，不是这台电脑读不到）", [REFILL, CHOOSE], _model("gemini-3"))]
+            row("gemini", "Google Gemini 官方", "gemini", "a-rather-long-official-name.example.test", "refused", "Google Gemini 官方说不接受这个 API 密钥：填错了，或者已经作废（12 月 25 日，对方拒绝，不是这台电脑读不到）", [REFILL, CHOOSE], _model("gemini-3"))]
 
 
 SENDS = [{"host": HOST, "label": "甲家中转", "protocol": "openai", "official": False, "models": ["see-1"]}]
@@ -545,7 +545,7 @@ class StandIn(workbench.Desk):
             return {"noted": True}
         self.asked.append(ask)
         if ask["action"] == "stop":
-            self.books[ask["book"]].update(working=False, halted=True, state="停着，原因：你敲过停止", can={"go_on": True, "stop": False, "new_web": False, "read": False}, jobs=[])
+            self.books[ask["book"]].update(working=False, halted=True, state="停着，原因：你停止了发送", can={"go_on": True, "stop": False, "new_web": False, "read": False}, jobs=[])
             self.books[ask["book"]]["pulse"] = {**self.books[ask["book"]]["pulse"], "seen": 2}
         if ask["action"] == "take_place":  # 依次交回先放好的几样：空是取消，字串是不许放
             got = self.places.pop(0)

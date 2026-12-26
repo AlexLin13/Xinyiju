@@ -188,7 +188,7 @@ class ApiConnector(ModelConnector):
         """书里这个引用的服务说明。样子不对、给读者看的域名和实际地址对不上的，一个字也不发。"""
         fact = None if self._store is None else self._services(self._store).get(ref)
         if fact is None:
-            raise CannotSend(f"这本书里没有“{ref}”这个型号的服务说明，没有发送。请给本书换一次型号确认单")
+            raise CannotSend(f"这本书里没有“{ref}”这个型号的服务说明，没有发送。请在“更换服务或模型”里重新确认一次")
         try:
             good = (fact["protocol"] in connections.PROTOCOLS and connections.normalize_base(fact["base"]) == fact["base"]
                     and fact["host"] == connections.host_of(fact["base"]) and isinstance(fact["label"], str)
@@ -196,11 +196,11 @@ class ApiConnector(ModelConnector):
         except (KeyError, TypeError, ValueError):
             good = False
         if not good:
-            raise CannotSend(f"这本书里“{ref}”的服务说明对不上（型号、地址或接收域名），没有发送。请给本书换一次型号确认单")
+            raise CannotSend(f"这本书里“{ref}”的服务说明对不上（型号、地址或接收域名），没有发送。请在“更换服务或模型”里重新确认一次")
         if type(made := fact.get("format", 1)) is not int or made > connections.FORMAT:
             raise CannotSend(f"这本书里“{ref}”的服务说明是更新的程序写的，这一版认不全，没有发送。请用新一点的程序接着办")
         if not connections.intact(fact):
-            raise CannotSend(f"这本书里“{ref}”的服务说明和它的校验值对不上，像是被改过，没有发送。请给本书换一次型号确认单")
+            raise CannotSend(f"这本书里“{ref}”的服务说明和它的校验值对不上，像是被改过，没有发送。请在“更换服务或模型”里重新确认一次")
         if words := protocols.unadapted(fact):
             raise CannotSend(words)
         return fact
@@ -220,10 +220,10 @@ class ApiConnector(ModelConnector):
             raise CannotSend(f"核不了“{ref}”的资料变没变（{type(exc).__name__}），没有发送") from None
         if found:
             raise CannotSend(f"{fact['label']}的 {fact['model']} 在你确认以后变了：{'；'.join(x['words'] for x in found)}。新的件没有发，发过的照原来的记着。"
-                             "请在“换服务或型号”里看过新的估算再确认")
+                             "请在“更换服务或模型”里看过新的估算再确认")
         terms = cache_policy.signed(self._store, ref)  # 开没开金额保护都核：改回普通办法也是换方案，要读者重新看过
         if terms is not None and (words := cache_policy.broken(terms, fact, now)):
-            raise CannotSend(f"你确认过用缓存，可是{words}，没有发送。请给本书换一次型号确认单，照现在的再看一遍；也可以选不用缓存")
+            raise CannotSend(f"你确认过用缓存，可是{words}，没有发送。请在“更换服务或模型”里照现在的重新确认一次；也可以选不用缓存")
 
     def refuses(self, model: str) -> str:
         """和领活同一套核查，给“继续以前看清单”用。"""
@@ -292,7 +292,7 @@ class ApiConnector(ModelConnector):
         except KeyProblem as exc:
             raise CannotSend(f"{exc}。没有发送") from None
         if secret is None:
-            raise CannotSend(f"{fact['label']}（{fact['host']}）现在没有钥匙。请先在工作台的“模型服务”里填上，再接着办。看进度不用钥匙")
+            raise CannotSend(f"{fact['label']}（{fact['host']}）现在没有 API 密钥。请先在工作台的“模型服务”里填上，再接着办。看进度不用密钥")
         return secret
 
     def _compose(self, request: ConnectorRequest) -> tuple[str, list[Any]]:
@@ -584,11 +584,11 @@ def _verdict(status: int, data: bytes) -> str:
 
 
 _REFUSED = {  # 对方明说没有办，再发也一样：停下说明。话是固定的，不引对方的原文
-    400: "说这次请求的写法或者材料不对，没有办（状态 400）。请核对型号名和接口写法；重发没有用",
-    401: "不认这把钥匙（状态 401）：填错了，或者已经作废。请换一把钥匙再接着办",
-    402: "账户的余额不够，这一件没有办（状态 402）。请到对方平台看余额；充值或者换钥匙都由你自己办，办好的部分都在",
-    403: "说这把钥匙没有权限（状态 403）。请换一把钥匙或者换型号",
-    404: "说没有这个接口或者型号（状态 404），没有办。请核对接口地址和型号名",
+    400: "说这次请求的写法或者材料不对，没有办（状态 400）。请核对模型名和接口写法；重发没有用",
+    401: "不接受这个 API 密钥（状态 401）：填错了，或者已经作废。请换一个 API 密钥再接着办",
+    402: "账户的余额不够，这一件没有办（状态 402）。请到对方平台看余额；充值或者换 API 密钥都由你自己办，办好的部分都在",
+    403: "说这个 API 密钥没有权限（状态 403）。请换一个 API 密钥，或者换模型",
+    404: "说没有这个接口或者模型（状态 404），没有办。请核对接口地址和模型名",
     413: "说这一件的材料太大（状态 413），没有办。请缩小这次办的页的范围",
-    422: "说这次请求的写法或者材料不对，没有办（状态 422）。请核对型号名和接口写法；重发没有用",
+    422: "说这次请求的写法或者材料不对，没有办（状态 422）。请核对模型名和接口写法；重发没有用",
 }

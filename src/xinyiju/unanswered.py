@@ -180,7 +180,7 @@ def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pri
     asks = link is not None and link.reissue_question(reserved, "") is not None
     again, why, bound = _again(store, registry, row, link, attempt_id)
     if row["single_send"]:
-        why = "这一件说好只发一次，不能再付一次补发"
+        why = "这一件说好只发送一次，不能补发"
     elif int(row["reissue_used"]):
         why = "补发的机会已经用过了"
     elif old:
@@ -363,7 +363,7 @@ def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DE
     for n, line in enumerate(lines):  # 领活是一件件往下领的：哪一件过不了闸，书就停在它那里，后面的也不发
         why = blocked or line["_why"] or ("" if n or line["hold"] <= left else f"还能占用 {money.words(max(left, 0))}，不够占 {money.words(line['hold'])}")
         if not why and "attempt" not in line and stuck >= most_out:
-            why = f"同时在外至多 {most_out} 件，名额都被没有回音的占着，要先定下来"
+            why = f"同时在途至多 {most_out} 件，名额都被未收到有效响应的占着，要先逐件决定"
         if why:
             lines, blocked = lines[:n], why
             break

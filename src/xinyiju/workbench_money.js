@@ -1,6 +1,6 @@
 /* 费用估算、停在哪里、金额保护，和后台交来的形状对不对。
    钱数全是后台算好的十进制字符串，这里只管怎么写；不知道的写未知，不写成零；几种币各说各的，不相加。 */
-import { acts, amtText, at, button, cell, costTable, doHere, el, exactFold, facts, field, fixList, fold, go, hint, list, look, main, named, p, panel, section, still, sure, table, tell, tick, unitOf, whole, wrong } from "./workbench_base.js";
+import { acts, amtText, at, button, cell, costTable, doHere, el, exactFold, facts, field, fixList, fold, go, hint, hooks, list, look, main, named, p, panel, section, still, sure, table, tell, tick, unitOf, whole, wrong } from "./workbench_base.js";
 
 /* --- 钱怎么写 --- */
 const NANO = 10n ** 9n;
@@ -98,7 +98,7 @@ const toModel = (me) => {
 };
 /* 一条阻碍一个去处。后台没有分条的，退回只列原因；没有就地办法的照实说 */
 const NO_WAY = { no_service: "要先选用自己的服务和模型。示例书不花真钱，用不上金额保护。", past: "以前的请求没有留下足够的用量或费率，现在补不出来。可以只用 Token 上限。",
-  odd: "没有就地的办法。可以只用 Token 上限。", ceiling: "没有就地的办法。可以只用 Token 上限。", too_big: "没有就地的办法。请核对费率有没有填错。" };
+  odd: "没有就地的办法。可以只用 Token 上限。", ceiling: "没有就地的办法。可以只用 Token 上限。", too_big: "没有就地的办法。请核对费率有没有填错。", amount: "在“保护金额”一格里填写。", resign: "在这一格里核对五档费率，勾上以后重新确认。" };
 const blockList = (m, key) => {
   const why = texts(m.why_not) ? m.why_not : [], known = (Array.isArray(m.blocks) ? m.blocks : []).filter(worded_), rest = known.length ? why.filter((w) => !known.some((x) => x.words === w)) : why;
   const row = (x, i) => ({ why: named(x.words), k: `${key}-fix-${i}`, ...(x.fix === "price" ? { words: { missing_price: "补全费率", expired_price: "更新费率" }[x.kind] || "查看费率", go: () => toRate(x.model, Array.isArray(x.lacking) ? x.lacking : []) }
@@ -268,13 +268,14 @@ export const stopBlock = (b) => {
   if (!b.halted || b.working || !s?.kind || (s.kind === "reader" && !s.needs?.length)) return null;
   const tokens = (n) => amtText(n / (a.per || 1), a.unit), sign = a.next?.currency || a.guard?.currency;
   const money = (pick) => Object.entries(isObject(a.money?.currencies) ? a.money.currencies : {}).map(([c, x]) => cash(pick(x), c)).join("，"), both = (pick, n) => [money(pick), tokens(n)].filter(Boolean).join("　");
-  const enough = ["money", "token"].includes(s.kind) && !s.needs?.length;  // 先前停在这里，后来加够了
+  const enough = ["money", "token"].includes(s.kind) && !s.needs?.length && Boolean(a.next);  // 先前停在这里，后来加够了
   const node = el("section", { class: enough ? "tellme" : "warn", "data-key": "stop", "data-book": b.name }, el("h3", {}, enough ? "加够了，可以继续" : { token: "停在 Token 上限", money: "停在金额保护", capacity: "有一项装不下", unanswered: "有请求未收到有效响应", failures: "连续几项没有办成", commission: "要重新确认委托", connection: "连接现在用不了" }[s.kind] || "停在这里"),
     facts(enough ? ["先前", `停在${s.kind === "money" ? "金额保护" : "Token 上限"}。现在${s.kind === "money" ? `金额保护是 ${cash(a.guard?.cap, a.guard?.currency)}` : `上限是 ${tokens(a.cap)}`}，够发下一项`] : ["为什么停", s.words || "没有写明"], ["办到哪里", s.done || "没有写明"],
       ["已用", both((x) => add(x.recorded, x.backfilled), a.used)], ["未结清预留", both((x) => x.held, a.in_flight + a.uncertain + a.estimated)],
       s.short_tokens ? ["下一项还差", amtText(s.short_tokens, "Token")] : null, s.short_money ? ["金额还差", cash(s.short_money, sign)] : null, s.kept ? ["可以沿用的", s.kept] : null),
-    s.needs?.length ? [el("b", {}, "接着办以前要"), list(s.needs)] : p("还没有继续。点“查看继续清单”，看过再发送。"),
+    s.needs?.length ? [el("b", {}, "接着办以前要"), list(s.needs)] : p(b.short_of_money && !enough ? "提高累计上限以后才能继续。" : "还没有继续。点“查看继续清单”，看过再发送。"),
     s.kind === "money" && !enough ? acts(button("更改金额保护", toGuard, { "data-k": "to-guard" })) : null,
+    ["capacity", "commission"].includes(s.kind) && hooks.openReplan && unitOf(b) === "Token" && b.can.go_on && !b.moved && !b.sheet ? acts(button("更换服务或模型", hooks.openReplan, { "data-k": "stop-replan" })) : null,
     a.unit === "Token" ? exactFold([["已用", a.used], ["未结清预留", a.in_flight + a.uncertain + a.estimated], s.short_tokens ? ["下一项还差", s.short_tokens] : null].filter(Boolean), "stop-exact") : null,
     enough ? null : hint(s.resign ? "改了上限、金额保护或者范围，都要看过新的数再点一次同意；先前的同意不会自动延续。" : "不用重新签。未收到有效响应的请求不会自动重发，预留也不会自动放掉。"));
   return node;

@@ -90,7 +90,7 @@ def offer(store: Any, annex: Any) -> dict[str, Any]:
         words += "补回来的还要再审" + ("，已经写好的导读跟着一起审、不重写" if annex == n_state.NOTES else "") + "；由它接出来的几件另按件占额，都算在上限里。"
     words += "正文和已经留下的不重买；办齐以后另出完整的一版，手上那一版不动。"
     if b._unsettled(store).get("uncertain"):
-        return {**given, "words": words + "眼下还有发出去没有回音的，先把它定下来，不能借补办跨过去。"}
+        return {**given, "words": words + "眼下还有未收到有效响应的，先把它定下来，不能借补办跨过去。"}
     if guard["why"]:  # 这张单子不带金额，保护要重签的先去那边签
         return {**given, "words": words + "；".join(guard["why"]) + "。"}
     token = cm.token_of({"单子": "补办附项", **decisions.identity(store), **cm.stops(store), "附项": annex,

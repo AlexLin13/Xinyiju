@@ -162,7 +162,9 @@ hooks.goOn = goOn;  // 别的页里要接着办的，也走同一张清单
 /* --- 现在怎样，加一排动作 --- */
 const toItem = (id) => { const x = $(`[data-k="item-${id}"]`); if (x) { x.scrollIntoView({ block: "center" }); x.focus({ preventScroll: true }); } };
 /* 只剩等读者定的、暂留的，点继续也没有可办的，就不给这个钮 */
-const maySend = (b, s, n) => b.can.go_on && !b.moved && !b.asking && !b.sheet && !b.short_of_money && (!s.done || approved(b).length > 0) &&
+/* 停在上限以后又腾出了额度的，不再要他加上限 */
+const shortNow = (b) => b.short_of_money && !(b.account?.next && !b.account.stop?.needs?.length);
+const maySend = (b, s, n) => !b.broken && b.can.go_on && !b.moved && !b.asking && !b.sheet && !shortNow(b) && (!s.done || approved(b).length > 0) &&
   Boolean(n?.ready || n?.approved || approved(b).length || !s.unknown.length || s.unknown.some((x) => !x.prompt && x.choice === "none"));
 const mayReplan = (b) => unitOf(b) === "Token" && b.halted && !b.working && !b.moved && b.can.go_on && !b.sheet;
 const changesOf = (b) => (b.changes?.length && !b.sheet ? el("div", { class: "warnline" }, p("模型服务的资料在签字以后变过，继续前要重新确认："), list(b.changes.map((x) => `${named(x.model)}：${x.words.join("；")}`)),
@@ -213,7 +215,7 @@ const lackingBlock = (b) => {
   return el("section", { "data-key": "lacking", class: "tellme", "data-book": b.name }, el("p", {}, el("b", {}, "正文已可阅读。"), "下面是已选、现在这一版里还没有的："),
     el("ul", { class: "lists" }, b.lacking.map((x) => el("li", {}, el("b", {}, x.what), kindOf(b, x) ? el("span", { class: "chip" }, kindOf(b, x)) : null, `　${x.words || x.state}`))),
     hint("原书自带的注释一直都在。补齐以后另出一版，已经导出的那一份不会改变。"),
-    acts(b.lacking.filter((x) => x.can_redo).map((x) => button(`重新补办${x.what}…`, () => redo(b, x.what), { "data-k": `redo-${x.what}` }))), at.redo?.owner === b.book_id ? redoSheet(b, at.redo) : null);
+    acts(b.lacking.filter((x) => x.can_redo && !b.working).map((x) => button(`重新补办${x.what}…`, () => redo(b, x.what), { "data-k": `redo-${x.what}` }))), at.redo?.owner === b.book_id ? redoSheet(b, at.redo) : null);
 };
 /* 看着的那张单子记在手上：页面隔一会儿重画，单子也还在 */
 const redo = async (b, annex) => { at.redo = { owner: b.book_id, annex, offer: await look("redo_annex", { annex }) }; hooks.redraw(); };
@@ -224,7 +226,7 @@ const redoSheet = (b, { annex, offer }) => {
       const yes = await askSend({ title: `确认补办${annex}`, count: count ? `${count} 项，完成后还要复审，复审的次数未知` : undefined, items: rows.map((x) => [`${x.step} ${x.units.length} 项`]), yes: "确认并补办",
         to: whoGets(b), what: "要补办的那几处对应的原文和译文", hold: Number.isFinite(offer.most) ? `这几项最多 ${amtText(offer.most / perOf_(b), unitOf(b))}，复审另计` : undefined,
         cost: `未知，这张单子没有按费率给出金额${Number.isFinite(offer.estimate) ? `。预计用量 ${amtText(offer.estimate / perOf_(b), unitOf(b))}` : ""}`,
-        scope: `只补办${annex}，都算在现有的累计上限里`, not: "正文和已经完成的部分不重新发送" });
+        scope: `补办${annex}。这本书停着的，会一起接着办：${(b.lacking || []).filter((x) => x.what !== annex).map((x) => x.what).join("、") || "其他还没有完成的任务"}也可能发送，数量未知。都算在现有的累计上限里，到上限、金额保护或下一次确认时停下`, not: "正文和已经完成的部分不重新发送" });
       if (yes && await doHere("redo_annex", { annex, token: offer.token }, "", me)) done();
     }, { class: "go", "data-k": "redo-go" }) : null, button("先不办", done, { "data-k": "redo-no" })));
 };
@@ -371,8 +373,8 @@ const loadReplan = async (asked_, guard = null) => {
   const said = el("p", { class: "hint", "aria-live": "polite" }, asked_.plan ? "" : "先改模型或上限，点“重新计算”，看过以后才能确认。");
   yes = button("确认更换并继续…", async (me) => {
     if (!await guard.agree()) return;
-    const range = !est ? undefined : est["低"] === undefined ? amtText(est["预计"] / scale, unit) : `${amtText(est["低"] / scale, unit)} 至 ${amtText(est["高"] / scale, unit)}`, yes_ = approved(b).length;
-    const go_ = await askSend({ title: "确认更换服务或模型，并继续办理", count: "未知，按剩余的任务发送", yes: "确认更换并继续", to: sends.map((s) => `${s.label}（${s.host}）`).join("、") || undefined, what: "剩余任务所需的原书页图、原文和译文",
+    const range = !est ? undefined : est["低"] === undefined ? amtText(est["预计"] / scale, unit) : `${amtText(est["低"] / scale, unit)} 至 ${amtText(est["高"] / scale, unit)}`, given = new Set(offer.agreed || []), twice = approved(b).filter((x) => given.has(x.attempt)), yes_ = approved(b).length - twice.length;
+    const go_ = await askSend({ title: "确认更换服务或模型，并继续办理", count: "未知，按剩余的任务发送", yes: "确认更换并继续", again: twice.length, items: twice.map((x) => [titleOf(x), true]), to: sends.map((s) => `${s.label}（${s.host}）`).join("、") || undefined, what: "剩余任务所需的原书页图、原文和译文",
       hold: `逐项预留，合计不超过累计上限 ${amtText(asked_.cap ? capCheck(asked_.cap, unit).value : granted, unit)}${range ? `。本阶段从头估算 ${range}` : ""}`, cost: offer.usd ? usdWords(offer.usd) : "未知，所选模型没有填写完整的费率",
       scope: "按原来的委托继续，往后的任务使用新的选择。到上限、金额保护或下一次确认时停下", not: `已完成的部分不重新发送${prompts(b).length ? `；待处理的 ${prompts(b).length} 项不会补发` : ""}${yes_ ? `；已批准的 ${yes_} 项补发会失效，需要重新批准` : ""}` });
     if (go_ && await doHere("accept_replan", { token: offer.token, ...asked_, ...once.value() }, "", me)) { at.replan = null; hooks.redraw(); tell("已交出更换，正在按新的选择继续。"); }
@@ -385,7 +387,7 @@ const loadReplan = async (asked_, guard = null) => {
     ...(est?.words || []).map((word) => hint(word)),
     p(offer.usd ? usdWords(offer.usd) : "费用未知：所选模型没有填写完整的费率。", { class: "hint" }),
     el("div", { class: "sends" }, el("h4", {}, "更换以后由谁接收"), sendsList(sends)),
-    advice, plan.rows, cache?.node, once.row, adoptField(offer.suggest_cap ? offer.suggest_cap / scale : null, unit, cap), field("累计上限（不改就保持现在的）", cap), guard.node, keys.node, said, why,
+    advice, plan.rows, cache?.node, once.row, adoptField(offer.suggest_cap > (offer.granted_cap ?? 0) ? offer.suggest_cap / scale : null, unit, cap), field("累计上限（不改就保持现在的）", cap), guard.node, keys.node, said, why,
     acts(button("重新计算", recount, { "data-k": "replan-again" }), yes,
       button("取消更换", () => { at.replan = null; hooks.redraw(); }, { "data-k": "replan-no" })));
   hooks.redraw();
@@ -405,12 +407,14 @@ const pageRow = (b) => {
   return el("div", { class: "pages" }, "第", no, `页，共 ${b.pages} 页`, button("查看这一页", () => showPage(thisBook(), Math.min(b.pages, Math.max(1, Number(no.value) || 1))), { "data-k": "page-go" }));
 };
 /* 上一条命令没办成时说的话。清单对不上的一件没有发，要照实说；它和缺项待确认是同一个退出码，靠 why 分开。同一种命令后来又办过的，旧话不再摆 */
+const JOB_NAMES = { "继续": "继续发送", "委托": "确认发送试读", "首次委托": "确认发送试读", "试译": "发送中文样稿", "确认开工": "确认试读后的报价", "确认报价": "确认正式报价", "确认换服务": "更换服务或模型", "确认补办": "补办附项",
+  "网页": "生成阅读版", "重制": "更新阅读版", "先收着": "收进书房", "停止": "停止发送", "查错": "模型检查", "牵连": "相关改动检查" };
 export const saidBlock = (b) => {
   const sayings = b.jobs.filter((j, i) => !j.running && ![0, 7].includes(j.code) && (j.said || j.why === "list") && !b.jobs.slice(i + 1).some((x) => x.action === j.action) &&
     (j.why === "list" || (!(j.code === 5 && b.asking && !j.action.startsWith("确认")) && !(j.code === 3 && b.halted && j.action !== "停止"))));
   return sayings.slice(-1).map((j) => (j.why === "list" ? el("section", { class: "warn", "data-key": "said", "data-book": b.name }, el("h3", {}, "清单已变化，没有发送"), p("确认以后情况又有变化，这一次一项也没有发送，累计上限也没有改动。请重新查看继续清单。"),
     j.said ? fold("said-more", "详细说明", el("pre", { class: "said" }, j.said)) : null)
-    : el("section", { class: j.code === 3 ? null : "warn", "data-key": "said", "data-book": b.name }, el("h3", {}, `“${j.action}”没有完成`), el("pre", { class: "said" }, j.said))));
+    : el("section", { class: j.code === 3 ? null : "warn", "data-key": "said", "data-book": b.name }, el("h3", {}, `“${JOB_NAMES[j.action] || j.action}”没有完成`), el("pre", { class: "said" }, j.said))));
 };
 const movedBlock = (b) => (b.moved && !b.working ? el("section", { class: "warn", "data-key": "moved", "data-book": b.name }, el("h3", {}, "这本书换了位置"), p(`${b.moved}。`), p("修订和更新阅读版不受影响。要继续发送请求，需要先确认在这里办理。"),
   acts(button("原位置不再办理，在这里继续", async (me) => { if (await doHere("confirm_place", {}, "", me)) tell("已记录，以后在这里办理。原位置如果还留有一份，请不要在那边继续。要接着办，请点“查看继续清单”。", true); }, { class: "go", "data-k": "place" }))) : null);

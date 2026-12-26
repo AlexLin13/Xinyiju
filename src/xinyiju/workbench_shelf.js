@@ -164,7 +164,7 @@ const emptyShelf = () => [shelfBar(), el("section", { "data-key": "books", class
   el("div", { class: "starts" },
     el("div", {}, el("h3", {}, "翻译新书"), p("选一份 PDF、图片、TXT、DOCX 或 EPUB。先在这台电脑上核对页序和费用估算，确认以前，不会把书交出去。"), acts(button("翻译新书", () => newBook("自己的书"), { class: "go", "data-k": "own" }))),
     el("div", {}, el("h3", {}, "找回已有书档"), p("以前翻译过的书、从别的电脑移来的书，选它的文件夹，沿用原来的费用记录和进度。"), acts(button("找回已有书档", addBook, { "data-k": "add" }))),
-    el("div", {}, el("h3", {}, "打开示例书"), p("自带的小书，译文和费用都是模拟的，不联网，不产生费用。只用来了解怎么使用。"), acts(button("打开示例书", () => newBook("示例"), { "data-k": "sample" })))))];
+    el("div", {}, el("h3", {}, "打开示例书"), p("自带的小书，译文和费用都是模拟的，不向任何模型服务发送内容，不产生费用。只用来了解怎么使用。"), acts(button("打开示例书", () => newBook("示例"), { "data-k": "sample" })))))];
 VIEWS.home = async () => {
   const turn = at.turn;
   if (lib.shelf) drawHome(); else draw(section("books", "", p("正在取书目……", { class: "soft" })));

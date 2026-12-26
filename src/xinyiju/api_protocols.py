@@ -122,8 +122,8 @@ def need(fact: dict[str, Any], images: bool) -> None:
         raise CannotSend(words)
     lacking = missing(fact, images)
     if lacking:
-        raise CannotSend(f"{fact['label']}的型号 {fact['model']} 还缺“{'”“'.join(lacking)}”，算不出最多用多少，没有发送。"
-                         "请到“模型服务”里这个型号的那几格填上，再给本书换一次型号确认单")
+        raise CannotSend(f"{fact['label']}的模型 {fact['model']} 还缺“{'”“'.join(lacking)}”，算不出最多用多少，没有发送。"
+                         "请到“模型服务”里这个模型的那几格填上，再到“更换服务或模型”里重新确认一次")
 
 
 def output_bound(fact: dict[str, Any], room: int) -> int:

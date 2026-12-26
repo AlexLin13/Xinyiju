@@ -251,7 +251,7 @@ def assert_progress(case: unittest.TestCase, folder: Path, ledger: Path, *says: 
     before = facts()
     count = len(before[1])
     money = f"账上：{(count - out) * 10 + out * 100}（已结清 {(count - out) * 10}{f'，占着 {out * 100}' if out else ''}；"
-    sent = f"收发：发出 {count} 次，" + (f"其中在外 {out} 件" if out else "都收清了")
+    sent = f"收发：发出 {count} 次，" + (f"其中在途 {out} 件" if out else "都收清了")
     for _ in range(2):
         code, said = command("进度", folder, "--收件记录", ledger)
         case.assertEqual(code, 0, said)

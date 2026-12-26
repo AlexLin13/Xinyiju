@@ -289,7 +289,7 @@ class TestWholeBook(unittest.TestCase):
         windows.root, windows.ledger = self.tmp, ledger
         self.addCleanup(windows.doCleanups)
         moved = windows.check_move(book, working, entered, release, catalog=True)
-        f.assert_progress(self, moved, ledger, "停着，原因：你敲过停止", "办到哪一步：翻译")
+        f.assert_progress(self, moved, ledger, "停着，原因：你停止了发送", "办到哪一步：翻译")
         return moved
 
     def test_transcribe_zoom_continues_in_the_same_read_book_call(self) -> None:

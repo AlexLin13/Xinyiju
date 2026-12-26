@@ -171,7 +171,7 @@ class TestTwoWindows(CommandCase):
         code, said = f.run("进度", book, *with_ledger)
         self.assertEqual(code, 0, said)
         self.assertIn("现在没有窗口在办", said)
-        self.assertIn(f"发出 {len(f.received(self.ledger))} 次，其中在外 1 件", said)
+        self.assertIn(f"发出 {len(f.received(self.ledger))} 次，其中在途 1 件", said)
         self.assertIn("照录：办了 2 件，共 5 件", said)
         self.assertNotIn("对校", said)  # 照录没办完，还不知道对校共几页
         self.assertIn("开办时用 --收件记录 指过别处的，继续时照样带上", said)
@@ -192,7 +192,7 @@ class TestTwoWindows(CommandCase):
         code, said = f.run("进度", book, *with_ledger)
         self.assertEqual(code, 0, said)
         self.assertIn("正在办", said)
-        self.assertIn(f"发出 {count} 次，其中在外 1 件", said)
+        self.assertIn(f"发出 {count} 次，其中在途 1 件", said)
         if catalog:
             f.assert_progress(self, book, self.ledger, "：正在办", "办到哪一步：翻译", out=1)
         stopping = self.window("停止", book, catalog={} if catalog else None)
@@ -216,12 +216,12 @@ class TestTwoWindows(CommandCase):
                                       "WHERE order_id = 'tl_U0007'"), [("processed", "settled", 10_000 if catalog else 1_000)])
         if catalog:
             f.assert_all_settled(self, book, self.ledger, 24)
-            f.assert_progress(self, book, self.ledger, "停着，原因：你敲过停止", "办到哪一步：翻译")
+            f.assert_progress(self, book, self.ledger, "停着，原因：你停止了发送", "办到哪一步：翻译")
         before = f.book_digest(book)
         for _ in range(2):
             code, said = f.run("进度", book)
             self.assertEqual(code, 0, said)
-            self.assertIn("停着，原因：你敲过停止", said)
+            self.assertIn("停着，原因：你停止了发送", said)
             self.assertIn(f"发出 {count} 次，都收清了", said)
             self.assertEqual(f.book_digest(book), before)
         code, said = f.run("网页", book)
@@ -491,7 +491,7 @@ class TestContinue(CommandCase):
         code, said = self.go_on(book, sleep=sleep, wait_seconds=60.0)
         self.assertEqual(code, 3, said)
         self.assertIn("没有回音", said)
-        self.assertIn("你敲过停止", said)
+        self.assertIn("你停止了发送", said)
         code, said = f.run("停止", book)
         self.assertEqual(code, 3, said)
         self.assertIn("还有 1 件没收清", said)
@@ -512,7 +512,7 @@ class TestContinue(CommandCase):
         self.assertIn("暂停着，原因：额度不够再发下一件", f.run("进度", book)[1])
         for _ in range(2):
             self.assertEqual(f.run("停止", book)[0], 0)
-            self.assertIn("停着，原因：你敲过停止；在那以前已经暂停，因为额度不够再发下一件", f.run("进度", book)[1])
+            self.assertIn("停着，原因：你停止了发送；在那以前已经暂停，因为额度不够再发下一件", f.run("进度", book)[1])
         self.assertEqual(f.rows(book, "SELECT run_state FROM book_meta"), [("stopped",)])
         code, said = self.go_on(book)
         self.assertEqual(code, 0, said)

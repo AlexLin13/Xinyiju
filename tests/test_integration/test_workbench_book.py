@@ -46,7 +46,7 @@ class TestOneBookByHand(unittest.TestCase):
         # 有一件在外、慢慢等着的时候提停止：马上记下，在外那件照收，之后一件不发
         def one_out():
             seen = first.look(name)
-            return seen["exists"] and seen["working"] and "在外 1 件" in seen["sent"] and seen
+            return seen["exists"] and seen["working"] and "在途 1 件" in seen["sent"] and seen
         until(one_out)
         # 换一个工作台来停：头一个的记忆它没有，只看得到书夹
         seen = second.look(name)
@@ -70,7 +70,7 @@ class TestOneBookByHand(unittest.TestCase):
         # 界面和命令行说的是同一份
         code, said = f.command("进度", book)
         self.assertEqual(code, 0, said)
-        for words in (f"发出 {count} 次，都收清了", f"账上：{count * 10}（", "停着，原因：你敲过停止", f"办到哪一步：{seen['stage']}"):
+        for words in (f"发出 {count} 次，都收清了", f"账上：{count * 10}（", "停着，原因：你停止了发送", f"办到哪一步：{seen['stage']}"):
             self.assertIn(words, said)
         self.assertEqual((seen["money"]["settled_micros"], seen["money"]["reserved_micros"]), (count * 10, 0))
         self.assertEqual(seen["sent"], f"发出 {count} 次，都收清了")

@@ -340,7 +340,7 @@ def search(store: Any, words: str, *, version: str | None = None, kinds: Iterabl
             total += 1
             if start < total <= start + limit:
                 hits.append(_hit(store, stock, item, a, b, anchors, record))
-    notes = [] if stock.settled else ["译文还没有都定稿，查的是此刻的样子。" if stock.segments else "页还没有读完，现在只查得到书情。"]
+    notes = [] if stock.settled else ["译文还没有都定稿，查的是此刻的样子。" if stock.segments else "页还没有读完，现在只查得到书籍信息。"]
     return {"words": words, "version": version, "kinds": wanted, "total": total, "counts": counts, "hits": hits,
             "next": f"{basis}-{start + limit}" if total > start + limit else None, "settled": stock.settled, "notes": notes}
 

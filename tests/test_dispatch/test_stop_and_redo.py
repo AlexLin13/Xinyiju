@@ -303,9 +303,10 @@ class SaidOnTheSheet(Ledger):
         self.agree(disp, a)
         one = plans.change_offer(store, **asked)
         self.assertIn("先前准许过的补发 1 件会先发", words(one))
-        self.assertEqual((a in words(one), b in words(one)), (True, False))
+        self.assertEqual((plain["agreed"], one["agreed"], a in words(one)), ([], [a], False))  # 页面照这一项逐件列；本地编号不写进话里
         other = plans.change_offer(store, plan={"default": ANTHROPIC})  # 翻译也换了：那次准许随着作废，不会自己发
         self.assertNotIn("补发", words(other))
+        self.assertEqual(other["agreed"], [])
         self.agree(disp, b)
         two = plans.change_offer(store, **asked)
         self.assertIn("先前准许过的补发 2 件会先发", words(two))
