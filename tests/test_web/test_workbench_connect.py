@@ -34,7 +34,7 @@ class DeskCase(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def job(self, action, argv, secret=None):
+    def job(self, action, argv, secret=None, **_):
         self.started.append(argv)
         return mock.Mock(action=action, running=False, facts=lambda: {"action": action, "running": False, "code": 0, "said": ""})
 

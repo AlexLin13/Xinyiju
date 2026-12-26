@@ -593,8 +593,8 @@ class BookDispatcher:
         if self.go_on_list()["token"] != listed:
             raise unanswered.StaleList("接着要发的和你看过的那张清单不一样了：有件办完、定下来、换了型号，或者占额、上限变过。请重新看过再点。一件也没有发")
 
-    def resume_book(self, *, increase_budget_to_micros: int | None = None, listed: str | None = None) -> None:
-        """读者点击继续；listed 是他看过的那张清单的码，给了就在同一个事务里先核，对不上不解开：
+    def resume_book(self, *, increase_budget_to_micros: int | None = None, listed: str | None = None, stops: int | None = None) -> None:
+        """读者点击继续；listed 是他看过的那张清单的码，stops 是命令起步时书停过几次。给了就在同一个事务里先核，对不上不解开：
 
         - 不清除历史失败记录和已花费用；
         - 连着失手从继续以后新办结的单起重新数（consecutive_epoch + 1, consecutive_failures = 0）；
@@ -605,6 +605,8 @@ class BookDispatcher:
         with self.store.immediate_transaction() as conn:
             if listed is not None:
                 self._same_list(listed)
+            if stops is not None and commission.stops(self.store).get("停过", 0) != stops:
+                raise commission.StoppedSince
             meta = conn.execute("SELECT * FROM book_meta WHERE id = 1").fetchone()
             assert meta is not None
             new_budget = (

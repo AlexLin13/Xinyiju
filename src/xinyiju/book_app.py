@@ -32,7 +32,8 @@ import sys
 import tempfile
 import time
 import uuid
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import closing, contextmanager, nullcontext, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path
@@ -123,6 +124,10 @@ STOP_WORDS = {
     "uncertain_answered": "未收到有效响应的那几件，你都决定过了；看过继续清单再接着办",
 }
 _UNAVAILABLE = "connector_unavailable:"
+# 在已有的书上会解开停办、会发请求的命令。从起步到拿着书锁隔着一小会儿，这一段靠 Start 让停止看得见它们
+SENDING_ACTIONS = frozenset({"继续", "确认换服务", "确认补办", "首次委托", "确认开工", "确认报价", "试译", "查错", "牵连"})
+START_LOCK = "start_"  # 待启动锁的名字开头
+START_STOPS = "XINYIJU_START_STOPS"  # 工作台起命令时，把点下去那一刻书停过几次交给它
 _STOP_AFTER = "user_stop_after:"  # 暂停着又敲停止，后面接原来的原因，两样都留着
 
 
@@ -453,6 +458,87 @@ def _try_lock(store_dir: Path, tries: int = LOCK_TRIES) -> ProcessSessionLock | 
     return None
 
 
+class Start:
+    """一条会发件的命令从起步到拿着书锁的这一段。
+
+    拿着一把待启动锁，里面记着起步时书停过几次；停止看见它，就补记一笔停止。拿到书锁以后先核这个数：变过就是中间有人叫停，
+    什么都不动就退出。进程没了，锁由系统放开。工作台起的命令，工作台在起进程以前先拿一把，命令自己起来再拿一把，记的是同一个数。
+    """
+
+    def __init__(self, folder: Path, stops: int | None = None, *, listed: bool = False) -> None:
+        self.folder, self.listed, self._lock = folder, listed, None
+        _need_book(folder)
+        first = _stopped_times(folder) if stops is None else stops
+        for left in range(LOCK_TRIES - 1, -1, -1):
+            lock = ProcessSessionLock(folder / BookStore.LOCKS_DIRNAME, f"{START_LOCK}{os.getpid()}_{uuid.uuid4().hex[:10]}")
+            try:
+                lock.acquire()
+                break
+            except OSError:  # 别的窗口正好在探这把锁
+                if not left:
+                    raise
+                time.sleep(LOCK_PAUSE)
+        self._lock = lock
+        try:  # 拿到锁再读一遍，取小的：两次之间有人叫停，也算起步以后
+            self.stops = first if stops is not None else min(first, _stopped_times(folder))
+            lock.note(self.stops)
+        except BaseException:
+            self.close()
+            raise
+
+    def arrive(self, store: BookStore, folder: Path) -> None:
+        """拿到书锁了：停止从此看书锁，这一把放开；起步以后有没有人叫过停，在动任何东西以前核。"""
+        if self._lock is None or folder != self.folder:
+            return
+        self.close()
+        if plans.stopped_times(store) == self.stops:
+            return
+        if self.listed:
+            raise Halt(UNCONFIRMED, "看过清单以后又有人点了停止，那张清单作废了，请重新看过再点。什么都没有动，也没有发。", "list")
+        raise Halt(HALTED, f"这条命令刚起步，就有人点了停止，没有往下办。什么都没有动，也没有发。要办请敲：\n{_command('继续', folder)}")
+
+    def close(self) -> None:
+        lock, self._lock = self._lock, None
+        if lock is not None:
+            lock.release()
+
+    __del__ = close  # 没人接手的，随手放开
+
+
+_START: ContextVar[Start | None] = ContextVar("start", default=None)  # 正在办的这条命令起步时拿的那一把
+
+
+def _stopped_times(folder: Path) -> int:
+    with reading(folder) as store:
+        return plans.stopped_times(store)
+
+
+def _sends(args: argparse.Namespace) -> bool:
+    """这条命令会不会发：继续只看清单的、别的没带码只看单子的，都不发。"""
+    return args.action in SENDING_ACTIONS and (not args.look if args.action == "继续" else getattr(args, "token", None) is not None)
+
+
+def starting(folder: Path, stops: int) -> bool:
+    """有没有起了步、还没拿到书锁，又没被叫停过的命令。stops 是书现在停过几次。没人拿着的空壳顺手清掉；数还没记上的当它在。"""
+    found = False
+    for path in (folder / BookStore.LOCKS_DIRNAME).glob(f"session_{START_LOCK}*.lock"):
+        if ProcessSessionLock.is_held(path):
+            before = ProcessSessionLock.noted(path)
+            found = found or before is None or before >= stops
+        else:
+            with suppress(OSError):
+                path.unlink(missing_ok=True)
+    return found
+
+
+def halted(run_state: str, store: BookStore, jobs: list[Any]) -> bool:
+    """能不能说这本书已经停妥。账本上停着还不够：工作台起了会发件的命令，起步以后又还没人叫过停，它随时会把书解开。"""
+    if run_state == "running":
+        return False
+    stops = plans.stopped_times(store)
+    return not any(isinstance(before := getattr(j, "stops_before", None), int) and stops <= before and j.running and j.action in SENDING_ACTIONS for j in jobs)
+
+
 @contextmanager
 def _writing(folder: Path, *, taking_over: bool = False) -> Iterator[BookStore]:
     """独占这本书：先拿锁，后打开。同一本书另有一份看得见的，这里只能看，除非读者正是来说“就在这里办”。"""
@@ -466,6 +552,8 @@ def _writing(folder: Path, *, taking_over: bool = False) -> Iterator[BookStore]:
         try:
             if not taking_over and (why := place.not_here(store)):
                 raise Halt(REFUSED, f"{why}。就在这里接着办请敲：\n{_command('认这里', folder)}")
+            if (start := _START.get()) is not None:
+                start.arrive(store, folder)
             yield store
         finally:
             store.close()
@@ -1072,7 +1160,6 @@ class _App:
                 raise Halt(REFUSED, "这本书里没有存下原来的 PDF，接不下去。请换一个空文件夹重新开办。")
             catalog, ledger = self.outside(store, args)
             cap = _micros(args.cap, pricing.money(store))
-            args.stops = plans.stopped_times(store)  # 从这里到真解开以前，别的窗口点了停止的，听停的
             if args.listed is not None:  # 先核清单再提上限：对不上的，上限也不动
                 if self.going(store, cap)["token"] != args.listed:
                     raise Halt(UNCONFIRMED, "接着要发的和你看过的那张清单不一样了，请重新看过再点。什么都没有动。", "list")
@@ -1112,14 +1199,15 @@ class _App:
                 if getattr(args, "no_reissue", None) is not None:
                     self.not_again(store, dispatcher, args.no_reissue)
                 listed = getattr(args, "listed", None)
-                if listed is None and getattr(args, "stops", None) not in (None, plans.stopped_times(store)):  # 带清单的由清单的码管
-                    raise Halt(HALTED, f"刚才另一个窗口敲了停止，没有接着办。要办请敲：\n{go_on}")
+                stops = None if listed is not None else getattr(args, "stops", None)  # 起步时停过几次；带清单的由清单的码管
+                if stops not in (None, plans.stopped_times(store)):
+                    raise cm.StoppedSince
                 # 读者明确继续才重新数连败。没有要恢复的状态时不写空事件。
                 meta = store.get_book_meta()
                 if args.action in ("继续", "确认换服务", "确认补办") and (meta["run_state"] != "running" or meta["consecutive_failures"]
                         or store.conn.execute("SELECT 1 FROM work_orders WHERE status='pending' "
                                               "AND not_accepted_wait_started_at IS NOT NULL LIMIT 1").fetchone()):
-                    dispatcher.resume_book(listed=listed)
+                    dispatcher.resume_book(listed=listed, stops=stops)
                 elif listed is not None:
                     dispatcher.check_list(listed)
                 if cm.current(store) is None:
@@ -1135,6 +1223,8 @@ class _App:
                 self.annotate(store, dispatcher, go_on)
             finally:
                 dispatcher.close()
+        except cm.StoppedSince as exc:
+            raise Halt(HALTED, f"刚才另一个窗口敲了停止，没有接着办。要办请敲：\n{go_on}") from exc
         except cm.StaleConfirmation as exc:
             raise Halt(UNCONFIRMED, f"{exc}。", "list" if isinstance(exc, unanswered.StaleList) else "") from exc
         except PdfRenderError as exc:
@@ -1375,9 +1465,11 @@ class _App:
         try:
             meta = store.get_book_meta()
             # 已经停着、又没有窗口拿着书锁的不再写，免得白白作废看过的码。有窗口拿着锁，多半是正要接着办：补记一笔停止，
-            # 它手上那张清单就对不上，一件也发不出去；原来的原因不改
+            # 它手上那张清单就对不上，一件也发不出去；原来的原因不改。起了步、还没拿到书锁的也一样。先看待启动锁再看书锁：
+            # 命令是拿到书锁才放开前一把的，这个次序漏不掉它
             already = meta["run_state"] == "stopped"
-            idle = _try_lock(folder, tries=2) if already else None  # 看进度的窗口探锁只占一瞬间，不算
+            coming = already and starting(folder, plans.stopped_times(store))
+            idle = _try_lock(folder, tries=2) if already and not coming else None  # 看进度的窗口探锁只占一瞬间，不算
             if idle is not None:
                 idle.release()
             else:
@@ -2123,7 +2215,9 @@ def main(argv: list[str] | None = None, *, seams: Seams | None = None, out: Any 
         if hasattr(out, "reconfigure"):
             out.reconfigure(errors="replace")  # 控制台编码写不出的字不许把命令弄断
     app = _App(seams or Seams(), out)
-    args = None
+    args = start = None
+    handed = os.environ.pop(START_STOPS, "")
+    outer = _START.set(None)
     try:
         argv = list(sys.argv[1:] if argv is None else argv)
         if credentials.PIPE_FLAG in argv:  # 工作台起的命令：钥匙从管道进来，只留在这个进程的内存里
@@ -2133,6 +2227,10 @@ def main(argv: list[str] | None = None, *, seams: Seams | None = None, out: Any 
             except credentials.KeyProblem as exc:
                 raise Halt(REFUSED, f"{exc}。") from None
         args = _parse(argv)
+        if _sends(args):  # 抢书锁以前先亮明：从这里起叫停的，都算停在它后面
+            start = Start(args.folder, int(handed) if re.fullmatch("[0-9]{1,18}", handed) else None, listed=getattr(args, "listed", None) is not None)
+            args.stops = start.stops
+            _START.set(start)
         action = {"开办": app.start, "继续": app.resume, "停止": app.stop, "进度": app.progress, "网页": app.make_page,
                   "工作台": app.workbench, "委托": app.engage, "开工单": app.look_at, "报价": app.look_at,
                   "确认开工": app.confirm, "确认报价": app.confirm, "改名": app.rename, "换服务": app.change_service, "确认换服务": app.change_service}
@@ -2153,3 +2251,7 @@ def main(argv: list[str] | None = None, *, seams: Seams | None = None, out: Any 
         tail = f"已停下，办成的都还在。问题解决以后请敲：\n{_command('继续', args.folder)}" if has_book else "没有办成。"
         app.say(f"{_plain(exc)}{tail}")
         return BROKEN
+    finally:
+        _START.reset(outer)
+        if start is not None:
+            start.close()

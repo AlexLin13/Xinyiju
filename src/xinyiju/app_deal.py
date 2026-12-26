@@ -627,10 +627,11 @@ def _sign(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]
 def stop_here(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
     """就到这里：停办，已有的都留着，不发任何请求。以后点继续，会重新出一张单子给他看，先前看过的码都不认。"""
     with book_app._writing(_need(folder)) as store:
-        if store.get_book_meta()["run_state"] != "stopped":
+        meta = store.get_book_meta()
+        if meta["run_state"] != "stopped" or book_app.starting(_need(folder), plans.stopped_times(store)):  # 停着、可又有命令起了步的，也要补记
             dispatcher = BookDispatcher(store, ConnectorRegistry())
             try:
-                dispatcher.stop_book("stop_here")
+                dispatcher.stop_book((meta["stop_reason"] if meta["run_state"] == "stopped" else None) or "stop_here")
             finally:
                 dispatcher.close()
     return {"stopped": True, "words": "停在这里了。原书、照录、试译和账都留着，以后还可以接着办。"}

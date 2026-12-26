@@ -28,7 +28,7 @@ class TestDeskAndCommand(base.ApiBookCase):
         real = time.time
         self.enterContext(mock.patch("time.time", lambda: real() + 300))  # 工作台照产品的两分钟算等到了头
 
-    def job(self, action, argv, secret=None):
+    def job(self, action, argv, secret=None, **_):
         self.started.append(argv)
         return mock.Mock(action=action, running=False, facts=lambda: {"action": action, "running": False, "code": 0, "said": ""})
 

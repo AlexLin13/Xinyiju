@@ -150,12 +150,14 @@ class Job:
     """一条正在跑或者刚跑完的命令。工作台关了它照样跑完。
 
     secrets 是工作台内存里的钥匙（钥匙名 → 钥匙）：只从标准输入的管道递过去，命令行、环境变量、文件里都没有。
+    start 是工作台替它先拿着的待启动锁，命令完了就放开；stops_before 是点下去时书停过几次，会发件的命令才有。
     id 由工作台排号，一次开程序内不重；why 是命令自己报的停在哪一种，见 book_app.why_halted。
     """
 
     id = 0
+    stops_before: int | None = None
 
-    def __init__(self, action: str, argv: list[str], secrets: dict[str, credentials.Secret] | None = None) -> None:
+    def __init__(self, action: str, argv: list[str], secrets: dict[str, credentials.Secret] | None = None, *, start: book_app.Start | None = None) -> None:
         self.action = action
         self._output = tempfile.TemporaryFile()
         if os.name == "nt":  # 自己一个看不见的控制台：关掉工作台的窗口，不会连它一起关
@@ -166,7 +168,10 @@ class Job:
             [sys.executable, str(book_app.REPO_ROOT / "scripts" / "book.py"), *argv, *([credentials.PIPE_FLAG] if secrets else [])],
             stdin=subprocess.PIPE if secrets else subprocess.DEVNULL,
             stdout=self._output, stderr=subprocess.STDOUT, cwd=book_app.REPO_ROOT,
-            env={**os.environ, "PYTHONIOENCODING": "utf-8", book_app.FOR_DESK: "1"}, **apart)
+            env={**os.environ, "PYTHONIOENCODING": "utf-8", book_app.FOR_DESK: "1",
+                 book_app.START_STOPS: "" if start is None else str(start.stops)}, **apart)
+        if start is not None:
+            threading.Thread(target=lambda: (self.process.wait(), start.close()), name=f"start-{self.process.pid}", daemon=True).start()
         if secrets:
             try:
                 with self.process.stdin as pipe:
@@ -237,7 +242,8 @@ class Desk:
     def look(self, name: Any, book_id: Any = None) -> dict[str, Any]:
         """一本书此刻的样子，和命令行的“进度”是同一份事实。"""
         with self._lock:
-            jobs = [{"id": getattr(j, "id", 0), "why": "", **j.facts()} for j in self.jobs.get(name, [])] if isinstance(name, str) else []
+            ran = list(self.jobs.get(name, [])) if isinstance(name, str) else []
+            jobs = [{"id": getattr(j, "id", 0), "why": "", **j.facts()} for j in ran]
         if jobs and name not in self.shelf.names():
             return {"name": name, "jobs": jobs, "exists": False}
         folder = self.shelf.book(name, book_id)
@@ -256,10 +262,10 @@ class Desk:
             left, tried = app_annex.left(store, status), tryout.state(store) if status["stage"] == front_desk.WAIT_START else None
             account, unknown = app_ledger.account(store, each=False), unanswered.items(store)
             tally = [{**t, "name": book_app._round_name(t["round"], {})} for t in unanswered.tally(store, unknown)]
-            changes = self._changes(store)
+            changes, halted = self._changes(store), book_app.halted(status["run_state"], store, ran)
             publish = None if status["working"] or not (status["readable"]["ready"] or status["web"]["published"]) else e_publish.look(store, status["edition"])
         web, working = status["web"], status["working"] or any(j["running"] for j in jobs)
-        halted, waiting = status["run_state"] != "running", status["your_turn"]
+        waiting = status["your_turn"]
         approved = any(i["choice"] == "approved" for i in unknown)  # 准许过、还没发的：书哪怕已经办完，也要有地方发出去
         finished = bool(web["published"]) and web["scope"] != e_store.TEXT_ONLY  # 只出过先读的正文，附项还要接着办
         whole = web["entry_exists"] and not web["unfinished"]
@@ -609,10 +615,21 @@ class Desk:
         secrets = {} if action == "停止" else self._secrets(name, plan, action in _MAKES)
         with self._lock:
             jobs = self.jobs.setdefault(name, [])
-            if any(j.running and (j.action == action or not (beside or j.action == "停止")) for j in jobs):
+            busy = [j for j in jobs if j.running]
+            # 上一条停止还在等收尾，后来又起了会发件的：这一次停止是冲着后来那条去的，不能拿“正在停”挡回去
+            newest = next((j.action for j in reversed(busy) if j.action == "停止" or j.action in book_app.SENDING_ACTIONS), None)
+            if not (action == "停止" and newest != "停止") and any(j.action == action or not (beside or j.action == "停止") for j in busy):
                 raise Refused("这本书正在办，等它停下再点。", HTTPStatus.CONFLICT)
-            jobs[:] = [j for j in jobs if j.running][-3:]
-            job = Job(action, [action, *argv], *([secrets] if secrets else []))
+            jobs[:] = busy[-3:]
+            start = book_app.Start(Path(argv[0])) if action in book_app.SENDING_ACTIONS else None  # 起进程以前先亮明，停止才看得见它
+            try:
+                job = Job(action, [action, *argv], *([secrets] if secrets else []), **({"start": start} if start else {}))
+            except BaseException:
+                if start is not None:
+                    start.close()
+                raise
+            if start is not None:
+                job.stops_before = start.stops
             job.id = number = next(self._numbers)
             jobs.append(job)
         return {"book": name, "job": number}

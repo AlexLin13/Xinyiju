@@ -248,6 +248,9 @@ def compute_sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+_NOTE_AT = 32  # 锁文件开头写着进程号，记的数从这里起
+
+
 class ProcessSessionLock:
     """跨进程存活探针：用操作系统文件锁判断在途发送的所属进程是否仍然存活。
 
@@ -292,6 +295,29 @@ class ProcessSessionLock:
             self.lock_path.unlink(missing_ok=True)
         except OSError:
             pass
+
+    def note(self, number: int) -> None:
+        """拿着锁时在文件里记一个数。锁只压着头一个字节，数写在后面，别的进程照样读得到。"""
+        assert self._fd is not None
+        os.lseek(self._fd, _NOTE_AT, os.SEEK_SET)
+        os.write(self._fd, f"{number};".encode("ascii"))
+        os.fsync(self._fd)
+
+    @staticmethod
+    def noted(lock_path: Path) -> int | None:
+        """note 记的那个数；还没记上、读不出的是空。"""
+        try:
+            fd = os.open(str(lock_path), os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        except OSError:
+            return None
+        try:
+            os.lseek(fd, _NOTE_AT, os.SEEK_SET)
+            said = os.read(fd, 32)
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+        return int(said[:-1]) if re.fullmatch(rb"[0-9]{1,18};", said) else None
 
     @staticmethod
     def is_held(lock_path: Path) -> bool:

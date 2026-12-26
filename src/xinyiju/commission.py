@@ -51,6 +51,10 @@ class StaleConfirmation(RuntimeError):
     """确认的不是现在这张单子。"""
 
 
+class StoppedSince(RuntimeError):
+    """命令起步以后又有人叫过停：不解开停办，一件不发。"""
+
+
 def current(store: Any, which: str = d.BOOK_ID) -> dict[str, Any] | None:
     rec = store.get_adopted_artifact(which, artifact_kind="commission")
     return None if rec is None else rec.content

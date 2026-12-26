@@ -132,7 +132,8 @@ def _entry(name: str, **facts: Any) -> dict[str, Any]:
 
 def _one(desk: Any, name: str, folder: Path | None) -> dict[str, Any]:
     with desk._lock:
-        jobs = [j.facts() for j in desk.jobs.get(name, [])]
+        ran = list(desk.jobs.get(name, []))
+        jobs = [j.facts() for j in ran]
     running = any(j["running"] for j in jobs)
     if folder is None:  # 正在建、还没建成的书
         failed = bool(jobs) and not running and jobs[-1]["code"] not in (0, 7)
@@ -148,8 +149,9 @@ def _one(desk: Any, name: str, folder: Path | None) -> dict[str, Any]:
         run = book_app.run_facts(store)
         kind, state = _kind(store, run, running, versions, jobs)
         in_flight = book_app._unsettled(store).get("in_flight", 0)
+        halted = book_app.halted(run["run_state"], store, ran)
     return _entry(name, book_id=meta["book_id"], title=f"《{title}》" + ("" if title == name else f"（{name}）"), state=state,
-                  kind=kind, in_flight=in_flight, version=web["current"] or "", jobs=len(jobs), halted=run["run_state"] != "running",
+                  kind=kind, in_flight=in_flight, version=web["current"] or "", jobs=len(jobs), halted=halted,
                   by_user=kind == "halted" and (meta["stop_reason"] or "").startswith((*_BY_USER, book_app._STOP_AFTER)))
 
 

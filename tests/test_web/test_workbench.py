@@ -32,7 +32,7 @@ class WorkbenchCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def fake_job(self, action, argv):
+    def fake_job(self, action, argv, **_):
         self.started.append((action, argv))
         return mock.Mock(action=action, running=True, facts=lambda: {
             "action": action, "running": True, "code": None, "said": ""})
