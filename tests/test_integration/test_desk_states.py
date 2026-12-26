@@ -35,7 +35,7 @@ def by_look(desk: Any, name: str) -> dict[str, Any]:
     if look["working"]:
         kind = "working"
     elif look["reissue_asked"] and not reason.startswith("user_"):
-        kind, state = "your_turn", f"有 {look['reissue_asked']} 件没有回音，等你逐件定"
+        kind, state = "your_turn", f"有 {look['reissue_asked']} 件未收到有效响应，等你逐件决定"
     elif look["halted"]:
         kind = "halted"
     elif look["stage"] in (front_desk.WAIT_START, front_desk.WAIT_QUOTE) or look["confirm"]:

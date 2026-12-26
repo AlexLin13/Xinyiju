@@ -34,6 +34,7 @@ import time
 import uuid
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterator, NoReturn
 
@@ -70,13 +71,15 @@ NO_PER = "不另选"  # --工序型号 这样写就是各道都用默认的
 CACHE_WORDS = {"on": "用", "off": "不用"}  # --缓存，见 cache_policy
 BUDGET_MICROS = 10_000_000
 WRITER_LOCK = "book_writer"
+FOR_DESK = "XINYIJU_FOR_DESK"  # 工作台起的命令带着它：末尾另写一行停在哪一种，读者自己敲的不写
+WHY_LINE = "#停在："
 LOCK_TRIES, LOCK_PAUSE = 8, 0.05
 
 USAGE = {
     "开办": "开办 <PDF> <书文件夹> --书名 <名> [--收件记录 <文件>] [--假模型慢回 <秒>]",
     "委托": "委托 <PDF，或者样书名 薄线五页、海港小书> <书文件夹> [--书名 <名>] [--试读 <几页>] [--范围 <如 1-3,5>] [--上限 <单位>] [--更强型号 <名>] "
             "[--收件记录 <文件>] [--假模型慢回 <秒>]；办自己的书（PDF、图片、TXT、DOCX、EPUB）：再加 --型号 <连接号/型号名> --上限 <最多几个 Token，可写 800K、2.5M> "
-            "[--工序型号 <工序>=<连接号/型号名> …] [--接着的图 <文件> …] [--试读页 <如 1-2>] [--试译] [--金额 <累计最多花多少>] [--同时 <几件>]",
+            "[--工序型号 <工序>=<连接号/型号名> …] [--接着的图 <文件> …] [--编码 utf-8|gb18030] [--试读页 <如 1-2>] [--试译] [--金额 <累计最多花多少>] [--同时 <几件>]",
     "开工单": "开工单 <书文件夹> [--办到 定名|成书] [--范围 <页>] [--上限 <单位>] [--金额 <累计最多花多少，或者 不用>] [--型号 <名>] [--更强型号 <名，或者 不用>] [--工序型号 <工序>=<型号> …，或者 不另选] "
             "[--书名 <名>] [--不要注] [--不要导读] [--缺口照做] [--出版事务照译]",
     "确认开工": "确认开工 <书文件夹> --码 <码> [和看单子时一样的那几样] [--收件记录 <文件>] [--假模型慢回 <秒>]",
@@ -87,7 +90,7 @@ USAGE = {
              "[--收件记录 <文件>] [--假模型慢回 <秒>]",
     "换服务": "换服务 <书文件夹> [--型号 <连接号/型号名>] [--更强型号 <名，或者 不用>] [--工序型号 <工序>=<型号> …，或者 不另选] [--上限 <加到多少>] [--金额 <累计最多花多少，或者 不用>]；停着的书才能换",
     "确认换服务": "确认换服务 <书文件夹> --码 <码> [和看单子时一样的几样] [--同时 <几件>]；换好就接着办",
-    "继续": "继续 <书文件夹> [--收件记录 <文件>] [--假模型慢回 <秒>] [--确认缺项 <码>] [--上限 <加到多少>] [--不补发 [<发送号> …]] [--清单 <码>] [--同时 <几件>]；没有回音的那几件，继续不等于准许补发，逐件定用“没回音”",
+    "继续": "继续 <书文件夹> [--收件记录 <文件>] [--假模型慢回 <秒>] [--确认缺项 <码>] [--上限 <加到多少>] [--不补发 [<发送号> …]] [--看 | --清单 <码>] [--同时 <几件>]；--看 只列这次会发哪几件，不办，交回带码的下一句命令；没有回音的那几件，继续不等于准许补发，逐件定用“没回音”",
     "停止": "停止 <书文件夹>",
     "进度": "进度 <书文件夹> [--收件记录 <文件>]",
     "工作台": "工作台 [--书架 <文件夹>] [--不弹浏览器 | --桌面]；--桌面 是桌面窗口自己用的",
@@ -117,7 +120,7 @@ STOP_WORDS = {
     "user_stop": "你敲过停止", "stop_here": "你说就到这里，已有的都留着", "user_pause": "你敲过暂停", "budget_exhausted": "额度不够再发下一件",
     "not_accepted_timeout": "模型那边一直没受理，等到了上限", "consecutive_failures": "连着几件没办成",
     "money_exhausted": "金额保护里剩的钱不够再发下一件",
-    "uncertain_answered": "没有回音的那几件你都定过了，点继续就接着办",
+    "uncertain_answered": "未收到有效响应的那几件，你都决定过了；看过继续清单再接着办",
 }
 _UNAVAILABLE = "connector_unavailable:"
 _STOP_AFTER = "user_stop_after:"  # 暂停着又敲停止，后面接原来的原因，两样都留着
@@ -138,11 +141,16 @@ class Seams:
 
 
 class Halt(Exception):
-    """说完这句话就结束，带着退出码。"""
+    """说完这句话就结束，带着退出码。why 是工作台要分清的两种：list 是继续清单对不上，gaps 是有缺项要确认。"""
 
-    def __init__(self, code: int, words: str) -> None:
-        self.code = code
+    def __init__(self, code: int, words: str, why: str = "") -> None:
+        self.code, self.why = code, why
         super().__init__(words)
+
+
+def why_halted(exc: Halt) -> str:
+    """停下的是哪一种。出网页要确认缺项的有好几处，都从同一种错来，照来处认。"""
+    return exc.why or ("gaps" if isinstance(exc.__cause__, e_publish.NeedsConfirmation) else "")
 
 
 class _HookInjector(FaultInjectionConfig):
@@ -280,10 +288,12 @@ def _seconds(text: str) -> float:
 
 
 def _amount(text: str) -> str:
-    """上限。是 Token、元还是模拟单位，要等知道是哪本书才折得出。"""
-    if not re.fullmatch(r"[0-9]{1,13}(?:\.[0-9]{1,6})?[KkMm]?", text) or not float(text.rstrip("KkMm")):
+    """上限。是 Token、元还是模拟单位，要等知道是哪本书才折得出。千分位和“万”和网页收的一样，在这里就折成平常的数。"""
+    wrote = re.fullmatch(r"\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]+)?\s*([KkMm万]?)\s*(?:[Tt][Oo][Kk][Ee][Nn])?\s*", text.replace("，", ","))
+    whole = wrote[1].replace(",", "") if wrote else ""
+    if not wrote or len(whole) > 13 or not Decimal(whole + (wrote[2] or "")):
         raise argparse.ArgumentTypeError("要是正数")
-    return text
+    return f"{(Decimal(whole + (wrote[2] or '')) * 10_000).normalize():f}" if wrote[3] == "万" else whole + (wrote[2] or "") + wrote[3]
 
 
 def _whole(text: str) -> int:
@@ -357,6 +367,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     if action == "委托":
         parser.add_argument("--连接", dest="connector", choices=(deepseek.NAME,))
         parser.add_argument("--接着的图", dest="more", type=_folder, nargs="+", default=[])
+        parser.add_argument("--编码", dest="encoding", choices=intake.ENCODINGS, default="")  # TXT 两种读法里读者选定的那一种
     if action in ("确认开工", "确认报价", "确认换服务"):
         parser.add_argument("--码", dest="token", required=True)
     if action in ("报价", "确认报价"):
@@ -382,6 +393,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         parser.add_argument("--确认缺项", dest="confirm")
     if action == "继续":  # 点名哪一件不补发；只写 --不补发 的，正好只有一件时才算
         parser.add_argument("--不补发", dest="no_reissue", nargs="*")
+        parser.add_argument("--看", dest="look", action="store_true")  # 只看这次会发哪几件，不办
         parser.add_argument("--清单", dest="listed")  # 看过的那张“这次会发哪几件”的码；变了就不往下办
     if action == "网页":
         parser.add_argument("--整页", dest="full", nargs="+", default=[])
@@ -851,8 +863,10 @@ class _App:
         try:
             plan = plans.make(_plan_asked(args, None))
             with tempfile.TemporaryDirectory(prefix="xinyiju-") as work:
-                taken = intake.prepare([args.pdf, *args.more], Path(work))
+                taken = intake.prepare([args.pdf, *args.more], Path(work), args.encoding)
             count = open_pdf_info(taken.pdf).page_count
+        except intake.NeedsEncoding as exc:
+            raise Halt(REFUSED, f"{exc}没有建书。\n{intake.choice_words(exc.look)}") from exc
         except (ValueError, intake.CannotTake, PdfRenderError) as exc:
             raise Halt(REFUSED, f"{_plain(exc)}没有建书。") from exc
         pages = args.pages or list(range(1, count + 1))
@@ -1022,17 +1036,43 @@ class _App:
 
     # --- 继续 ---
 
+    def going(self, store: BookStore, cap: int | None) -> dict[str, Any]:
+        """点继续会发哪几件：看的和真去办的同一份算法。"""
+        return unanswered.go_on_list(store, wait_seconds=self.config.uncertain_wait_seconds, cap=cap,
+                                     most_out=max(cm.at_once(store) or 0, self.config.max_in_flight_orders))
+
+    def look_ahead(self, args: argparse.Namespace) -> int:
+        """`继续 --看`：只列这次会发哪几件，不拿锁、不写、不发；末尾是带码的那一句命令，中间有变就不认。"""
+        with reading(args.folder) as store:
+            money, now = pricing.money(store), store.get_book_meta()["budget_limit_micros"]
+            cap = _micros(args.cap, money)
+            if cap is not None and cap <= now:
+                raise Halt(REFUSED, f"现在的上限是 {money.words(now)}，加授权要写得比它多。什么都没有动。")
+            seen = self.going(store, cap)
+        lines = [seen["words"]]
+        for x in [*seen["reissue"], *seen["ordinary"]]:
+            old = f"；补发，原来那一次 {x['attempt']} 还占着 {money.words(x['old_reserved'])}" if "attempt" in x else ""
+            lines.append(f"  {x['label']}（{'、'.join(x['units'])}），交给 {x['model']}，最多另占 {money.words(x['hold'])}{old}")
+        if seen["waiting"]:
+            lines.append(f"还有 {len(seen['waiting'])} 件没有回音又没有准许的，这次不会补发。")
+        self.say("\n".join([*lines, "看准以后照这张清单接着办，请敲：", _command(
+            "继续", args.folder, *(["--收件记录", args.ledger] if args.ledger else []), *(["--上限", money.number(cap)] if cap is not None else []), "--清单", seen["token"])]))
+        return OK
+
     def resume(self, args: argparse.Namespace) -> int:
+        if args.look:
+            if args.listed is not None or args.no_reissue is not None:
+                raise Halt(REFUSED, "--看 是只看不办，不和 --清单、--不补发 一起写。什么都没有动。")
+            return self.look_ahead(args)
         with _writing(args.folder) as store:
             if ORIGINAL_ID not in {o.original_id for o in store.list_originals()}:
                 raise Halt(REFUSED, "这本书里没有存下原来的 PDF，接不下去。请换一个空文件夹重新开办。")
             catalog, ledger = self.outside(store, args)
             cap = _micros(args.cap, pricing.money(store))
+            args.stops = plans.stopped_times(store)  # 从这里到真解开以前，别的窗口点了停止的，听停的
             if args.listed is not None:  # 先核清单再提上限：对不上的，上限也不动
-                seen = unanswered.go_on_list(store, wait_seconds=self.config.uncertain_wait_seconds, cap=cap,
-                                             most_out=max(cm.at_once(store) or 0, self.config.max_in_flight_orders))
-                if seen["token"] != args.listed:
-                    raise Halt(UNCONFIRMED, "接着要发的和你看过的那张清单不一样了，请重新看过再点。什么都没有动。")
+                if self.going(store, cap)["token"] != args.listed:
+                    raise Halt(UNCONFIRMED, "接着要发的和你看过的那张清单不一样了，请重新看过再点。什么都没有动。", "list")
             if cap is not None:
                 self.raise_cap(store, cap)
             return self.work(store, args, catalog, ledger)
@@ -1069,6 +1109,8 @@ class _App:
                 if getattr(args, "no_reissue", None) is not None:
                     self.not_again(store, dispatcher, args.no_reissue)
                 listed = getattr(args, "listed", None)
+                if listed is None and getattr(args, "stops", None) not in (None, plans.stopped_times(store)):  # 带清单的由清单的码管
+                    raise Halt(HALTED, f"刚才另一个窗口敲了停止，没有接着办。要办请敲：\n{go_on}")
                 # 读者明确继续才重新数连败。没有要恢复的状态时不写空事件。
                 meta = store.get_book_meta()
                 if args.action in ("继续", "确认换服务", "确认补办") and (meta["run_state"] != "running" or meta["consecutive_failures"]
@@ -1091,7 +1133,7 @@ class _App:
             finally:
                 dispatcher.close()
         except cm.StaleConfirmation as exc:
-            raise Halt(UNCONFIRMED, f"{exc}。") from exc
+            raise Halt(UNCONFIRMED, f"{exc}。", "list" if isinstance(exc, unanswered.StaleList) else "") from exc
         except PdfRenderError as exc:
             raise Halt(BROKEN, f"原页图这一步停下了：{_plain(exc)}存下的图不能改，请换一个空文件夹重新开办。") from exc
         finally:
@@ -1284,7 +1326,7 @@ class _App:
 
             if modes and token is not None and args.confirm != token:
                 asked = e_publish.NeedsConfirmation(now.missing, token, wrong_code=args.confirm is not None)
-                raise Halt(UNCONFIRMED, _asking(asked, again(token)))
+                raise Halt(UNCONFIRMED, _asking(asked, again(token)), "gaps")
             for sid, mode in modes.items():
                 e_publish.set_figure_mode(store, sid, mode)
             result = self.web(store, folder, new=True, confirm=args.confirm, again=again, copy_pages=not args.text_only)
@@ -1329,10 +1371,16 @@ class _App:
         store = _open(folder, holding_lock=False)
         try:
             meta = store.get_book_meta()
-            if meta["run_state"] != "stopped":  # 已经停着的不再写，免得盖掉原来的原因
+            # 已经停着、又没有窗口拿着书锁的不再写，免得白白作废看过的码。有窗口拿着锁，多半是正要接着办：补记一笔停止，
+            # 它手上那张清单就对不上，一件也发不出去；原来的原因不改
+            already = meta["run_state"] == "stopped"
+            idle = _try_lock(folder, tries=2) if already else None  # 看进度的窗口探锁只占一瞬间，不算
+            if idle is not None:
+                idle.release()
+            else:
                 dispatcher = BookDispatcher(store, ConnectorRegistry())
                 try:
-                    dispatcher.stop_book("user_stop" if meta["run_state"] == "running"
+                    dispatcher.stop_book((meta["stop_reason"] or "user_stop") if already else "user_stop" if meta["run_state"] == "running"
                                          else f"{_STOP_AFTER}{meta['stop_reason'] or ''}")
                 finally:
                     dispatcher.close()
@@ -1467,7 +1515,7 @@ def _estimate_words(offer: dict[str, Any]) -> list[str]:
     words = money.words
     worst = f"；最坏每件都要重办、都写满，到 {money.rough(est['最高'])}" if money.real else ""
     return [f"已经花掉和占着：{words(offer['spent'])}",
-            f"往下预计 {sum(est['件数'].values())} 件，约 {money.rough(est['预计'])}（{'，'.join(f'{k} {n}' for k, n in est['件数'].items())}）{worst}",
+            f"往下预计 {sum(est['件数'].values())} 件，{money.rough(est['预计'])}（{'，'.join(f'{k} {n}' for k, n in est['件数'].items())}）{worst}",
             *_span_words(offer),
             f"授权上限（连已经花掉的）：{words(offer['cap_micros'])}。到了就停下问你，不会自己多花",
             *([offer["money"]["words"]] if offer.get("money") and (offer["money"]["on"] or offer["money"]["now"]) else []),
@@ -1482,7 +1530,7 @@ def _span_words(offer: dict[str, Any]) -> list[str]:
     cost = tokens.cost(est, lambda ref: (offer.get("rates") or {}).get(ref)) if "低" in est else None
     columns = "，".join(f"{k} {tokens.short(low)} 到 {tokens.short(high)}" for k, (low, high) in est.get("分列", {}).items() if low or high)
     return [*([f"低高两头：{cost['words']}" + (f"（{columns}）" if columns else ""), f"照你填的价：{cost['money']['words']}", *est["words"]] if cost else []),
-            *([f"整本办到成书还要约 {tokens.short(offer['whole_estimate']['低'])} 到 {tokens.short(offer['whole_estimate']['高'])} Token"]
+            *([f"整本办到成书还要 {tokens.short(offer['whole_estimate']['低'])} 到 {tokens.short(offer['whole_estimate']['高'])} Token"]
               if offer.get("whole_estimate") and offer["stop"] != cm.TO_BOOK else []),
             f"建议上限 {tokens.short(offer['suggest_cap'])} Token，只管这一次准许的那一段；没有替你往上提，要用请加 --上限 {offer['suggest_cap']}"]
 
@@ -2090,6 +2138,8 @@ def main(argv: list[str] | None = None, *, seams: Seams | None = None, out: Any 
         return action[args.action](args)
     except Halt as exc:
         app.say(str(exc))
+        if os.environ.get(FOR_DESK) and (why := why_halted(exc)):
+            app.say(WHY_LINE + why)
         return exc.code
     except KeyboardInterrupt:
         has_book = getattr(args, "folder", None) is not None and (args.folder / BookStore.DB_FILENAME).exists()

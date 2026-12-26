@@ -525,7 +525,7 @@ _PROGRAM_ARTIFACT_KIND_SPECS: dict[str, dict[str, Any]] = {
     # 书库：读者准这本书的模型参考哪几案（对象号 book）；每张通书单真带了哪几案哪一版（对象号＝单号）
     "case_grant": _e_kind(("library", "book_place", "cases"), _checked_in("casebook", "check_grant")),
     # 不是 PDF 的原书：交来的原件存在哪里，排成的每一页从哪里来（对象号 book）
-    "source_map": _e_kind(("format", "generated", "files", "origins", "notes"), _checked_in("sources", "check")),
+    "source_map": {"required": ("format", "generated", "files", "origins", "notes"), "validator": _checked_in("sources", "check")},  # 可有可无的编码一项由 check 认，别的多余字段照样不收
     # 读者给这本书定的同时发几件（对象号 book）
     "at_once": _e_kind(("count",), _checked_in("commission", "check_at_once")),
     # 读者准许这本书在哪台电脑、哪个文件夹花钱（对象号 book）

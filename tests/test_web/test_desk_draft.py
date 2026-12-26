@@ -98,6 +98,20 @@ class TestKept(DraftCase):
         again = self.bench("甲架", picked="p9")  # 换过书架再回来、重开程序：点选号变了，内容没变
         self.assertEqual(self.look(again)["fields"]["pages"]["raw"], "9-104")
 
+    def test_two_ways_of_reading_one_file_keep_two_drafts(self) -> None:
+        """同一份 TXT 换一种编码读，是另一份草稿：互不带过去，换回来还在。只有一种读法的，先前存的照样认得。"""
+        def read_as(encoding: str, other: bool = True) -> workbench.Desk:
+            desk = self.bench("甲架")
+            desk.picked |= {"encoding": encoding, "other_reading": other}
+            return desk
+
+        self.save(0, {**A_BOOK, "pages": "1-9"}, read_as("utf-8"))
+        self.assertIsNone(self.look(read_as("gb18030"))["fields"])
+        self.save(0, {**A_BOOK, "pages": "2-3"}, read_as("gb18030"))
+        self.assertEqual([self.look(read_as(e))["fields"]["pages"]["raw"] for e in ("utf-8", "gb18030")], ["1-9", "2-3"])
+        self.save(0, {**A_BOOK, "pages": "4-5"})
+        self.assertEqual(self.look(read_as("utf-8", other=False))["fields"]["pages"]["raw"], "4-5")
+
     def test_a_broken_file_is_said_and_left_alone(self) -> None:
         self.save(0, A_BOOK)
         for text in ('{"format": 1, "stages": {"opening"', '{"format": 9, "stages": {}}', '{"format": 1, "stages": {"opening": {"rev": 1, "fields": {"token": {"raw": "x", "seen": {}}}}}}'):
@@ -189,6 +203,19 @@ class TestSigning(DraftCase):
         self.assertIsNone(self.look()["fields"])  # 书开成了，这一版才算用掉
         self.save(1, {**A_BOOK, "pages": "1-5"})
         self.assertEqual(self.look()["fields"]["pages"]["raw"], "1-5")
+
+    def test_the_cache_choice_is_part_of_what_is_signed(self) -> None:
+        """用不用缓存跟着草稿存、取；草稿写着用、签的是不用或者没提，都要拦下。"""
+        plan = {"default": "a/b", "processes": {}, "second": "", "cache": "on"}
+        self.save(0, {**A_BOOK, "folder": "新书", "plan": plan})
+        field = self.look()["fields"]["plan"]
+        self.assertEqual((field["raw"], field["value"]["cache"], field["bad"]), (plan, "on", ""))
+        for other in ({**plan, "cache": "off"}, {k: v for k, v in plan.items() if k != "cache"}):
+            self.no("对不上：服务和型号。", self.sign, draft_rev=1, plan=other)
+        self.assertEqual(self.started, [])
+        self.sign(draft_rev=1, plan=plan)
+        self.assertEqual(len(self.started), 1)
+        self.no("用不用缓存写得不对", self.save, 1, {"plan": {**plan, "cache": "yes"}})
 
     def put_book(self, name: str, data: bytes = b"%PDF-mine") -> None:
         store = BookStore.create_book(self.desk.shelf.root / name, book_id="b1", title=name, selected_connector_name="fake_front", selected_model="fake-m1", budget_limit_micros=1)

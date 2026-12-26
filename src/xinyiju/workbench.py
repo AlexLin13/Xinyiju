@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hmac
+import itertools
 import json
 import os
 import re
@@ -149,7 +150,10 @@ class Job:
     """一条正在跑或者刚跑完的命令。工作台关了它照样跑完。
 
     secrets 是工作台内存里的钥匙（钥匙名 → 钥匙）：只从标准输入的管道递过去，命令行、环境变量、文件里都没有。
+    id 由工作台排号，一次开程序内不重；why 是命令自己报的停在哪一种，见 book_app.why_halted。
     """
+
+    id = 0
 
     def __init__(self, action: str, argv: list[str], secrets: dict[str, credentials.Secret] | None = None) -> None:
         self.action = action
@@ -162,7 +166,7 @@ class Job:
             [sys.executable, str(book_app.REPO_ROOT / "scripts" / "book.py"), *argv, *([credentials.PIPE_FLAG] if secrets else [])],
             stdin=subprocess.PIPE if secrets else subprocess.DEVNULL,
             stdout=self._output, stderr=subprocess.STDOUT, cwd=book_app.REPO_ROOT,
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **apart)
+            env={**os.environ, "PYTHONIOENCODING": "utf-8", book_app.FOR_DESK: "1"}, **apart)
         if secrets:
             try:
                 with self.process.stdin as pipe:
@@ -170,6 +174,7 @@ class Job:
             except OSError:
                 pass  # 命令刚起来就退了，它自己会说为什么
         self._said: str | None = None
+        self.why = ""
 
     @property
     def running(self) -> bool:
@@ -179,9 +184,16 @@ class Job:
         # 两边共用一个读写位置，没跑完不去读，免得把它正写的话弄乱
         if not self.running and self._said is None:
             self._output.seek(0)
-            self._said = _without_commands(self._output.read().decode("utf-8", "replace"))
+            said, self.why = _split_why(self._output.read().decode("utf-8", "replace"))
+            self._said = _without_commands(said)
             self._output.close()
-        return {"action": self.action, "running": self.running, "code": self.process.returncode, "said": self._said or ""}
+        return {"id": self.id, "action": self.action, "running": self.running, "code": self.process.returncode, "said": self._said or "", "why": self.why}
+
+
+def _split_why(text: str) -> tuple[str, str]:
+    """命令说的话，和它在最后一行另报的停在哪一种；没有报的是空串。只认最后一行，书里的字冒充不了。"""
+    *lines, last = text.rstrip().splitlines() or [""]
+    return ("\n".join(lines), last[len(book_app.WHY_LINE):]) if last in (f"{book_app.WHY_LINE}{w}" for w in ("list", "gaps")) else (text, "")
 
 
 class Desk:
@@ -195,8 +207,11 @@ class Desk:
         # 下面三样只在内存里，网页看不到路径：正开着的本机小窗、点选好的 PDF、样书另放的收件记录
         self.window: Any = None  # 本机小窗
         self.picked: dict[str, Any] | None = None
+        self.unread: dict[str, Any] | None = None  # 两种编码都读得通、等读者选读法的 TXT；有它的时候没有 picked
         self.ledgers: dict[str, Path] = {}
         self._covers: dict[tuple[str, str], bytes | None] = {}  # 书号、图的校验值 → 书目里的小图
+        self._numbers = itertools.count(1)  # 命令排号
+        self._still_good: dict[str, tuple[Any, ...]] = {}  # 书号 → 上次核过签的资料都还作数时，照的是哪几样
         self._lock = threading.RLock()
         self.opening_epoch = 0  # 只有这次点选、这个工作台可消费
 
@@ -222,7 +237,7 @@ class Desk:
     def look(self, name: Any, book_id: Any = None) -> dict[str, Any]:
         """一本书此刻的样子，和命令行的“进度”是同一份事实。"""
         with self._lock:
-            jobs = [j.facts() for j in self.jobs.get(name, [])] if isinstance(name, str) else []
+            jobs = [{"id": getattr(j, "id", 0), "why": "", **j.facts()} for j in self.jobs.get(name, [])] if isinstance(name, str) else []
         if jobs and name not in self.shelf.names():
             return {"name": name, "jobs": jobs, "exists": False}
         folder = self.shelf.book(name, book_id)
@@ -241,9 +256,11 @@ class Desk:
             left, tried = app_annex.left(store, status), tryout.state(store) if status["stage"] == front_desk.WAIT_START else None
             account, unknown = app_ledger.account(store, each=False), unanswered.items(store)
             tally = [{**t, "name": book_app._round_name(t["round"], {})} for t in unanswered.tally(store, unknown)]
+            changes = self._changes(store)
             publish = None if status["working"] or not (status["readable"]["ready"] or status["web"]["published"]) else e_publish.look(store, status["edition"])
         web, working = status["web"], status["working"] or any(j["running"] for j in jobs)
         halted, waiting = status["run_state"] != "running", status["your_turn"]
+        approved = any(i["choice"] == "approved" for i in unknown)  # 准许过、还没发的：书哪怕已经办完，也要有地方发出去
         finished = bool(web["published"]) and web["scope"] != e_store.TEXT_ONLY  # 只出过先读的正文，附项还要接着办
         whole = web["entry_exists"] and not web["unfinished"]
         return {
@@ -252,7 +269,7 @@ class Desk:
             "state": book_app._state_words(status), "pages": status["pages"], "images": status["images"],
             "steps": status["steps"], "waiting": status["waiting"], "pulse": pulse, "sent": book_app._sent_words(status), "reissue_asked": status["reissue_asked"], "reissue_kept": status["reissue_kept"], "moved": status["moved"],
             "short_of_money": halted and status["staged"] and status["stop_reason"] == "budget_exhausted", "money": {k: v / money.per for k, v in status["money"].items()},
-            "account": account, "unknown": unknown, "tally": tally, "plan": plan and {k: plan[k] for k in ("default", "processes", "second")},
+            "account": account, "unknown": unknown, "tally": tally, "changes": changes, "plan": plan and {k: plan[k] for k in ("default", "processes", "second")},
             "sends_to": plans.sends_to(plan) if plan else [], "format": status["format"], "unit": money.unit,
             "at_once": at_once, "currency": money.unit, "real": money.real, "connector": status["connector"], "model": status["model"],
             "missing": status["missing"], "settled": status["settled"], "broken": status["code"] != book_app.OK,
@@ -263,11 +280,26 @@ class Desk:
                     "unfinished": web["unfinished"], "behind": web["behind"], "half": half, "scope": web["scope"]},
             "readable": status["readable"], "lacking": status["lacking"], "publish": publish,
             "stuck": stuck, "left": left, "tried": tried,
-            "can": {"go_on": status["stage"] != front_desk.HOLD and not external_ledger and not working and (halted or not finished or not whole or bool(stuck)) and (halted or not waiting),
+            "can": {"go_on": not working and (approved or status["stage"] != front_desk.HOLD and not external_ledger and (halted or not finished or not whole or bool(stuck)) and (halted or not waiting)),
                     "stop": not halted and (working or not finished) and not (waiting and not working) and status["stage"] != front_desk.HOLD,
                     "new_web": not working and not halted and finished and not web["unfinished"],
                     "read": web["entry_exists"]},
         }
+
+    def _changes(self, store: BookStore) -> list[dict[str, Any]]:
+        """签过的资料、价、缓存条件现在还作不作数。页面每秒都来问：书里签的和这台电脑的连接表都没动过、上次又都作数的，不再核。"""
+        try:
+            seen = os.stat(connections.home() / connections.FILE)
+            table = (seen.st_mtime_ns, seen.st_size)
+        except OSError:
+            table = None
+        meta = store.get_book_meta()
+        mark = (meta["copy_id"], book_app.cm.adopted_version(store, "commission"), money_guard.signed(store)[0], table, time.strftime("%Y-%m-%d"))  # 价有管到哪天的
+        if self._still_good.get(meta["book_id"]) == mark:
+            return []
+        if not (found := unanswered.changed(store)):
+            self._still_good[meta["book_id"]] = mark
+        return found
 
     def page_image(self, name: Any, number: int, book_id: Any = None) -> bytes:
         with book_app.reading(self.shelf.book(name, book_id)) as store:
@@ -397,6 +429,10 @@ class Desk:
                 if _missing_ledger(store, self._ledger(name, store)):
                     raise Refused(_EXTERNAL_LEDGER, HTTPStatus.CONFLICT)
         if action == "go_on":
+            if ask.get("list") is None:  # 真要付费的，先看过件数和对象才发；样书不花真钱，照旧
+                with book_app.reading(folder) as store:
+                    if pricing.by_token(store):
+                        raise Refused("请先看过继续清单，确认这次会发哪几件，再继续。没有发送。", HTTPStatus.CONFLICT)
             cap = _text(ask, "cap")
             return self._start(name, "继续", [str(folder), *_slow(ask), *_at_once(ask), *_code(ask), *([f"--上限={cap}"] if cap else []), *(["--不补发"] if ask.get("no_reissue") is True else []),
                                              *(["--清单", _token({"token": ask["list"]})] if ask.get("list") is not None else []), *self._ledger_argv(name)])
@@ -453,7 +489,7 @@ class Desk:
                 raise Refused("书架已切换或正在办书，请重新查看。", HTTPStatus.CONFLICT)
             self.shelf, self.first = target, False
             self.opening_epoch += 1
-            self.picked = None
+            self.picked = self.unread = None
             self.jobs.clear()
             self.__dict__.pop("_shell_seen", None)
         self.ledgers.clear()
@@ -576,8 +612,10 @@ class Desk:
             if any(j.running and (j.action == action or not (beside or j.action == "停止")) for j in jobs):
                 raise Refused("这本书正在办，等它停下再点。", HTTPStatus.CONFLICT)
             jobs[:] = [j for j in jobs if j.running][-3:]
-            jobs.append(Job(action, [action, *argv], *([secrets] if secrets else [])))
-        return {"book": name}
+            job = Job(action, [action, *argv], *([secrets] if secrets else []))
+            job.id = number = next(self._numbers)
+            jobs.append(job)
+        return {"book": name, "job": number}
 
     def _read(self, folder: Path) -> dict[str, Any]:
         """用浏览器直接打开书夹里那一版；它是离线网页，和工作台没有关系。"""
@@ -606,7 +644,16 @@ def _pulse(store: BookStore) -> dict[str, Any]:
     sent, heard = store.conn.execute("SELECT MAX(sent_at), MAX(received_at) FROM send_attempts").fetchone()
     again = store.conn.execute("SELECT MIN(not_accepted_next_retry_at) FROM work_orders WHERE status = 'pending'").fetchone()[0]
     seen, made = store.conn.execute("SELECT (SELECT COALESCE(MAX(event_id), 0) FROM order_events), (SELECT COALESCE(MAX(version_id), 0) FROM artifact_versions)").fetchone()
-    return {"copy": meta["copy_id"], "activation": meta["activation"], "seen": seen, "made": made, "sent_at": sent, "heard_at": heard, "retry_at": again, "now": time.time()}
+    return {"copy": meta["copy_id"], "activation": meta["activation"], "seen": seen, "made": made, "sent_at": sent, "heard_at": heard, "retry_at": again, "now": time.time(), "task": _task(store)}
+
+
+def _task(store: BookStore) -> dict[str, Any] | None:
+    """正在办的那一轮：最近一次发出、最近一次响应，只数它自己的单子；没有连上的不算发出，也不算响应。没有在办的轮是空的。"""
+    if (number := unanswered.active_round(store.conn)) is None:
+        return None
+    sent, heard = store.conn.execute("SELECT MAX(a.sent_at), MAX(a.received_at) FROM send_attempts a JOIN work_orders o ON o.order_id = a.order_id "
+                                     "WHERE o.round_no = ? AND a.outcome != 'connector_unavailable'", (number,)).fetchone()
+    return {"round": number, "name": book_app._round_name(number, {}), "sent_at": sent, "heard_at": heard}
 
 
 def _missing_ledger(store: BookStore, ledger: Path | None) -> bool:

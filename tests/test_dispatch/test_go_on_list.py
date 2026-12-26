@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import threading
 from typing import Any
+from unittest import mock
 
 from tests import api_wires as w
 from tests.test_dispatch import test_pay_again as pay  # 只借它的办法；不直接引入用例类，免得在这里又跑一遍
@@ -143,6 +144,70 @@ class Listed(Ledger):
         self.assertEqual((self.item(disp, a)["choice"], disp.go_on_list()["counts"]["reissue"]), ("stale", 0))
         self.go_on(disp)
         self.assertEqual(len(wire.sent), 1)
+
+    def test_a_yes_does_not_come_back_with_the_old_model(self) -> None:
+        """甲型号上准许 → 换成乙、重新问过 → 又换回甲：码碰巧和先前一样，也要重新准许才发，准许了就发一件。"""
+        store, disp, wire, (a,) = self.lost(1)
+        disp.pause_book()
+        code = self.agree(disp, a)["token"]
+
+        def change(ref: str) -> None:
+            offer = plans.change_offer(store, plan={"default": ref})
+            plans.accept_change(store, offer["token"], plan={"default": ref})
+
+        change(ANTHROPIC)
+        self.go_on(disp)  # 码对不上：停下来重新问
+        self.assertEqual((len(wire.sent), store.get_book_meta()["run_state"]), (1, "paused"))
+        change(OPENAI)
+        again = self.item(disp, a)
+        self.assertEqual((again["token"], again["choice"], again["prompt"], "reissue" in again["actions"]), (code, "stale", True, True))
+        self.assertEqual(disp.go_on_list()["counts"]["reissue"], 0)
+        self.go_on(disp)
+        self.assertEqual(len(wire.sent), 1)
+        for _ in range(2):
+            self.agree(disp, a)
+        self.assertEqual((self.item(disp, a)["choice"], disp.go_on_list()["counts"]["reissue"]), ("approved", 1))
+        self.assertEqual(store.conn.execute("SELECT COUNT(*) FROM order_events WHERE event_type = 'reissue_agreed'").fetchone()[0], 2)
+        self.go_on(disp)
+        self.assertEqual((len(wire.sent), units_of(wire.sent[1])), (2, "U0001"))
+
+    def test_the_first_reply_arrives_while_the_second_is_leaving(self) -> None:
+        """补发还没出门，原件先到、单子办好了：这时补发那一头报没受理、连不上、没有回音，都不许把单子又改回待派。"""
+        for status in ("not_accepted", "connector_unavailable", "no_response"):
+            with self.subTest(status):
+                store, disp, wire, (a,) = self.lost(1, name=status)
+                self.agree(disp, a)
+                disp.resume_book()
+                claim = disp.claim_next_attempt()
+
+                def cross(request: Any, gate: Any) -> ConnectorResponse:
+                    self.assertTrue(disp.deliver_external_response(late(a, "U0001")))
+                    return ConnectorResponse(request.attempt_id, status)
+
+                with mock.patch.object(disp.connectors.get("api"), "send_guarded", cross):
+                    disp.execute_claimed_attempt(claim)
+                seen = store.conn.execute("SELECT accounting_state FROM send_attempts WHERE attempt_id = ?", (claim.attempt_id,)).fetchone()[0]
+                self.assertEqual((disp.get_work_order("tl_1")["status"], self.money(store), seen), ("completed", (90, 0, 0), "released"))
+                self.now += 11
+                self.go_on(disp)
+                self.assertEqual((len(wire.sent), self.money(store)), (1, (90, 0, 0)))
+
+    def test_a_voided_order_stays_voided(self) -> None:
+        """单子在外的时候作废了，随后对方说没受理、连不上：占额照放，单子不活过来。"""
+        for status in ("not_accepted", "connector_unavailable"):
+            with self.subTest(status):
+                store = self.book(f"作废 {status}")
+                disp = self.dispatcher(store, w.ApiWire())
+                self.order(disp)
+                claim = disp.claim_next_attempt()
+
+                def cross(request: Any, gate: Any) -> ConnectorResponse:
+                    disp.void_work_order("tl_1")
+                    return ConnectorResponse(request.attempt_id, status)
+
+                with mock.patch.object(disp.connectors.get("api"), "send_guarded", cross):
+                    disp.execute_claimed_attempt(claim)
+                self.assertEqual((disp.get_work_order("tl_1")["status"], self.money(store)), ("voided", (0, 0, 0)))
 
     def test_two_windows_and_an_old_code_pay_once(self) -> None:
         store, disp, wire, (a,) = self.lost(1)

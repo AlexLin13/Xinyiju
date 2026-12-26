@@ -109,7 +109,9 @@ def _money(store: Any, expect: int | None, done: bool) -> dict[str, Any]:
     partial = f"不含没定价的 {short} 件，实际会更多" if short and ahead else ""
     gaps += [f"预计累计{partial}"] if partial else []
     words = "；".join([*told, *gaps]) + "。补算的不是账单实扣，也没有改原来的记录；实际扣费看供应商"
-    return {"known": not short and not odd, "currencies": out, "unpriced": short, "no_split": no_split, "odd": odd, "partial_words": partial, "expect_why": unsaid, "words": words}
+    # 两样各数各的：没有回件的，和有回件却没有可信分项、按最高暂记的
+    lost_items, guessed = store.conn.execute("SELECT COALESCE(SUM(accounting_state = 'uncertain_charged'), 0), COALESCE(SUM(accounting_state = 'settled' AND cost_estimated = 1), 0) FROM send_attempts").fetchone()
+    return {"known": not short and not odd, "uncertain_items": int(lost_items), "estimated_items": int(guessed), "currencies": out, "unpriced": short, "no_split": no_split, "odd": odd, "partial_words": partial, "expect_why": unsaid, "words": words}
 
 
 def _priced_by(item: money_guard.Item) -> tuple[str, dict[str, Any] | None]:
@@ -226,7 +228,7 @@ def _stop(store: Any, sums: dict[str, int], one: dict[str, Any] | None, guard: d
             enough = _enough_money(store, guard, expect, least)
             out.update(short_money=money_guard.text(short), least_money=least, enough_money=enough)
             needs.append(f"金额保护至少加到 {least} {guard['currency']}，只够发下一件" + (f"；要办完这一段，建议加到 {enough}" if enough else ""))
-    needs += {"capacity": ["换一个装得下的型号，或者缩小范围；加上限没有用"], "unanswered": [] if reason == "uncertain_answered" else ["没有回音的那几件逐件定下来"],
+    needs += {"capacity": ["换一个装得下的型号，或者缩小范围；加上限没有用"], "unanswered": [] if reason == "uncertain_answered" else ["未收到有效响应的那几件，逐件决定"],
               "commission": ["照上面说的重新确认"], "connection": ["先把连接、钥匙或者余额弄好"]}.get(kind, [])
     return {**out, "kind": kind, "words": book_app._stop_words(reason), "can_continue": not needs or kind == "connection", "needs": needs,
             "resign": kind in ("token", "money", "commission", "capacity") or bool(out["short_tokens"] or out["short_money"])}
@@ -263,7 +265,7 @@ def say_unknown(app: Any, args: argparse.Namespace) -> int:
         which = ("--件", i["attempt"], "--码", i["token"])
         app.say("\n".join([
             f"{i['label']}（{'、'.join(i['units'])}），交给 {i['model']}，发送号 {i['attempt']}", i["words"],
-            *(["你已经同意再付一次了；书在办就会发，没在办请敲继续。"] if i["granted"] else []),
+            *(["你已经同意再付一次了；书在办就会发；没在办的，先看这次会发哪几件：\n" + book_app._command("继续", args.folder, "--看")] if i["granted"] else []),
             *([f"同意再付一次、只补发这一件：\n{book_app._command('补发', args.folder, *which)}"] if i["can_reissue"] and not i["granted"] else []),
             *([f"不补发，记没办成：\n{book_app._command('不补发', args.folder, *which)}"] if i["can_decline"] else [])]))
     return book_app.OK
@@ -304,7 +306,8 @@ def decide(app: Any, args: argparse.Namespace) -> int:
     except ValueError as exc:
         raise book_app.Halt(book_app.REFUSED, f"{exc}。什么都没有动。") from exc
     said = f"记下了：只补发“{item['label']}”这一件，只这一次。" if again else f"“{item['label']}”这一件不补发，记没办成；先前占着的照最高的记着。"
-    app.say(said + ("正在办的那个窗口会接着办。" if run["working"] else f"接着办请敲：\n{book_app._command('继续', args.folder)}"))
+    go = f"现在没有发。先看这次一共会发哪几件，请敲：\n{book_app._command('继续', args.folder, '--看')}" if again else f"接着办请敲：\n{book_app._command('继续', args.folder)}"
+    app.say(said + ("正在办的那个窗口会接着办。" if run["working"] and run["run_state"] == "running" else go))
     return book_app.OK
 
 
@@ -433,15 +436,19 @@ def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, A
         others = sum(going["counts"].values()) - any(x["attempt"] == attempt for x in going["reissue"])
     except (OSError, ValueError, sqlite3.Error, book_app.Halt):
         pass
+    if not again:
+        return {**said, "started": False, "words": "记下了，正在办的那个窗口会接着办。" if run["working"] else "这一件不补发，记没办成。要接着办别的，点“查看继续清单”。"}
     beside = "；同时会发的还有哪几件，现在取不出来，请看清单" if others is None else f"；原来就在等着的另外 {others} 件也会接着发" if others else ""
     halt = f"。不过办到半路会停下：{said['going']['blocked']}" if said["going"] and said["going"]["blocked"] else ""
-    if run["working"]:
-        return {**said, "started": False, "words": "记下了，正在办的那个窗口会接着办。"}
-    if not again:
-        return {**said, "started": False, "words": "这一件不补发，记没办成。要接着办别的，点“查看继续清单”。"}
-    if (run["stop_reason"] or "").startswith(("user_stop", "user_pause")):  # 读者自己叫停的书，不因为点了一件就整本开起来
-        return {**said, "started": False, "words": "记下了，现在没有发。书还停着，点“查看继续清单”以后才发这一件" + beside + halt + "。"}
-    return {**said, **desk._start(ask["book"], "继续", [str(folder)]), "started": True, "words": "记下了，整本书正在接着办：先补发这一件" + beside + "，再照委托往下办" + halt + "。没有回音又没有准许的，一件也不补发。"}
+    # 准许只记准许：哪怕书没有停，也不替他把整本开起来。书正在办的，那个窗口自己会领走这一件，话里要说在前头
+    if run["run_state"] == "running" and (run["working"] or _sending(desk, ask.get("book"))):
+        return {**said, "started": False, "sends": "now", "words": "记下了。书正在办，那个窗口会随即补发这一件，只补发这一次。"}
+    return {**said, "started": False, "sends": "on_go_on", "words": "记下了，现在没有发。点“查看继续清单”，看过再确认，才发这一件" + beside + halt + "。"}
+
+
+def _sending(desk: Any, name: Any) -> bool:
+    """工作台刚起、书锁还没拿到手的命令也算在办；停止和出网页不发件。"""
+    return any(j.running and j.action not in ("停止", "网页") for j in desk.jobs.get(name, []))
 
 
 def keep_waiting(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:

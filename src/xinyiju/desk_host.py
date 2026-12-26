@@ -159,7 +159,7 @@ def _kind(store: Any, run: dict[str, Any], running: bool, versions: list[str], j
     if run["working"] or running:
         return "working", words
     if (asked := unanswered.prompts(store.conn)) and not (run["stop_reason"] or "").startswith(_BY_USER):
-        return "your_turn", f"有 {len(asked)} 件没有回音，等你逐件定"
+        return "your_turn", f"有 {len(asked)} 件未收到有效响应，等你逐件决定"
     if run["run_state"] != "running":
         return "halted", words
     if run["your_turn"]:

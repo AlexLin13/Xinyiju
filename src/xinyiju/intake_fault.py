@@ -31,15 +31,15 @@ AS_PDF = ("手里只有这一份、又一直排不出来，可以用别的软件
 _NO_PAGES = ("txt", "docx", "epub")  # 没有固定页面、要在本机排版的几种
 
 
-def note(desk: Any, paths: Sequence[Path], exc: BaseException) -> str:
-    """记下这一次没办成，交回说给读者的一句话。"""
+def note(desk: Any, paths: Sequence[Path], exc: BaseException, encoding: str = "") -> str:
+    """记下这一次没办成，交回说给读者的一句话。encoding 是读者给 TXT 选定的读法，重试时照旧。"""
     before = getattr(desk, "source_fault", None)
     times = before["times"] + 1 if before and before["paths"] == list(paths) else 1
     words = book_app._plain(exc)
     own = isinstance(exc, intake.RenderFault) and not exc.about_book  # 组件自己的事，不是书的毛病
     kind = Path(paths[0]).suffix.lower().lstrip(".")
     desk.source_fault = {
-        "paths": list(paths), "times": times,
+        "paths": list(paths), "times": times, "encoding": encoding,
         "card": {"id": secrets.token_hex(8), "name": paths[0].name if len(paths) == 1 else f"{paths[0].name} 等 {len(paths)} 张", "words": words,
                  "stage": f"本机排版：{exc.stage}" if isinstance(exc, intake.RenderFault) else "本机查看原件", "not_sent": NOT_SENT,
                  "advice": [AGAIN, *([RESTART] if own else []), *([AS_PDF] if kind in _NO_PAGES else [])], "diagnosis": diagnosis(paths, exc, times)}}
@@ -125,7 +125,7 @@ def _retry(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any
     held = _mine(desk, ask)
     if desk.window is not None and desk.window.facts()["open"]:
         raise Refused("选文件的小窗还开着，请先在那边选好或者关掉。")
-    said = app_connect._take(desk, held["paths"])
+    said = app_connect._take(desk, held["paths"], held.get("encoding", ""))
     return {"ok": getattr(desk, "source_fault", None) is None, "said": said}
 
 

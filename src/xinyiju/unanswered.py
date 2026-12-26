@@ -66,6 +66,10 @@ def token(store: Any, attempt_id: str, *, model: str, reserved: int, again: int)
                                 "已占": reserved, "再占": again, **({"资料": note} if note else {}), **({"用过": used} if used else {}), **money_guard.mark(store)})
 
 
+class StaleList(commission.StaleConfirmation):
+    """读者照着点继续的那张清单对不上了：一件都不发。和别的单子对不上分开认，工作台要叫他重新看清单。"""
+
+
 # --- 哪几张单子轮得到发：派工的闸和“继续以前看清单”用同一套筛法 ---
 
 
@@ -157,11 +161,12 @@ def items(store: Any, *, now: float | None = None, wait_seconds: float = DEFAULT
     if not rows:
         return []
     now, link, money = time.time() if now is None else now, connector or _reckoner(store), pricing.money(store)
-    left, held = store.recompute_summary()["remaining_micros"], set(kept(store.conn))
-    return [_item(store, registry, row, link, money, left, now - float(row["sent_at"]), wait_seconds, row["attempt_id"] in held) for row in rows]
+    left, held, open_ = store.recompute_summary()["remaining_micros"], set(kept(store.conn)), set(asked(store.conn))
+    return [_item(store, registry, row, link, money, left, now - float(row["sent_at"]), wait_seconds, row["attempt_id"] in held, row["attempt_id"] in open_) for row in rows]
 
 
-def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pricing.Money, left: int, age: float, wait: float, held: bool) -> dict[str, Any]:
+def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pricing.Money, left: int, age: float, wait: float, held: bool, open_: bool) -> dict[str, Any]:
+    """held 是读者说先留着的，open_ 是问过以后还没有（重新）准许的：换走型号又换回来，码会碰巧一样，先前那次准许也不能跟着回来。"""
     attempt_id, reserved, ready = row["attempt_id"], int(row["reserved_max_cost_micros"]), age >= wait
     asks = link is not None and link.reissue_question(reserved, "") is not None
     again, why, bound = _again(store, registry, row, link, attempt_id)
@@ -181,7 +186,7 @@ def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pri
         why = "金额保护里剩的钱不够再占这一件，要补发得先加金额" if dear.short else dear.why
     can, code = why is None, token(store, attempt_id, model=row["model_name"], reserved=reserved, again=again)
     said_yes = decisions.unused(store.conn, decisions.REISSUE, attempt_id)
-    granted = said_yes is not None and said_yes.token == code and not held
+    granted = said_yes is not None and said_yes.token == code and not held and not open_
     choice = "kept" if held else "approved" if granted else "stale" if said_yes is not None else "none"
     may = ready and asks  # 没等到头、连接会自己查清的，都还轮不到读者定
     over = bool(row["single_send"]) or int(row["reissue_used"]) == 1  # 不能再补发了，等到头自己记没办成，不催
@@ -400,6 +405,21 @@ def upcoming(store: Any, *, registry: ProcessRegistry = PROCESS_REGISTRY) -> dic
         return None
     return {"order": row["order_id"], "label": registry.get(row["process_name"]).display_name, "model": row["model_name"],
             "input": bound.input_tokens, "output": bound.output_tokens, "total": bound.cost_micros}
+
+
+def changed(store: Any) -> list[dict[str, Any]]:
+    """现在的派单里，哪几个型号签过的资料、价、缓存条件已经不作数，下一件会停。和领活、和继续清单问的是同一套核查。"""
+    from . import plan as plans
+
+    plan, link = plans.current(store), _reckoner(store)
+    if plan is None or link is None:
+        return []
+    guard, out = money_guard.current(store), []
+    for ref in dict.fromkeys(r for r in (plan["default"], *plan["processes"].values(), plan["second"]) if r):
+        words = [w for w in (link.refuses(ref), "" if guard is None else money_guard.outdated(guard, ref, link)) if w]
+        if words:
+            out.append({"model": ref, "words": words})
+    return out
 
 
 def _reckoner(store: Any) -> Any:

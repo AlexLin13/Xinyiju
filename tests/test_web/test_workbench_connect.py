@@ -232,7 +232,7 @@ class TestRealBookOnTheDesk(DeskCase):
         self.assertEqual(self.started[-1][2:], ["--不补发"])
 
         # 外壳上算“等你决定”；工作台看得到逐件和账，点头只记这一件，再点一次不添第二条
-        self.assertEqual([(b["kind"], b["state"]) for b in desk_host.status(self.desk)], [("your_turn", "有 1 件没有回音，等你逐件定")])
+        self.assertEqual([(b["kind"], b["state"]) for b in desk_host.status(self.desk)], [("your_turn", "有 1 件未收到有效响应，等你逐件决定")])
         with mock.patch("time.time", lambda: now[0]):  # 钟拨到发出一千秒以后
             (item,) = self.desk.ask({"what": "unknown", "book": "真"})["items"]
             self.assertEqual((item["order"], item["can_reissue"], item["again"] == item["reserved"]), ("sc_book", True, True), item["why_not"])
@@ -243,12 +243,23 @@ class TestRealBookOnTheDesk(DeskCase):
             for token, words in (("000000000000", "对不上"), (None, "确认码不对")):
                 with self.assertRaisesRegex(workbench.Refused, words):
                     self.desk.do({"action": "reissue", "book": "真", "attempt": item["attempt"], "token": token})
+            before = len(self.started)
             for _ in range(2):
                 told = self.desk.do({"action": "reissue", "book": "真", "attempt": item["attempt"], "token": item["token"]})
-        self.assertTrue(told["started"])
-        self.assertEqual(self.started[-1][0], "继续")
+            self.assertTrue(self.desk.look("真")["can"]["go_on"])
+        self.assertEqual((told["started"], told["sends"], len(self.started)), (False, "on_go_on", before))  # 准许只记准许，没有起命令
         self.assertEqual(store.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 1)
         self.assertEqual(store.conn.execute("SELECT COUNT(*) FROM send_attempts").fetchone()[0], 1)  # 这里只记，不发
+
+
+    def test_which_prices_are_missing_depends_on_how_the_model_caches(self) -> None:
+        """要写标记才缓存的、没有缓存的，只要输入、输出两档；对方自动缓存的、不知道会不会的，读写价也要。"""
+        for mode, rates, gaps in (("marker", {"input": "2"}, ["输出"]), ("none", {"input": "2", "output": "8"}, []), ("auto", {"input": "2", "output": "8"}, ["缓存读", "缓存写（五分钟）"]),
+                                  (None, None, ["输入", "输出", "缓存读", "缓存写（五分钟）"])):
+            with self.subTest(mode):
+                self.assertEqual(app_connect.price_gaps({"cache": {"mode": mode, "ttls": ["5m"]}}, rates), gaps)
+        rows = self.desk.ask({"what": "connections"})["connections"]
+        self.assertTrue(all(isinstance(m["price_gaps"], list) for c in rows for m in c["models"]))
 
 
 class TestPricing(unittest.TestCase):
