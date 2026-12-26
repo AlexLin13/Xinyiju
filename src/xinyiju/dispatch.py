@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
+from .api_protocols import MOST_TOKENS
 from .config import DEFAULT_CONFIG, FoundationConfig
 from .connector import (
     CannotSend,
@@ -133,6 +134,11 @@ def reissue_asked(conn: sqlite3.Connection) -> list[str]:
 
 
 uncertain_items = unanswered.items
+
+
+def _believable(cost: Any) -> bool:
+    """回件报的用量记不记得进账：非负整数，也没有大得离谱。先前版本存下的荒唐数再读出来，照没有可信用量办。"""
+    return type(cost) is int and 0 <= cost <= MOST_TOKENS
 
 
 class BookDispatcher:
@@ -750,8 +756,7 @@ class BookDispatcher:
                 # 同一回件重复到达：不重复采用、不重复收费
                 if (
                     int(row["cost_estimated"]) == 1
-                    and type(response.actual_cost_micros) is int
-                    and response.actual_cost_micros >= 0
+                    and _believable(response.actual_cost_micros)
                 ):
                     conn.execute(
                         """
@@ -1306,7 +1311,7 @@ class BookDispatcher:
         outcome: str,
         now: float,
     ) -> None:
-        if type(response.actual_cost_micros) is int and response.actual_cost_micros >= 0:
+        if _believable(response.actual_cost_micros):
             actual_cost = int(response.actual_cost_micros)
             cost_estimated = 0
         else:
@@ -2403,7 +2408,8 @@ class BookDispatcher:
             # 查不到结果、又不许盲重发的连接：只有读者对这一个发送号点过“再付一次”的才补发。点继续不算。
             # 准许作废以后又说先留着的、又重新问过还没有再准许的（换走型号又换回来，码会碰巧一样），旧准许都不能再算数
             held = {*unanswered.kept(conn), *unanswered.asked(conn)} if reissue_rows else set()
-            unasked = [r for r in reissue_rows if (r["uncertain_attempt_id"] in held or decisions.unused(conn, decisions.REISSUE, r["uncertain_attempt_id"]) is None)
+            old = unanswered.outdated(self.store, reissue_rows)  # 准许以后书又改过的查错、牵连，补发回来也是过期的
+            unasked = [r for r in reissue_rows if (r["uncertain_attempt_id"] in held or r["order_id"] in old or decisions.unused(conn, decisions.REISSUE, r["uncertain_attempt_id"]) is None)
                        and connector.reissue_question(int(r["uncertain_reserved"]), "") is not None]
             waiting = {r["uncertain_attempt_id"] for r in unasked}
             candidates: list[tuple[sqlite3.Row, str | None, int | None]] = [

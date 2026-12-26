@@ -380,7 +380,7 @@ class ApiConnector(ModelConnector):
 
     def reissue_question(self, reserved_micros: int, why: str) -> str:
         return (f"有一件发出去以后没有收到能用的回件（{why.rstrip('。')}）。对方办没办、收没收费，查不到，所以没有自动重发；"
-                f"用量先按最高的 {reserved_micros} 个 Token 记着。光点继续不会补发它：是同意再付一次、只补发这一件，还是不补发，要你对着这一件单独定")
+                f"用量先按最高的 {reserved_micros} 个 Token 记着。光点继续不会补发它：批准补发，还是不再补发，要你对着这一件单独决定")
 
     # --- 发 ---
 

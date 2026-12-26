@@ -281,6 +281,11 @@ def drop_outdated(store: Any, dispatcher: Any) -> None:
                 dispatcher.void_work_order(order_id, waiting[order_id])
 
 
+def outdated(store: Any, orders: set[str]) -> set[str]:
+    """这几张查错、牵连的单子里，点头以后书又改过的。再付一次，交回来的建议也是过期的。"""
+    return {i for g in _grants(store).values() if (mine := orders & set(_order_ids(g["basis"]))) and _changed_since(store, g["basis"]) for i in mine}
+
+
 def _to_pay_again(store: Any) -> list[str]:
     """没有回音、准许过补发、还没有发的单子；准许以后又说先留着的不算。"""
     kept = set(unanswered.kept(store.conn))

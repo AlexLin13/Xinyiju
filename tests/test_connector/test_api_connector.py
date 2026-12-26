@@ -410,9 +410,10 @@ class ThroughTheLedger(unittest.TestCase):
         disp.deliver_external_response(ConnectorResponse(attempt, "ok", raw_text=GOOD_TEXT, actual_cost_micros=150))
         disp.deliver_external_response(ConnectorResponse(attempt, "ok", raw_text=GOOD_TEXT, actual_cost_micros=150))
         self.assertEqual(self.rows(store), [("settled", reserved, 150)])
-        for path in (self.root / "书").rglob("*"):
-            if path.is_file() and path.name.endswith((".db", ".db-wal", ".sqlite", ".log", ".json")):
-                self.assertNotIn(w.FAKE_KEY.encode(), path.read_bytes(), path.name)
+        files = [p for p in (self.root / "书").rglob("*") if p.is_file() and not p.name.endswith(".lock")]
+        self.assertIn(BookStore.DB_FILENAME, [p.name for p in files])
+        for path in files:
+            self.assertNotIn(w.FAKE_KEY.encode(), path.read_bytes(), path.name)
 
 
 if __name__ == "__main__":

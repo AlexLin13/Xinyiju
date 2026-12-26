@@ -257,6 +257,19 @@ class NoLongerThatBook(ReviseBook):
         self.assertEqual((self.rows(), self.advice()), ([("settled", 100_000, 10_000)], []))
         self.assertEqual(r_review.offer(self.store, self.question(self.WRECK, "“沙洲”是哪里的沙洲？"))["case"], "C0002")
 
+    def test_edited_while_the_book_is_going_is_not_picked_up_either(self) -> None:
+        """准许以后书在办着时又改过：正在跑的那个窗口也不领它，清单里没有它，也不能再准许。"""
+        self.lost_and_agreed()
+        self.disp.resume_book()
+        self.change(self.sid(self.WRECK), "读者自己改好了。")
+        self.assertIsNone(self.disp.claim_next_attempt())
+        (item,) = self.disp.uncertain_items()
+        self.assertEqual((item["can_reissue"], item["granted"], "reissue" in item["actions"], self.sent_since()), (False, False, False, ["fx_C0001"]))
+        self.assertIn("书又改过了", item["why_not"])
+        self.assertEqual(self.disp.go_on_list()["counts"]["reissue"], 0)
+        with self.assertRaises(ValueError):
+            self.disp.grant_reissue(item["attempt"], item["token"])
+
     def test_agreed_and_not_edited_goes_once(self) -> None:
         case = self.lost_and_agreed()
         self.disp.resume_book()

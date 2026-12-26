@@ -68,6 +68,19 @@ class TooBigToBeTrue(Ledger):
         self.assertEqual((len(wire.sent), self.money(again)), (2, (need + 150, 0, 0)))
 
 
+    def test_a_number_an_older_version_already_kept_does_not_lock_the_book(self) -> None:
+        """先前版本把荒唐数原样存进了书里、还没结账：接手以后译文照收，照占额最高的暂记。"""
+        store = self.book()
+        wire = w.ApiWire()
+        disp = self.dispatcher(store, wire)
+        self.order(disp)
+        claimed = disp.claim_next_attempt()
+        disp.persist_raw_response(ConnectorResponse(claimed.attempt_id, "ok", raw_text=GOOD, actual_cost_micros=int(HUGE)))
+        BookRunner(disp).run_until_idle()
+        ((_, state, reserved, actual, guessed, _),) = self.attempts(store)
+        self.assertEqual((disp.get_work_order("tl_1")["status"], state, actual, guessed), ("completed", "settled", reserved, 1))
+
+
 class TheKeyComesBack(Ledger):
     SPELLED = {"原样": KEY, "斜杠转义": KEY.replace("/", "\\/"), "斜杠写成编码": KEY.replace("/", "\\u002f"),
                "整把写成编码": "".join(f"\\u{ord(c):04X}" for c in KEY), "叠了两层": KEY.replace("/", "\\\\/")}
