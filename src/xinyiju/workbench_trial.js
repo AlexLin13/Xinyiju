@@ -1,7 +1,7 @@
 /* 试读：挑哪两页、三样东西各要不要钱、停下来时手里到底有什么、中文样稿。
    推荐、单子、状态都照后台的摆；样稿从不替读者勾上，点一次最多发一次。 */
-import { acts, at, button, capRead, el, facts, field, flat, fold, fullText, hint, list, look, lookAll, named, doHere, p, section, showPage, spans, still, tick } from "./workbench_base.js";
-import { costCell, exampleFold, keyGate, lackWords } from "./workbench_open.js";
+import { acts, amtText, askSend, at, button, capCheck, el, facts, field, flat, fold, fullText, hint, list, look, lookAll, named, doHere, p, section, showPage, spans, still, tick, wrong } from "./workbench_base.js";
+import { costCell, costSaid, exampleFold, keyGate, lackWords } from "./workbench_open.js";
 import { guardForm } from "./workbench_money.js";
 import { adoptField } from "./workbench_work.js";
 
@@ -24,8 +24,8 @@ export const trialPicker = (file, { chosen, range = () => "", changed = () => {}
   const turn = at.turn, mine = new Set(chosen || []), where = { pages: file.pages, src: file.src, called: file.generated ? "生成页" : "原件" };
   const called = (no) => (file.generated ? `第 ${no} 个生成页` : `第 ${no} 页`), sorted = () => [...mine].sort((a, b) => a - b);
   let touched = chosen !== undefined && chosen !== null, later = false, odd = "", from = 1, asked = 0, why = new Map(), told = null;
-  const wrong = `试读的页要写成 1-2 或 3,5，都在 1 到 ${file.pages} 之间`;
-  const grid = el("ol", { class: "leaves" }), said = el("div", { "aria-live": "polite" });
+  const misread = `试读的页要写成 1-2 或 3,5，都在 1 到 ${file.pages} 之间`;
+  const grid = el("ol", { class: "leaves" }), said = el("div", { "aria-live": "polite" }), oddly = el("p", { class: "bad", role: "alert" });
   const typed = el("input", { type: "text", "data-k": "trial", value: spans(sorted()) });
   const jump = el("input", { type: "number", min: 1, max: file.pages, "data-k": "trial-jump", "aria-label": "看第几页" });
   const show = (no) => { from = Math.max(1, Math.min(no, file.pages - EACH + 1)); lay(); };
@@ -45,7 +45,7 @@ export const trialPicker = (file, { chosen, range = () => "", changed = () => {}
     if (!made.has(no)) {
       const t = tick("试读", { "data-k": `try-${no}`, "aria-label": `试读${called(no)}`, onchange: (e) => { const now = new Set(mine); if (e.target.checked) now.add(no); else now.delete(no); set(now, true); } }), note = el("small", { class: "soft" });
       made.set(no, { box: t.box, note, node: el("li", {}, el("button", { type: "button", class: "scan", "aria-label": `放大${called(no)}`, onclick: () => showPage(where, no) }, el("img", { src: file.src(no, true), alt: called(no), loading: "lazy" })),
-        el("span", {}, called(no), note), t.row, no < file.pages ? button("这页和下页", () => set([no, no + 1], true), { class: "small", "data-k": `pair-${no}`, "aria-label": `就试读第 ${no} 页和第 ${no + 1} 页` }) : null) });
+        el("span", {}, called(no), note), t.row, no < file.pages ? button("选这页和下页", () => set([no, no + 1], true), { class: "small", "data-k": `pair-${no}`, "aria-label": `试读第 ${no} 页和第 ${no + 1} 页` }) : null) });
     }
     const one = made.get(no);
     one.box.checked = mine.has(no);
@@ -57,12 +57,16 @@ export const trialPicker = (file, { chosen, range = () => "", changed = () => {}
     if (now.length !== grid.children.length || now.some((x, i) => grid.children[i] !== x)) grid.replaceChildren(...now);
   };
   /* 有把握的已经替读者摆上；没把握的只说，不替他定 */
-  const speak = () => said.replaceChildren(...flat(odd ? [p(`${odd}。`, { class: "bad" })] : [
-    touched && mine.size ? p(`试读第 ${spans(sorted())} 页。`) : later ? p("不在这里挑：识书以后由它照难易挑两页，挑了哪几页会写明。") : !told ? p("正在这台电脑上看哪几页是正文……", { class: "soft" })
-      : told.sure && !touched ? p(`先替你摆上：${told.why}。可以改。`) : p([el("b", {}, "请你点两页要试读的。"), `${told.why}。`]),
-    told?.pages.length && (touched || !told.sure) && spans(sorted()) !== spans(told.pages) ? acts(button(`就用第 ${spans(told.pages)} 页`, () => { set(told.pages, true); show(told.pages[0]); }, { class: "small", "data-k": "trial-suggested" })) : null,
-    !mine.size && !later && told ? acts(button("说不准，识书以后由它挑", () => { later = touched = true; speak(); changed(); }, { class: "small", "data-k": "trial-later" })) : null,
-    sorted().some((n) => why.has(n)) ? p(sorted().filter((n) => why.has(n)).map((n) => `${called(n)}${why.get(n)}`).join("；") + "，试出来可能没有正文。", { class: "bad" }) : null]));
+  const speak = () => {
+    oddly.textContent = odd && `${odd}。`;  // 写错的话留在那一格下面，改对了才没有
+    if (odd) typed.setAttribute("aria-invalid", "true"); else typed.removeAttribute("aria-invalid");
+    said.replaceChildren(...flat(odd ? [] : [
+      touched && mine.size ? p(`试读第 ${spans(sorted())} 页。`) : later ? p("识书以后由程序按难易挑两页，挑了哪几页会写明。") : !told ? p("正在本机查找正文页……", { class: "soft" })
+        : told.sure && !touched ? p(`已推荐试读页：${told.why}。可以修改。`) : p([el("b", {}, "请选两页试读。"), `${told.why}。`]),
+      told?.pages.length && (touched || !told.sure) && spans(sorted()) !== spans(told.pages) ? acts(button(`选推荐的第 ${spans(told.pages)} 页`, () => { set(told.pages, true); show(told.pages[0]); }, { class: "small", "data-k": "trial-suggested" })) : null,
+      !mine.size && !later && told ? acts(button("暂不选，识书以后由程序挑", () => { later = touched = true; speak(); changed(); }, { class: "small", "data-k": "trial-later" })) : null,
+      sorted().some((n) => why.has(n)) ? p(sorted().filter((n) => why.has(n)).map((n) => `${called(n)}${why.get(n)}`).join("；") + "，试读结果可能没有正文。", { class: "bad" }) : null]));
+  };
   /* 范围改了再问一次；读者已经挑过的，只换说明，不动他挑的 */
   const rescan = async () => {
     const count = asked += 1;
@@ -79,7 +83,7 @@ export const trialPicker = (file, { chosen, range = () => "", changed = () => {}
   const read = () => {
     const want = readPages(typed.value, file.pages);
     if (want?.length) { set(want, true); show(want[0]); return; }
-    [odd, touched, later] = [wrong, true, false];
+    [odd, touched, later] = [misread, true, false];
     speak();
     changed();
   };
@@ -90,7 +94,7 @@ export const trialPicker = (file, { chosen, range = () => "", changed = () => {}
   rescan();
   const put = (v, afterwards = false) => {  // 草稿摆回来
     const words = afterwards ? "" : (v || "").trim(), want = readPages(words, file.pages);
-    [later, odd, touched] = [Boolean(afterwards), words && !want?.length ? wrong : "", Boolean(afterwards || words)];
+    [later, odd, touched] = [Boolean(afterwards), words && !want?.length ? misread : "", Boolean(afterwards || words)];
     mine.clear();
     (want || []).forEach((n) => mine.add(n));
     typed.value = odd ? words : spans(sorted());
@@ -99,27 +103,26 @@ export const trialPicker = (file, { chosen, range = () => "", changed = () => {}
     if (!touched) rescan();
   };
   const ready = () => !odd && (mine.size > 0 || later);
-  return { pages: sorted, value: () => spans(sorted()), ready, why: () => (ready() ? "" : odd ? `${odd}。` : "还没有定试读哪几页。"), rescan, put, raw: () => typed.value, later: () => later, touched: () => touched,
+  return { pages: sorted, value: () => spans(sorted()), ready, why: () => (ready() ? "" : odd ? `${odd}。` : "还没有选试读哪几页。"), rescan, put, raw: () => typed.value, later: () => later, touched: () => touched,
     node: [said, file.pages > EACH ? acts(button("看开头", () => show(1), { class: "small" }), button("往前", () => show(from - EACH), { class: "small" }), button("往后", () => show(from + EACH), { class: "small" }), button("看末尾", () => show(file.pages), { class: "small" }),
-      el("label", { class: "inline" }, "看第 ", jump, " 页")) : null, grid, hint("点开能放大，在这台电脑上看，不联网、不花钱。挨着的两页更容易有从头到尾完整的段。"),
-      el("div", { class: "form" }, field("试读哪几页", typed, "正文连着的两页最看得出译得怎样；名单密的、版面怪的，看得出能不能办。"))] };
+      el("label", { class: "inline" }, "看第 ", jump, " 页")) : null, grid, hint("点开可以放大，只在本机查看，不发送内容，不产生费用。相连的两页更容易有完整的段落。"),
+      el("div", { class: "form" }, field("试读哪几页", typed, "相连的两页正文最能看出译文质量；名单密集、版面特殊的页，能看出这本书办不办得了。")), oddly] };
 };
 
 /* --- 三样东西 ---
-   e：LOOK opening_deal 那张单子。tickRow：“再给我中文样稿”那一行勾选，由第一屏造，默认不勾。 */
-const costOnly = (c) => { const x = costCell(c), b = x.querySelector?.("b"); if (b) b.textContent = b.textContent.replace(/^约 ?/, ""); return x; };
+   e：LOOK opening_deal 那张单子。tickRow：“另要中文样稿”那一行勾选，由第一屏造，默认不勾。 */
 export const trialWays = (e, tickRow) => ({ prices: [
-  el("div", { class: "priceline" }, el("span", {}, el("b", {}, "照录并核对原文"), "　看它认字、断段准不准"), costCell(e.early)),
-  el("div", { class: "priceline" }, tickRow, el("span", { class: "cost" }, "另加约", costOnly(e.try_translate.cost)))],
-  words: [hint("只看原页不联网、不花钱，就在这台电脑上看。"),
-  hint("想知道译成中文好不好读，要勾上这一样：照录只有原文，没有中文。挑连着的两三段完整的正文，最多发一次；现在不勾，看完照录也还能单独试译。")] });
+  el("div", { class: "priceline" }, el("span", {}, el("b", {}, "照录并核对原文"), "　检查识字和分段是否准确"), costCell(e.early)),
+  el("div", { class: "priceline" }, tickRow, el("span", { class: "cost" }, "另加", costCell(e.try_translate.cost)))],
+  words: [hint("查看原页只在本机进行，不发送内容，不产生费用。"),
+  hint("照录只有原文，没有中文。想先看译文好不好读，请勾选中文样稿：选相连的两三段完整正文，最多发送一次，不自动重试。现在不勾，看完照录以后仍可单独试译。")] });
 
 /* --- 停下来时手里有什么 ---
    s：LOOK trial 的 state，或者书的 tried（两处是同一份）。 */
 const GOOD = new Set(["译回", "一部分"]);
 export const sampleState = (s) => (s ? el("ul", { class: "lists", "data-key": "trial-state" },
-  el("li", {}, "原页可以看，在这台电脑上，不花钱"),
-  el("li", {}, s.copied.length ? `原文照录了 ${s.copied.length} 页：第 ${spans(s.copied)} 页` : "一页也没有照录成", s.blank.length ? `，其中第 ${spans(s.blank)} 页没有正文` : "", s.lost.length ? el("span", { class: "bad" }, `；第 ${spans(s.lost)} 页没有抄出来`) : ""),
+  el("li", {}, "原页可以在本机查看，不产生费用"),
+  el("li", {}, s.copied.length ? `原文照录了 ${s.copied.length} 页：第 ${spans(s.copied)} 页` : "没有一页照录成功", s.blank.length ? `，其中第 ${spans(s.blank)} 页没有正文` : "", s.lost.length ? el("span", { class: "bad" }, `；第 ${spans(s.lost)} 页没有照录成功`) : ""),
   el("li", { class: ["没办成", "结果不明", "没有发"].includes(s.chinese) ? "bad" : null }, GOOD.has(s.chinese) ? el("b", {}, s.words) : s.words)) : null);
 
 /* --- 中文样稿：有了就放最前；没有就说清为什么，能试的给一张单子 ---
@@ -129,48 +132,63 @@ export const sampleBlock = (view) => {
   if (done) {
     const on = (id) => view.pages.filter((t) => t.segments.some((s) => s.segment_id === id)).map((t) => t.no).join("、");
     return section("sample", got.length ? "中文样稿" : "", sampleState(view.state),
-      got.length ? el("p", {}, el("b", {}, "这是试译，还没有全书定名，也没有校对。"), "正式办的时候名字、文风会统一，可能要再译一遍；要送的和这次一模一样才沿用，沿用的也照样校对、通读。") : null,
+      got.length ? el("p", {}, el("b", {}, "这是中文样稿，全书译名还没有定，也没有校对。"), "正式翻译时会统一译名和文风，可能会再译一遍；内容与这次完全相同的才沿用，沿用的也照样校对、通读。") : null,
       got.map((x) => el("div", { class: "zh" }, el("div", { class: "read" }, el("b", {}, `${x.role}　第 ${on(x.segment_id)} 页`), x.text), fold(`zh-${x.segment_id}`, "对照原文", el("div", { class: "read" }, x.source)))),
-      got.length < done.segments.length && got.length ? p(`送了 ${done.segments.length} 段，有 ${done.segments.length - got.length} 段没有译回来。不会自动再发。`, { class: "bad" }) : null,
-      done.why ? p(`${done.why}。${got.length ? "" : "没有自动重试，也不会再收一次钱；照录还在，可以照样往下定。"}`, { class: "bad" }) : null,
-      fold("sample-cost", "这次试译花了多少、没译哪几段", facts(["上次预计", done.expected ? done.expected.words : "没有记下"], ["实际", done.actual ? `${fullText(done.actual.tokens, "Token")}（${done.actual.how}）` : "还没有结果"]),
+      got.length < done.segments.length && got.length ? p(`发送了 ${done.segments.length} 段，其中 ${done.segments.length - got.length} 段没有收到译文。不会自动重试。`, { class: "bad" }) : null,
+      done.why ? p(`${done.why}。${got.length ? "" : "没有自动重试，也不会再发送。照录仍然保留，可以继续下一步。"}`, { class: "bad" }) : null,
+      fold("sample-cost", "这次的用量、没有译的段", facts(["预计", done.expected ? done.expected.words : "没有记录"], ["实际用量", done.actual ? `${fullText(done.actual.tokens, "Token")}（${done.actual.how}）` : "未知"]),
         done.left_out?.length ? list(done.left_out.map((x) => `第 ${x.pages.map((n) => n.slice(1)).join("、")} 页 ${x.role}：${x.why}`)) : null));
   }
   return section("sample", "", sampleState(view.state), offerBlock(view));
 };
+/* 发送确认要写的，都照手上这张单子；picked 是勾着的几段 */
+const sampleSend = (now, picked, to) => ({ title: "确认发送中文样稿", yes: "确认并发送", count: "最多 1 次，不自动重试", to, what: `第 ${[...new Set(picked.flatMap((x) => x.pages.map((n) => Number(String(n).slice(1)))))].sort((a, b) => a - b).join("、")} 页里 ${now.count ?? picked.length} 段的原文，连同前后相邻的原文，不发页图`,
+  hold: now.bound ? amtText(now.bound.total, "Token") : undefined, cost: costSaid(now.cost), scope: `只译这几段，只发送一次。整本翻译另行确认。累计上限 ${amtText(now.cap.will_be ?? now.cap.granted, "Token")}`,
+  not: "没有勾选的段、整本翻译；没有译成、译文不全的也不会自动重试" });
 const offerBlock = (view) => {
   const o = view.offer;
   if (!o) return null;
   const none = view.sample && !view.sample.count, able = o.objects.some((x) => x.can && x.role === "正文");
-  if (!o.objects.length || (none && !able)) return p([el("b", {}, "这几页不能试译。"), `${view.sample?.words || o.why_not.join("；")}。照录照样能看。`]);
+  if (!o.objects.length || (none && !able)) return p([el("b", {}, "这几页不能试译。"), `${view.sample?.words || o.why_not.join("；")}。照录仍可查看。`]);
   let segments = null, count = 0, timer = 0;
-  const turn = at.turn, box = el("div", { "aria-live": "polite" }), cap = el("input", { type: "text", "data-k": "try-cap", placeholder: `不写就还是 ${fullText(o.cap.granted, "Token")}` });
+  const turn = at.turn, box = el("div", { "aria-live": "polite" }), cap = el("input", { type: "text", "data-k": "try-cap", placeholder: `不填就仍是 ${amtText(o.cap.granted, "Token")}` });
   const ticks = o.objects.map((x) => [x, tick(`${x.role}　${x.text.slice(0, 40)}${x.can ? "" : `　（不能单独译：${x.why_not}）`}`, { checked: x.picked, disabled: !x.can, "data-k": `pick-${x.segment_id}` })]);
-  const asked = () => ({ ...(segments ? { segments } : {}), ...(cap.value.trim() ? { cap: capRead(cap.value, "Token") } : {}), ...guard.ask() });
+  const capOff = () => (cap.value.trim() ? capCheck(cap.value).error || "" : "");
+  const asked = () => ({ ...(segments ? { segments } : {}), ...(cap.value.trim() ? { cap: capCheck(cap.value).text } : {}), ...guard.ask() });
+  /* 按下去只是打开确认框；看过、确认了才发，交的是框里那一张的码 */
+  const send = async (me) => {
+    const now = shown[0], picked = ticks.filter(([, t]) => t.box.checked).map(([x]) => x), conn = keys.used().find((c) => c.models.some((m) => m.ref === now.model));
+    if (!await askSend(sampleSend(now, picked, conn && `${conn.label}（${conn.host}），模型 ${conn.models.find((m) => m.ref === now.model).name}`))) return;
+    if (now !== shown[0]) { wrong(me, "报价刚刚变了，没有发送。请看过新的报价再确认。"); return; }
+    await doHere("try_translate", { token: now.token, ...asked() }, "", me);
+  };
   const lay = (now, sample, short) => { shown = [now, sample, short]; guard.lay(now.money ?? undefined); box.replaceChildren(...flat([sample ? p(`${sample.words}。`) : null,
-    facts(["预计多花", costCell(now.cost)], ["最多占", now.bound ? `${fullText(now.bound.total, "Token")}，发出以前先占着` : "算不出"], ["谁来译", named(now.model || "")]), lackWords([now.cost]), exampleFold("example-try", [["试译", now.cost]]),
-    now.why_not.map((w) => p(`${w}。`, { class: "bad" })), short > 0 ? [adoptField(now.cap.suggest, "Token", cap), field("累计上限改到", cap)] : null, guard.node, keys.node, keys.why() ? p(keys.why(), { class: "bad" }) : null,
-    acts(button("同意试译这几段，最多发一次", () => doHere("try_translate", { token: now.token, ...asked() }), { class: "pay", disabled: !now.can || Boolean(guard.why() || keys.why()), "data-k": "try-go" }))])); };
-  /* 改了就等一小会儿再问，后问的说了算；问回来以前按不下去 */
+    facts(["预计费用", costCell(now.cost)], ["新增预留", now.bound ? `最多 ${amtText(now.bound.total, "Token")}，不代表已扣费` : "未知"], ["模型", named(now.model || "未知")]), lackWords([now.cost]), exampleFold("example-try", [["中文样稿", now.cost]]),
+    now.why_not.map((w) => p(`${w}。`, { class: "bad" })), short > 0 ? [adoptField(now.cap.suggest, "Token", cap), field("累计上限改为", cap)] : null, guard.node, keys.node, keys.why() ? p(keys.why(), { class: "bad" }) : null,
+    acts(button("发送中文样稿…", send, { disabled: !now.can || Boolean(guard.why() || keys.why() || capOff()), "data-k": "try-go" }))])); if (capOff()) wrong(cap, capOff()); };
+  /* 改了就等一小会儿再问，后问的说了算；问回来以前按不下去。上限写错的不去问，话写在格子下面 */
   const changed = () => {
-    const mine = count += 1;
-    box.replaceChildren(p("正在重算……", { class: "soft" }));
+    const mine = count += 1, off = capOff();
     clearTimeout(timer);
+    wrong(cap, off);
+    if (off) { const go_ = box.querySelector('[data-k="try-go"]'); if (go_) go_.disabled = true; return; }
+    box.replaceChildren(p("正在重新计算……", { class: "soft" }));
     timer = setTimeout(async () => {
       if (!still(turn)) return;
       try { const got = await look("trial", asked()); if (still(turn) && mine === count) lay(got.offer, got.sample, got.short); }
-      catch (x) { if (still(turn) && mine === count) box.replaceChildren(p(x.message, { class: "bad" })); }
+      catch (x) { if (still(turn) && mine === count) box.replaceChildren(p(x.message, { class: "bad" }), acts(button("重新计算", changed))); }
     }, 300);
   };
   const guard = guardForm("try", () => changed(), true), keys = keyGate({ changed: () => lay(...shown) });
   let shown = [o, view.sample, view.short];
   keys.lay(at.book?.plan);
-  for (const [, t] of ticks) t.box.addEventListener("change", () => { segments = ticks.filter(([, x]) => x.box.checked).map(([x]) => x.segment_id); if (segments.length) changed(); else { count += 1; box.replaceChildren(p("一段也没有选。")); } });
+  for (const [, t] of ticks) t.box.addEventListener("change", () => { segments = ticks.filter(([, x]) => x.box.checked).map(([x]) => x.segment_id); if (segments.length) changed(); else { count += 1; clearTimeout(timer); box.replaceChildren(p("还没有选择段落。")); } });
   cap.addEventListener("change", changed);
+  cap.addEventListener("input", (e) => { if (!e.isTrusted) changed(); else if (!capOff()) wrong(cap, ""); });  // “采用建议”是程序填进来的，没有 change
   lay(...shown);
-  keys.take().catch(() => {});  // 书目取过连接以后，钥匙可能查过、填过
-  return el("div", { class: "tellme" }, el("h4", {}, "想先看看译成中文是什么样"), p("把下面几段译成中文给你看，再决定办不办整本。不试也照样能往下办。最多发一次，坏了、缺了都不自动再试。"), box,
-    fold("try-pick", "换几段", ticks.map(([, t]) => t.row)));
+  keys.take().catch(() => {});  // 书目取过连接以后，密钥可能查过、填过
+  return el("div", { class: "tellme" }, el("h4", {}, "中文样稿（可选）"), p("把下面几段译成中文，看过再决定要不要翻译整本。不做也可以继续下一步。最多发送一次，没有译成或译文不全都不自动重试。"), box,
+    fold("try-pick", "更换段落", ticks.map(([, t]) => t.row)));
 };
 
 /* --- 照录那一栏：跨页的段 ---
@@ -178,7 +196,7 @@ const offerBlock = (view) => {
 export const segmentText = (t, s) => t.across?.joined.find((x) => x.segment_id === s.segment_id)?.text ?? s.text;
 export const acrossMarks = (t, s) => {
   const joined = t.across?.joined.find((x) => x.segment_id === s.segment_id), open = (t.across?.open || []).filter((x) => x.segment_id === s.segment_id);
-  return [joined ? hint(`跨页接续：${joined.words}。这里只摆本页的这一截。`) : null, open.map((x) => (x.kind === "还没合缝，待核" ? p(`待核：${x.words}。`, { class: "bad hint" }) : hint(`${x.words}。`)))];
+  return [joined ? hint(`跨页接续：${joined.words}。这里只显示本页的部分。`) : null, open.map((x) => (x.kind === "还没合缝，待核" ? p(`待核：${x.words}。`, { class: "bad hint" }) : hint(`${x.words}。`)))];
 };
 /* 说不清落在哪一段的缝，摆在这一页末尾 */
 export const looseSeams = (t) => (t.across?.open || []).filter((x) => !x.segment_id).map((x) => p(x.kind === "还没合缝，待核" ? `待核：${x.words}。` : `${x.words}。`, { class: x.kind === "还没合缝，待核" ? "bad hint" : "hint" }));

@@ -146,7 +146,7 @@ class TestAbout(unittest.TestCase):
         put = "Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: %s}})"
         page.run(put % "async (x) => { window.kept = x; }")
         page.enter()
-        page.wait(f"window.kept === {json.dumps(SITE)} && document.querySelector('.toast').textContent.includes('复制好了')")
+        page.wait(f"window.kept === {json.dumps(SITE)} && document.querySelector('.toast').textContent.includes('已复制')")
         page.run(put % "async () => { throw new Error('no'); }")
         page.enter()
         page.wait("document.querySelector('.toast').textContent.includes('Ctrl+C')")
