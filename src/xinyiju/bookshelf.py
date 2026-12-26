@@ -192,7 +192,7 @@ def outstanding(places: dict[str, Path]) -> list[dict[str, str]]:
         except (book_app.Halt, OSError, sqlite3.Error, StorageError, ValueError, KeyError, d.DraftCheckError):
             continue  # 打不开的书架上本来就写着
         lost, away = left.get("uncertain", 0), sum(left.values()) - left.get("uncertain", 0)
-        said = [words for words, true in (("正在办", book["working"]), (f"{away} 件发出去了，等回件", away), (f"{lost} 件没有回音，结果不明", lost)) if true]
+        said = [words for words, true in (("正在办", book["working"]), (f"{away} 件在途，等待响应", away), (f"{lost} 件未收到有效响应，结果不明", lost)) if true]
         if said:
             out.append({"name": name, "title": book["title"], "words": f"办到“{book['stage']}”，{'；'.join(said)}"})
     return out

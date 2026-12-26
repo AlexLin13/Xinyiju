@@ -59,7 +59,7 @@ def slot_of(c: dict[str, Any]) -> str:
     return credentials.slot(c["id"], c["base"])
 
 
-CHECK, FILL, REFILL, CHOOSE = ({"do": "check_key", "words": "仅在本机检查", "note": "只找这条连接的钥匙，不问服务商"},
+CHECK, FILL, REFILL, CHOOSE = ({"do": "check_key", "words": "仅在本机检查", "note": "只在本机查找这条连接的 API 密钥，不联系服务商"},
                                {"do": "fill_key", "words": "在桌面窗口填写", "note": "默认仅本次使用；要存到这台电脑，得在窗口里另外选"},
                                {"do": "fill_key", "words": "重新填写", "note": "填好也不会自动重发"},
                                {"do": "choose", "words": "改选连接", "note": "改选以后也不会自动重发"})
@@ -83,20 +83,20 @@ def standing(c: dict[str, Any]) -> dict[str, Any]:
     since = f"；上次成功是 {out['last_ok']}，用的 {out['last_ok_model']}" if out["last_ok"] else "，尚未向服务商验证"
     words, steps = {
         "unchecked": ("尚未检查这条连接", [CHECK, FILL]),
-        "none": ("没有填钥匙", [FILL]),
-        "memory": (f"本机已有钥匙，仅本次使用，关掉工作台就没有了{since}", []),
-        "manager": (f"本机已有钥匙{since}", []),
-        "unreadable": (f"这台电脑上的钥匙读不到：{label}。是本机读不出来，不是对方拒绝", [REFILL, CHOOSE]),
+        "none": ("没有填写 API 密钥", [FILL]),
+        "memory": (f"本机已有 API 密钥，仅本次使用，关掉工作台就没有了{since}", []),
+        "manager": (f"本机已有 API 密钥{since}", []),
+        "unreadable": (f"这台电脑上的 API 密钥读不到：{label}。是本机读不出来，不是对方拒绝", [REFILL, CHOOSE]),
     }[where]
     if told:
         model, last = max(told.items(), key=lambda x: x[1]["at"])
         if last["verdict"] in ("refused", "expired"):
             out.update(key_state="refused", ready=False, expired=last["verdict"] == "expired")
-            why = "钥匙过期了" if out["expired"] else "不认这把钥匙：填错了，或者已经作废"
+            why = "API 密钥已过期" if out["expired"] else "不接受这个 API 密钥：填错了，或者已经作废"
             words, steps = f"{c['label']}说{why}（{_when(last['at'])}，对方拒绝，不是这台电脑读不到）", [REFILL, CHOOSE]
         elif last["verdict"] == "no_access":  # 只是这个型号用不了，别的型号照样能试，所以 ready 不动
             out["key_state"] = "no_model"
-            words, steps = f"{c['label']}说这把钥匙没有权限用 {model}，或者没有这个型号（{_when(last['at'])}）", [CHOOSE, REFILL]
+            words, steps = f"{c['label']}说这个 API 密钥没有权限使用 {model}，或者没有这个模型（{_when(last['at'])}）", [CHOOSE, REFILL]
     return {**out, "key_status": words, "words": words, "next": steps}
 
 
@@ -117,7 +117,7 @@ def rows() -> list[dict[str, Any]]:
         out.append({**{k: c[k] for k in ("id", "label", "protocol", "base", "host", "official")}, **standing(c),
                     "models": [{"ref": (ref := f"{c['id']}/{m['name']}"), **m, "rates": (own := connections.rates(ref)), "price_gaps": price_gaps(m, own),
                                 "last_ok": _when(told[m["name"]]["at"]) if told.get(m["name"], {}).get("verdict") == "ok" else None,
-                                "refused": f"{c['label']}说这把钥匙没有权限用它，或者没有这个型号" if told.get(m["name"], {}).get("verdict") == "no_access" else "",
+                                "refused": f"{c['label']}说这个 API 密钥没有权限使用它，或者没有这个模型" if told.get(m["name"], {}).get("verdict") == "no_access" else "",
                                 "missing": [words for k, words in _FACTS.items() if m[k] is None and not (k == "image_tokens" and m["sees_images"] is False)]}
                                for m in c["models"]]})
     return out
@@ -235,11 +235,11 @@ def fill_key(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, A
             credentials.forget_answers(name)
         if told.get("kept") == "memory":
             credentials.hold(name, credentials.check(told.get("key"), name))
-            return f"{c['label']}的钥匙收下了，只在工作台开着时用，没有保存。"
+            return f"{c['label']}的 API 密钥已收下，只在工作台开着时使用，没有保存。"
         if told.get("kept") == "manager":
             credentials.hold(name, None)  # 刚存的那一把说了算
             credentials.note_saved(name)
-            return f"{c['label']}的钥匙存进 Windows 凭据管理器了。"
+            return f"{c['label']}的 API 密钥已存进 Windows 凭据管理器。"
         return "没有填，什么都没有动。"
 
     return _open_window(desk, "key", done, "--给", name, c["label"])

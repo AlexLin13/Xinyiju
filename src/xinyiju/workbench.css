@@ -171,11 +171,9 @@ legend { font-weight: 600; padding: 0; }
 .tally { display: flex; flex-wrap: wrap; gap: 4px 20px; font-variant-numeric: tabular-nums; }
 .tally span { color: var(--soft); }
 .nowdoing > .acts { margin: 12px 0 14px; }
-.phases { display: flex; flex-wrap: wrap; gap: 8px 4px; list-style: none; margin: 14px 0 0; padding: 0; counter-reset: s; }
-.phases li { flex: 1 1 90px; padding: 6px 8px 0 0; border-top: 3px solid var(--line); font-size: 15px; color: var(--soft); }
-.phases small { display: block; }
-.phases .done { border-top-color: var(--main); color: var(--ink); }
-.phases .now { border-top-color: var(--main); border-top-style: dashed; color: var(--main); font-weight: 600; }
+.phases { display: flex; flex-wrap: wrap; gap: 2px 14px; list-style: none; margin: 14px 0 0; padding: 0; counter-reset: s; }
+.phases li { font-size: var(--t-note); color: var(--soft); }
+.phases .now { color: var(--main); font-weight: 600; }
 .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 24px; margin: 0 0 12px; }
 .four dt { font-size: var(--t-note); color: var(--soft); }
 .four dd { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -386,7 +384,6 @@ dialog::backdrop { background: rgb(20 24 28 / .55); }
   .book > .do { grid-column: 1 / 3; grid-row: 2; }
   .book > .more { grid-column: 3; grid-row: 1; align-self: start; }
   .last button { margin-left: 0; }
-  .phases li { flex-basis: 70px; }
   .steps-col { padding-bottom: 72px; }
   .price { position: sticky; bottom: 0; z-index: 9; margin: 0 -16px; padding: 0 16px; background: var(--card); border-top: 2px solid var(--main); }
   .pricebar[open] { max-height: 82dvh; overflow: auto; padding-bottom: 16px; }
@@ -401,4 +398,4 @@ dialog::backdrop { background: rgb(20 24 28 / .55); }
   .parts button { padding: 9px 9px 7px; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
-@media (forced-colors: active) { .phases li, .tellme, .warn { border-color: CanvasText; } }
+@media (forced-colors: active) { .tellme, .warn { border-color: CanvasText; } }

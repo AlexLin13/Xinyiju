@@ -565,7 +565,7 @@ def stuck(store: Any) -> list[str]:
 def _why(reason: str) -> str:
     """派工单上记的没办成原因，说成读者看得懂的。"""
     for part, words in (("format_error", "交回来的东西不合要求，退回去重交一次还是不行"), ("truncated", "回件太长，没有交完"),
-                        ("refused", "模型不肯办这一件"), ("uncertain", "发出去以后没有回音，查不到结果，按最高费用记着")):
+                        ("refused", "模型不肯办这一件"), ("uncertain", "发出以后未收到有效响应，查不到结果，按最高费用记着")):
         if part in reason:
             return words
     return "没有收到能用的回件"

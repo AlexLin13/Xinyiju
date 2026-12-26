@@ -494,8 +494,8 @@ class TestWhichShelf(WorkbenchCase):
             got = self.switch(desk, other)
         words = {b["name"]: b["words"] for b in got["left"]}
         self.assertEqual(sorted(words), ["不明的", "等回件的"])
-        self.assertIn("2 件发出去了，等回件", words["等回件的"])
-        self.assertIn("1 件没有回音，结果不明", words["不明的"])
+        self.assertIn("2 件在途，等待响应", words["等回件的"])
+        self.assertIn("1 件未收到有效响应，结果不明", words["不明的"])
         self.assertEqual((got["from"], self.started), (str(self.shelf), []))  # 哪一边都没有替他续办
         seen = workbench.open_desk().overview()  # 关了重开，去向还在
         (back,) = seen["recent"]

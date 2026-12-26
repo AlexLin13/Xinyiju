@@ -1,6 +1,6 @@
 /* 一本书里进度以外的几样：阅读版现在怎样、导出与版本、搜索、书籍信息与历史。 */
-import { FAKE, TOKEN, act, acts, amt, amtText, askSend, at, button, cell, choose, doHere, el, exactFold, facts, fail, field, filled, fold, formatWords, hint, here, lazyFold, lib, list, look, lookAll,
-  learnSpots, makeAndOpen, making, openReading, p, perOf, readUrl, section, short, showPage, still, sure, table, tabName, talk, thisBook, tick, unitOf, whole, wrong } from "./workbench_base.js";
+import { FAKE, TOKEN, act, acts, amt, at, button, cell, choose, doHere, el, exactFold, facts, fail, field, filled, fold, formatWords, hint, hooks, lazyFold, lib, list, look, lookAll,
+  learnSpots, makeAndOpen, making, openReading, p, readUrl, section, short, showPage, still, sure, table, tabName, talk, thisBook, tick, whole, wrong } from "./workbench_base.js";
 import { fillGrant, noteForm, removeRow } from "./workbench_shelf.js";
 import { historyFold } from "./workbench_deal.js";
 import { cash } from "./workbench_money.js";
@@ -14,14 +14,7 @@ const remake = (version, more, me) => doHere("revise_remake", { ...(version ? { 
 /* --- 阅读版现在怎样：好好的不出这一块，别的照后台说能做的几样给。键是后台的叫法 --- */
 const TITLES = { "半份": "上一次制作停在半路", "目录丢了": "阅读版的文件夹不见了", "入口丢了": "阅读版的入口文件不见了", "资源坏了": "阅读版里有文件坏了" };
 /* 半份的依据后来变了，只有“继续”认得回它，而“继续”会把没办完的也接着发出去：先列清单，点了头才照清单的码办 */
-const finishHalf = async (b, me) => {
-  const got = await learnSpots(await look("go_on_list")), { ordinary: plain, reissue: again } = got.counts, unit = unitOf(b), sums = Object.entries(got.money).map(([sign, n]) => cash(n, sign));
-  const says = { title: "继续办理，并做完停在半路的那一版", count: `现在能列出 ${plain + again} 项：普通 ${plain} 项，补发 ${again} 项。之后照委托还会新增几项，未知`,
-    items: [...got.ordinary, ...got.reissue].map((x) => [`${x.label} · ${x.units.join("、")}`, Boolean(x.attempt)]), to: (b.sends_to || []).map((s) => `${s.label}（${s.host}）`).join("、") || "未知",
-    what: "上面各项要处理的原文、译文和说明", hold: amtText(got.hold / perOf(unit), unit), cost: !(plain + again) ? "现在没有要发送的请求" : `${sums.length ? `按所填费率最多 ${sums.join("、")}` : "未知"}${got.money_unknown ? `，另有 ${got.money_unknown} 项没有填齐费率，费用未知` : ""}`,
-    scope: "你已经批准的阶段和累计上限以内", not: got.waiting.length ? `${got.waiting.length} 项未收到有效响应的请求` : "没有", yes: "确认继续" };
-  if (await askSend({ plain, again, ...says })) await doHere("go_on", { list: got.token }, "已开始继续办理。", me);
-};
+const finishHalf = (me) => hooks.goOn(me);
 export const productBlock = (b) => {
   const x = b.publish, busy = b.jobs.some((j) => j.running), stale = x?.state === "半份" && x.half && !x.half.same;
   /* 有缺项没看过：办到头的照 confirm；只差附项、一版也打不开的照 readable.confirm，后台任务还在办也能先看 */
@@ -36,7 +29,7 @@ export const productBlock = (b) => {
   if (!x || busy || ["最新", "没有做过"].includes(x.state)) return null;
   const n = x.changes.length, half = x.half?.version, older = x.healthy ? null : x.others?.[x.others.length - 1];
   const DO = {
-    "继续制作": (me) => (stale ? finishHalf(b, me) : doHere("new_web", b.readable?.scope === "正文" ? { scope: "正文" } : {}, "正在接着做，只在这台电脑上进行。", me)),
+    "继续制作": (me) => (stale ? finishHalf(me) : doHere("new_web", b.readable?.scope === "正文" ? { scope: "正文" } : {}, "正在接着做，只在这台电脑上进行。", me)),
     "更新阅读版": (me) => remake(null, {}, me), "修复阅读版": (me) => remake(x.version, {}, me), "制作阅读版": (me) => doHere("new_web", {}, "正在生成阅读版，只在这台电脑上进行。", me),
     "隔离这半份": async (me) => { if (await sure(`隔离${half ? edition(half) : "这一次"}没做完的文件？\n\n文件只挪到一边，不删除。${half ? `${edition(half)}这个版号以后不再用。` : ""}已经做好的各版、书稿和费用记录都不受影响。`, "隔离这半份")) await doHere("drop_half_web", { version: half }, "已隔离。", me); },
   };

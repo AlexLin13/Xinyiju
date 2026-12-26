@@ -34,7 +34,7 @@ class TestLeavingAnUnansweredBook(StagedBook):
                     got = desk.do({"action": "switch_shelf"})
             (left,) = got["left"]
             self.assertEqual((left["name"], got["from"]), (Path(self.store.book_dir).name, str(shelf.resolve())))
-            self.assertIn("1 件没有回音，结果不明", left["words"])
+            self.assertIn("1 件未收到有效响应，结果不明", left["words"])
             (back,) = [r for r in workbench.open_desk().overview()["recent"] if r["left"]]  # 关了重开
             self.assertEqual((back["place"], back["left"]), (str(shelf.resolve()), [left]))
             again = workbench.open_desk()

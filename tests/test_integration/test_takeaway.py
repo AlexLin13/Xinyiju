@@ -294,10 +294,10 @@ class TestTheTextFirst(TextCase):
     def test_a_folder_without_its_pages_is_not_handed_over(self) -> None:
         record = self.store.get_adopted_artifact("v0001", artifact_kind="web_version").content
         for kind in ("folder", "zip"):
-            with self.subTest(kind), mock.patch.object(e_store, "fill_pages", return_value=0), self.assertRaisesRegex(ValueError, "没有写成|没有带走"):
+            with self.subTest(kind), mock.patch.object(e_store, "fill_pages", return_value=0), self.assertRaisesRegex(ValueError, "没有写成|没有导出"):
                 takeaway.take(self.store, self.out, kind=kind)
         with mock.patch.object(e_store, "fill_pages", side_effect=e_store.WebNoRoom("盘满了，原页图没有抄齐")), \
-                self.assertRaisesRegex(ValueError, "没有抄齐。没有带走"):
+                self.assertRaisesRegex(ValueError, "没有抄齐。没有导出"):
             takeaway.take(self.store, self.out, kind="folder")
         self.assertEqual(list(self.out.iterdir()), [])
         with self.assertRaisesRegex(takeaway_check.CopyWrong, "对不上清单.*pages/"):  # 核的那一方自己也认得出：先读版原样的夹子少八张原页

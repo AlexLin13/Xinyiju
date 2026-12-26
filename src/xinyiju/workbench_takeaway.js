@@ -1,6 +1,6 @@
 /* 导出一份：挑哪一种，选放到哪个文件夹，写以前看清名字、地方和空间，写完报准数、能打开所在位置。
    地方由本机窗口问，网页只拿到一个号；取消、选错、写不成都留在这一格里，改一样再来就行。 */
-import { acts, at, button, doHere, el, facts, filled, fold, here, hint, list, look, p, popup, talk, tick } from "./workbench_base.js";
+import { acts, at, button, doHere, el, facts, filled, fold, hint, list, look, p, popup, talk, tick } from "./workbench_base.js";
 
 const KIND = { one_file: ["一个网页，便于阅读", "只有一个文件，双击就能打开，也方便发给别人。"], zip: ["完整离线包（ZIP）", "一个文件，包含入口、插图和整页原图，解压以后打开。"], folder: ["整个文件夹", "内容和完整离线包相同，不压缩，直接复制过去。"] };
 const mib = (n) => (n === null || n === undefined ? "未知" : n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(2)} GiB` : n >= 2 ** 20 ? `${(n / 2 ** 20).toFixed(1)} MiB` : `${Math.max(1, Math.round(n / 1024))} KiB`);

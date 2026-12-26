@@ -450,7 +450,7 @@ def forecast(store: Any, plan: dict[str, Any] | None = None, *, pages: int | Non
         return {**NOTHING, "words": SAMPLE_WORDS}
     plan = plans.make(plan, store) if plan is not None and "services" not in plan else plan or plans.current(store) or _chosen_then(store)
     if plan is None and pricing.by_token(store):
-        return {**NOTHING, "ok_until": "还没开始", "words": "还没有选服务和型号。选好以后才量得出装不装得下，那时也只能先按页估。"}
+        return {**NOTHING, "ok_until": "还没开始", "words": "还没有选服务和模型。选好以后才量得出装不装得下，那时也只能先按页估。"}
     measure = _by_fact(plan) if plan else _by_store(store)
     c, start, before, keeps = cm.current(store), *_stage(store)
     choices = cm.late_choices(store) or dict.fromkeys(ANNEX, c is None or c["stage"] != cm.TRANSLATING)

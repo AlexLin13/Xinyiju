@@ -529,7 +529,7 @@ def _weigh(made: dict[str, Any], why: list[dict[str, Any]], plan: dict[str, Any]
     from . import deepseek
 
     if not plan or not plan.get("services"):
-        why.append(block("no_service", "这本书还没有选用自己的服务和型号，或者是不花真钱的样书，用不上金额保护"))
+        why.append(block("no_service", "这本书还没有选用自己的服务和模型，或者是不花真钱的样书，用不上金额保护"))
         return
     prices = {ref: rates(ref) for ref in sorted(plan["services"])}
     why += [block("unsupported", w, ref) for ref, f in plan["services"].items() if (w := supported(f))]

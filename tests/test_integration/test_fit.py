@@ -42,7 +42,7 @@ class TestEveryMoment(NoteBook):
         self.assertIn("现在只能按页估", got["words"])
         self.assertEqual((got["rows"][0]["what"], got["rows"][0]["basis"], got["ok_until"], got["short_of_money"]), ("识书", "照每页大约多少字估的", "成书", []))
         self.assertEqual((self.told(pages=3)["rows"][5]["where"], got["rows"][5]["where"]), ("整本 3 页", "整本 8 页"))
-        self.assertIn("还没有选服务和型号", self.told(None)["words"])
+        self.assertIn("还没有选服务和模型", self.told(None)["words"])
 
     def test_the_desk_asks_about_a_book_put_aside(self) -> None:
         """工作台问的就是这一句：带着派单和页，交回能写成网页的内容；页写过头照样拒。"""

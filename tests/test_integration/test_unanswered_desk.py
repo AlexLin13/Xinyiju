@@ -81,12 +81,13 @@ class TestDeskAndCommand(base.ApiBookCase):
 
         # 逐件详情：服务方编号是对方给的，本地号不冒充
         used = next(c for c in self.ask("unknown")["closed"] if c["attempt"] == second["attempt"])
-        facts = self.ask("attempt", attempt=used["successor"])["facts"]
+        with book_app.reading(self.book_dir) as store:
+            facts, first_facts = (unanswered.told(store, x)["facts"] for x in (used["successor"], second["attempt"]))
+            with self.assertRaises(ValueError):
+                unanswered.told(store, "att_没有")
         self.assertRegex(facts["service_id"], r"^msg_off_\d+$")
         self.assertEqual((facts["account"], facts["kind"], used["choice"], used["account"]), ("settled", "ok", "used", "uncertain_charged"))
-        self.assertEqual(self.ask("attempt", attempt=second["attempt"])["facts"]["kind"], "http_error")
-        with self.assertRaises(workbench.Refused):
-            self.ask("attempt", attempt="att_没有")
+        self.assertEqual((first_facts["kind"], used["facts"]), ("http_error", first_facts))
 
     def state(self, run_state: str) -> None:
         store = BookStore.open_book(self.book_dir)

@@ -534,6 +534,10 @@ class TestANewServiceIsPricedAgain(books.MoneyBook):
         with mock.patch.object(self.desk, "do", lambda want: (asked.append(want), do(want))[1]):
             time.sleep(0.45)
             page.run("document.querySelector('[data-k=replan-go]').click()")
+            page.wait("document.querySelector('dialog.ask').open")
+            self.assertEqual([x for x in asked if x["action"] == "accept_replan"], [])
+            time.sleep(0.5)
+            page.run("document.querySelector('dialog.ask .yes').click()")
             page.wait("!document.querySelector('[data-key=replan]')", 90)
         (sent,) = [x for x in asked if x["action"] == "accept_replan"]
         self.assertEqual((sent["money"], self.locked()), ({"on": True, "cap": "0.5"}, "8"))

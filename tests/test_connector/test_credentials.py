@@ -224,14 +224,14 @@ class AtTheDesk(KeysCase):
         is_("unchecked", False, "^尚未检查这条连接$", "仅在本机检查", "在桌面窗口填写")
         self.assertEqual(self.vault_calls, [])
         check()
-        is_("none", False, "^没有填钥匙$", "在桌面窗口填写")
+        is_("none", False, "^没有填写 API 密钥$", "在桌面窗口填写")
         self.vault["deepseek"] = Secret(FAKE_KEY)
         check()
         self.assertEqual(self.vault_calls, [("load", "deepseek")] * 2)  # 只读点中的这一条
-        self.assertIsNone(is_("manager", True, "^本机已有钥匙，尚未向服务商验证$")["last_ok"])
+        self.assertIsNone(is_("manager", True, "^本机已有 API 密钥，尚未向服务商验证$")["last_ok"])
 
         credentials.heard(fact, "ok")  # 真发过一件、对方认了
-        row = is_("manager", True, "^本机已有钥匙；上次成功是 .*用的 deepseek-flash$")
+        row = is_("manager", True, "^本机已有 API 密钥；上次成功是 .*用的 deepseek-flash$")
         self.assertEqual(row["last_ok_model"], "deepseek-flash")
         self.assertEqual([bool(m["last_ok"]) for m in row["models"]], [m["name"] == "deepseek-flash" for m in row["models"]])
         time.sleep(0.001)

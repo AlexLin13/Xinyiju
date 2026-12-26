@@ -467,21 +467,7 @@ def keep_waiting(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
     return {"attempt": attempt, "item": item, "words": "先留着：不会自动再发，占着的照占；回件要是来了，照实更正。以后还可以再来定。"}
 
 
-def look_attempt(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
-    """某一次发送的账、传输经过和可以拷走的那一行。只看。"""
-    from .workbench import Refused
-
-    attempt = ask.get("attempt")
-    if not isinstance(attempt, str) or not attempt:
-        raise Refused("要先说是哪一次发送。")
-    with book_app.reading(_of_a_book(folder)) as store:
-        try:
-            return {"attempt": attempt, "unit": pricing.money(store).unit, **unanswered.told(store, attempt)}
-        except ValueError as exc:
-            raise Refused(f"{exc}。", HTTPStatus.NOT_FOUND) from exc
-
-
-LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"account": look_account, "unknown": look_unknown, "go_on_list": look_going, "attempt": look_attempt, "money_guard": look_guard}
+LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"account": look_account, "unknown": look_unknown, "go_on_list": look_going, "money_guard": look_guard}
 DO: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {
     "reissue": lambda desk, folder, ask: _do(desk, folder, ask, True), "decline_reissue": lambda desk, folder, ask: _do(desk, folder, ask, False),
     "keep_waiting": keep_waiting, "set_money_guard": set_guard}

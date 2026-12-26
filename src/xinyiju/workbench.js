@@ -1,6 +1,6 @@
 /* 工作台进门的一份：照网址走到哪一屏、书的框架和页签、每秒看一眼。各屏自己的事在 workbench_*.js。
    事实一律取后台现算的；每秒看一次，只换变了的块，正在填的不动。 */
-import { $, TAB_NAMES, VIEWS, acts, at, band, button, down, draw, el, fail, formatWords, go, here, hooks, lib, madeNow, main, memory, notice, p, panel, parts, pressed, pretend, readUrl,
+import { $, TAB_NAMES, VIEWS, acts, at, band, button, down, draw, el, fail, formatWords, go, hooks, lib, madeNow, main, memory, notice, p, panel, parts, pressed, pretend, readUrl,
   remember, section, showPage, still, talk, thisBook, unitOf } from "./workbench_base.js";
 import { loadShelf, openBook } from "./workbench_shelf.js";
 import "./workbench_open.js";

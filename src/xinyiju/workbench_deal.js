@@ -1,6 +1,6 @@
 /* 要读者点头的两处：看过试读以后的那一张单子，和读完全书的正式报价。
    数、条件、码都照后台交回的摆；改了哪一项就带着新值再问一次，问回来以前按不下去。看过哪一张就交哪一张的码。 */
-import { $, acts, adviceTable, amtText, askSend, at, button, capCheck, capRead, capText, cell, choose, doHere, el, exactFold, facts, fail, field, flat, fold, fullText, go, hint, hooks, here, list, look, lookAll, main,
+import { $, acts, adviceTable, amtText, askSend, at, button, capCheck, capRead, capText, cell, choose, doHere, el, exactFold, facts, fail, field, fold, fullText, go, hint, hooks, here, list, look, lookAll, main,
   named, p, scan, section, short, spans, still, sure, table, talk, tell, tick, unitOf, wrong } from "./workbench_base.js";
 import { leaveDraft, openDraft, planWords } from "./workbench_draft.js";
 import { cash, fitView, goesOut, guardForm, guardTotal, guardWords, nano, sound } from "./workbench_money.js";
@@ -231,7 +231,7 @@ const planPicker = (got, first, key, changed) => {
   const pick = (name, ref) => { const now = fields.value(), processes = { ...now.processes, [name]: ref }; fields.put({ ...now, processes }); take({ processes }); };
   return { rows: fields.rows, cache, advice, asked: () => asked,
     lay: (x) => { cache.lay(x); renew(advice, advicePanel(x, { models: modelList(got), pick, key: `${key}-advice` })); },
-    field: { k: "plan", name: "服务和型号", on: () => asked !== null, raw: () => asked, put: (v) => { asked = v ?? null; fields.put(v ?? first.plan); cache.put(v ? v.cache ?? null : first.cache?.choice ?? null); } } };
+    field: { k: "plan", name: "服务和模型", on: () => asked !== null, raw: () => asked, put: (v) => { asked = v ?? null; fields.put(v ?? first.plan); cache.put(v ? v.cache ?? null : first.cache?.choice ?? null); } } };
 };
 const trialAndDeal = async (b) => {
   const token = unitOf(b) === "Token";
@@ -282,7 +282,7 @@ const trialAndDeal = async (b) => {
     parts.replaceChildren(...flat([x.parts.length ? el("div", { class: "threesums" }, x.parts.map((r) => el("div", {}, el("span", {}, `${r.name}还需`), el("b", {}, r.tokens[1] ? `${moneyToo(r)}${span(r.tokens, unit)}` : "不办")))) : null, book ? [book.cost.money?.complete ? lackWords([book.cost]) : null, exampleFold("example-deal", [["办到成书", book.cost], ["只办到定名", x.stops["定名"].cost]])] : null]));
     sends.replaceChildren(el("h4", {}, "接下来会自动发送到"), x.sends_to.length ? sendsList(sendsOn(got, planAsked() || x.plan, x.sends_to)) : p(b.real ? `连接 ${b.connector}，模型 ${first.model}` : "模拟连接，不发到外面。"));
     const names = x.stops["定名"], yes = (on) => (on ? "要" : "不要");
-    draft.compare([["办哪些页", token ? spans(x.pages) : pages.value], ...(token ? [["中文书名", title.value.trim() || "没有定"], ["AI 注", yes(notes.box.checked)], ["导读", yes(guide.box.checked)], ["出版事务", front.selectedOptions[0].textContent], ["有缺口的地方", gaps.selectedOptions[0].textContent], ["服务和型号", planWords(planAsked() || x.plan)], ...(x.cache ? [cacheSaid(x)] : [])] : []),
+    draft.compare([["办哪些页", token ? spans(x.pages) : pages.value], ...(token ? [["中文书名", title.value.trim() || "没有定"], ["AI 注", yes(notes.box.checked)], ["导读", yes(guide.box.checked)], ["出版事务", front.selectedOptions[0].textContent], ["有缺口的地方", gaps.selectedOptions[0].textContent], ["服务和模型", planWords(planAsked() || x.plan)], ...(x.cache ? [cacheSaid(x)] : [])] : []),
       ...(book ? [["办到成书，预计再用", spanCost(book.cost)], ["Token 上限", fullText(book.cap.will_be, unit)]] : []), ["只办到定名，预计再用", spanCost(names.cost) || span([names.cost.low, names.cost.high], unit)], ["只办到定名的上限", fullText(names.cap.will_be, unit)], ...(token ? [["金额保护", guardWords(x.money)]] : [])]);
     gate();
   };
@@ -415,7 +415,7 @@ const quoteSheet = async (b) => {
     said.textContent = open ? "没抄出来的页怎么办，先在上面选一样。" : top <= c.spent ? "上限比已用和预留的还少，一项也发不出去。" : top < x.expected_total[1] ? "按高的那一头算会不够用；用到上限就停下问你，不会自己多用。" : "";
     const on = (k) => (extra.find((t) => t.k === k).box.checked ? "要" : "不要");
     draft.compare([["办哪些页", spans(x.numbers)], ["译哪些部分", parts_.filter(([, t]) => t.box.checked).map(([y]) => y.name).join("、") || "都不译"], ["AI 注", on("notes")], ["导读", on("guide")], ["有缺口的地方", keep.box.checked ? "照实标出，不再问" : "交书前问我"],
-      ["没抄出来的页", x.gaps || (x.ways.length ? "还没选" : "没有")], ["服务和型号", planWords(planAsked() || x.plan)], ...(x.cache ? [cacheSaid(x)] : []), ["往下预计再用", spanCost(x.cost) || span([x.cost.low, x.cost.high], unit)], ["预计累计", span(x.expected_total, unit)], ["Token 上限", fullText(top, unit)], ...(token ? [["金额保护", guardWords(x.money)]] : [])]);
+      ["没抄出来的页", x.gaps || (x.ways.length ? "还没选" : "没有")], ["服务和模型", planWords(planAsked() || x.plan)], ...(x.cache ? [cacheSaid(x)] : []), ["往下预计再用", spanCost(x.cost) || span([x.cost.low, x.cost.high], unit)], ["预计累计", span(x.expected_total, unit)], ["Token 上限", fullText(top, unit)], ...(token ? [["金额保护", guardWords(x.money)]] : [])]);
     gate();
   };
   const waiting = (w) => { fine = false; now = null; spoil(numbers, w); spoilCosts(extra.map((t) => t.cost), w); sends.replaceChildren(el("h4", {}, "接下来会自动发送到"), p(w ? "未知" : "计算中")); said.textContent = w ? `${w}先前的数不作数。` : "选择已改变，正在重新计算。计算完成前不能确认。"; gate(); };

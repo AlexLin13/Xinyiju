@@ -458,6 +458,7 @@ export const makeAndOpen = async (more = {}, note, by) => {
   if (at.making !== mine) return got;
   if (!got) { at.making = null; return null; }
   mine.started = true;
+  mine.job = got.job;
   at.last = "";
   await hooks.refresh(true);
   return got;
@@ -465,8 +466,9 @@ export const makeAndOpen = async (more = {}, note, by) => {
 /* 每回看到新的情形问一次：是不是该打开了。等的那一次收了场就不再等，不管成没成 */
 export const madeNow = (b) => {
   if (!at.making?.started || making(b)) return false;
+  const { job } = at.making;
   at.making = null;
-  return (b.jobs || []).filter((j) => j.action === "网页").pop()?.code === 0 && Boolean(b.can?.read);
+  return (b.jobs || []).find((j) => j.id === job)?.code === 0 && Boolean(b.can?.read);  // 只认这一条命令，别的动作做好的不算
 };
 
 /* 取回来的话里带着段号的，先问清各是第几页哪一段 */

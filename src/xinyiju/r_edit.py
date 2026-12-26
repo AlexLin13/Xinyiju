@@ -891,7 +891,7 @@ def gate(store: Any) -> dict[str, Any]:
     if store.get_book_meta()["run_state"] == "running" and store.conn.execute(
             f"SELECT 1 FROM work_orders WHERE status NOT IN ({','.join('?' * len(TERMINAL_ORDER_STATUSES))}) AND {mine} LIMIT 1",
             (*TERMINAL_ORDER_STATUSES, *rounds)).fetchone():
-        return said(STOP_FIRST, "附项还在办。要改书请先点“停止发送”，等在外的有了交代再改；现在可以先存成草稿")
+        return said(STOP_FIRST, "附项还在办。要改书请先点“停止发送”，等在途的请求有了结果再改；现在可以先存成草稿")
     if out:
         return said(WAIT_FOR, f"还有 {len(out)} 件发出去没有交代，等它们回来或者你处置过再改；现在可以先存成草稿")
     return said(CAN)

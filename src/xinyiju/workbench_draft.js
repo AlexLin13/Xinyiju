@@ -146,7 +146,7 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
   }, { class: "quiet", "data-k": "draft-reset" });
 
   /* 现在生效的确认、上次看的报价、这张草稿，三样差在哪 */
-  const force = () => { const n = got.now; return n ? { "办哪些页": spans(n.pages || []), "中文书名": n.title || "没有定", "AI 注": n.notes === null || n.notes === undefined ? "这一步没有涉及" : yesNo(n.notes), "导读": n.guide === null || n.guide === undefined ? "这一步没有涉及" : yesNo(n.guide), "服务和模型": n.plan ? planWords(n.plan) : "", "服务和型号": n.plan ? planWords(n.plan) : "", "Token 上限": Number.isFinite(n.cap) ? fullText(n.cap, "Token") : "" } : {}; };
+  const force = () => { const n = got.now; return n ? { "办哪些页": spans(n.pages || []), "中文书名": n.title || "没有定", "AI 注": n.notes === null || n.notes === undefined ? "这一步没有涉及" : yesNo(n.notes), "导读": n.guide === null || n.guide === undefined ? "这一步没有涉及" : yesNo(n.guide), "服务和模型": n.plan ? planWords(n.plan) : "", "Token 上限": Number.isFinite(n.cap) ? fullText(n.cap, "Token") : "" } : {}; };
   let was = got.seen?.rows ? { at: got.seen.at, rows: Object.fromEntries(got.seen.rows) } : null;
   const compare = (rows) => {
     const held = force(), here_ = Object.fromEntries(rows);

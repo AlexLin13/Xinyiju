@@ -32,7 +32,7 @@ def _model(name: str, **more: Any) -> dict[str, Any]:
             "missing": [], "rates": None, "price_gaps": [], **more}
 
 
-CHECK, FILL = ({"do": "check_key", "words": "仅在本机检查", "note": "只找这条连接的钥匙，不问服务商"},
+CHECK, FILL = ({"do": "check_key", "words": "仅在本机检查", "note": "只在本机查找这条连接的 API 密钥，不联系服务商"},
                {"do": "fill_key", "words": "在桌面窗口填写", "note": "默认仅本次使用；要存到这台电脑，得在窗口里另外选"})
 REFILL, CHOOSE = {"do": "fill_key", "words": "重新填写", "note": "填好也不会自动重发"}, {"do": "choose", "words": "改选连接", "note": "改选以后也不会自动重发"}
 
@@ -42,10 +42,10 @@ def connections(sham: bool = False) -> list[dict[str, Any]]:
         return {"id": cid, "label": label, "protocol": protocol, "base": f"https://{host}/v1", "host": host, "official": True, "key_state": state, "ready": state == "memory", "expired": False,
                 "last_ok": None, "key_status": status, "words": status, "next": steps, "models": [{**m, "ref": f"{cid}/{m['name']}"} for m in models], **more}
 
-    return [row("jia", "模拟服务" if sham else "甲家中转", "openai", "127.0.0.1:8931" if sham else HOST, "memory", "本机已有钥匙，仅本次使用，关掉工作台就没有了，尚未向服务商验证", [],
+    return [row("jia", "模拟服务" if sham else "甲家中转", "openai", "127.0.0.1:8931" if sham else HOST, "memory", "本机已有 API 密钥，仅本次使用，关掉工作台就没有了，尚未向服务商验证", [],
                 _model("see-1"), _model("see-2", missing=["一次最多写多少 Token"]), official=False),
             row("anthropic", "Anthropic 官方", "anthropic", "official-one.test", "unchecked", "尚未检查这条连接", [CHECK, FILL], _model("claude-opus-5-6")),
-            row("openai", "OpenAI 官方", "openai", "official-two.test", "none", "没有填钥匙", [FILL], _model("gpt-5.4")),
+            row("openai", "OpenAI 官方", "openai", "official-two.test", "none", "没有填写 API 密钥", [FILL], _model("gpt-5.4")),
             row("gemini", "Google Gemini 官方", "gemini", "a-rather-long-official-name.example.test", "refused", "Google Gemini 官方说不认这把钥匙：填错了，或者已经作废（12 月 25 日，对方拒绝，不是这台电脑读不到）", [REFILL, CHOOSE], _model("gemini-3"))]
 
 

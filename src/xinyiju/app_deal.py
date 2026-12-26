@@ -320,7 +320,7 @@ def _opening(source: dict[str, Any], ask: dict[str, Any]) -> tuple[dict[str, Any
         "whole": made["cost"]["whole"], "whole_split": whole["分列"], "whole_steps": _steps(plan, whole), "whole_words": "整本办完的粗估，含前面这一步；不进这一次的上限",
         "unknown": ["字的疏密：现在只知道页数", "图说、注释、名字各有多少", *early["words"]],
         "cap": _cap_view(cap, 0, made["suggest_cap"]), "stop": cm.TO_TRIAL, "stop_words": "这一次只准办到试读结束，办完停下给你看",
-        "before_words": "原书仍在本机。按下同意发送以前，不会把书交出去", "money_notes": list(tokens.MONEY_NOTES), "words": made["words"],
+        "before_words": "原书仍在本机。确认发送以前，不会把书交出去", "money_notes": list(tokens.MONEY_NOTES), "words": made["words"],
         "goes_out": trial_pages.goes_out(wanted, source["pages"], allowed, scout=(first_pages, more)),
     }
     sheet |= advised(plan, whole, source["pdf"](), allowed)

@@ -124,7 +124,7 @@ def _fault(store: Any, taking: _Taking, *, glance: bool = False) -> str:
         return ""
     kind, files = fault
     what = f"{kind}（{'、'.join(files[:3])}{f' 等 {len(files)} 个文件' if len(files) > 3 else ''}）" if files else kind
-    return f"阅读版 {taking.version} 坏了：{what}。没有带走，也没有动它；请先修复这一版，或者另选一版"
+    return f"阅读版 {taking.version} 坏了：{what}。没有导出，也没有动它；请先修复这一版，或者另选一版"
 
 
 def _sizes(store: Any, taking: _Taking) -> dict[str, int]:
@@ -146,7 +146,7 @@ def look(store: Any, *, version: Any = None, with_figures: Any = ()) -> dict[str
     taking = _choose(store, version, with_figures)
     if taking is None:
         return {"version": None, "title": cm.book_title(store), "scope": "", "lacking": [], "needs_make": True, "kinds": [], "notes": NOTES,
-                "problem": "还没有做出阅读版，先做出来才能带走。"}
+                "problem": "还没有做出阅读版，先生成一版才能导出。"}
     problem = _fault(store, taking, glance=True)
     out = {"version": taking.version, "title": taking.title, "scope": taking.scope, "lacking": taking.lacking, "needs_make": False,
            "problem": problem, "notes": NOTES, "kinds": []}
@@ -350,7 +350,7 @@ def _read(taking: _Taking, name: str) -> bytes:
     """照清单读一个文件，读到手的就核：核过以后才坏的也带不出去。"""
     data = (taking.folder / name).read_bytes()
     if hashlib.sha256(data).hexdigest() != taking.record["files"][name]:
-        raise CannotTake(f"阅读版 {taking.version} 的 {name} 和出的时候不一样，没有带走；请先修复这一版")
+        raise CannotTake(f"阅读版 {taking.version} 的 {name} 和出的时候不一样，没有导出；请先修复这一版")
     return data
 
 
@@ -440,10 +440,10 @@ def take(store: Any, place: Path, *, kind: Any = ONE_FILE, version: Any = None, 
     """做一份放到 place 里。先写临时的、核过，再换成正式名字；中途有一处不对，收掉临时的，别的一样不动。"""
     kind = kind or ONE_FILE
     if kind not in KINDS:
-        raise CannotTake(f"带走只有这几样：{'、'.join(KINDS.values())}")
+        raise CannotTake(f"导出只有这几样：{'、'.join(KINDS.values())}")
     taking = _choose(store, version, with_figures)
     if taking is None:
-        raise CannotTake("还没有做出阅读版，先做出来才能带走")
+        raise CannotTake("还没有做出阅读版，先生成一版才能导出")
     _may_hold(store, place)
     if problem := _fault(store, taking):
         raise CannotTake(problem)
@@ -455,7 +455,7 @@ def take(store: Any, place: Path, *, kind: Any = ONE_FILE, version: Any = None, 
         try:
             e_store.fill_pages(store, taking.version)
         except e_store.WebStoreError as exc:
-            raise CannotTake(f"{exc}。没有带走") from exc
+            raise CannotTake(f"{exc}。没有导出") from exc
     temp = place / f"{TEMP_PREFIX}{uuid.uuid4().hex[:12]}"
     try:
         checked = _make(store, taking, kind, temp)
@@ -692,7 +692,7 @@ def _take(desk: Any, folder: Path, ask: dict[str, Any]) -> dict[str, Any]:
 def _asked_kind(desk: Any, folder: Path, ask: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """要哪一样、现在带不带得走；带不走的在请读者选地方以前就说。"""
     kind, seen = ask.get("kind") or ONE_FILE, _look(desk, folder, ask)
-    if why := "要带走哪一样写得不对" if kind not in KINDS else seen["problem"] or next(x["why_not"] for x in seen["kinds"] if x["kind"] == kind):
+    if why := "要导出哪一样写得不对" if kind not in KINDS else seen["problem"] or next(x["why_not"] for x in seen["kinds"] if x["kind"] == kind):
         raise CannotTake(why)
     return kind, seen
 

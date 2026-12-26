@@ -87,7 +87,7 @@ class TestShelfOnTheScreen(unittest.TestCase):
         with mock.patch.object(workbench.book_app, "_unsettled", return_value={"uncertain": 1}):
             self.press("选另一个文件夹……")
             self.reads("书架“第二个 书架”")
-        self.reads("1 件没有回音，结果不明")
+        self.reads("1 件未收到有效响应，结果不明")
         for words in (str(self.usual), "《灯塔》", "不会替它续办", "换到“新译局书架”"):
             self.assertIn(words, self.shown())
         self.looks("换走以后")
@@ -149,7 +149,7 @@ class Searching(StandIn):
         what = ask["what"]
         if what == "go_on_list":
             line = {"order": "o-1", "process": "note_write", "label": "写注", "units": ["第 3 组"], "model": "jia/see-1", "hold": 9_000, "money": None, "currency": None}
-            return {"ordinary": [line], "reissue": [], "counts": {"ordinary": 1, "reissue": 0}, "waiting": [], "hold": 9_000, "left": 1, "cap": 1, "may_run_short": False, "money": {}, "money_unknown": 1,
+            return {"unit": "Token", "per": 1, "working": False, "ordinary": [line], "reissue": [], "counts": {"ordinary": 1, "reissue": 0}, "waiting": [], "hold": 9_000, "left": 1, "cap": 1, "may_run_short": False, "money": {}, "money_unknown": 1,
                     "old_reserved": 0, "later": 0, "later_new": None, "blocked": "", "token": "0123456789ab", "words": ""}
         if what not in ("search", "find_everywhere"):
             return super().ask(ask)
@@ -279,7 +279,7 @@ class TestTheCardGoesWhereItSays(DeskCase):
         self.book("半份的", "document.querySelector('.bookhead')?.dataset.book === '半份的' && document.querySelector('[data-k=\"make-继续制作\"]')")
         inside = "document.querySelector('[data-k=\"make-继续制作\"]')"
         page.run(f"{inside}.click()")
-        page.wait("document.querySelector('dialog.ask').open && document.querySelector('dialog.ask').innerText.includes('写注 · 第 3 组')")
+        page.wait("document.querySelector('dialog.ask').open && document.querySelector('dialog.ask').innerText.includes('生成注释')")
         page.run("document.querySelector('dialog.ask .no').click()")
         time.sleep(0.6)
         self.assertEqual(self.sent("go_on"), [])

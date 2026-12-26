@@ -75,7 +75,7 @@ class TestKept(DraftCase):
     def test_only_the_listed_fields_and_never_a_key(self) -> None:
         for name in ("token", "key", "confirm", "agreed", "reissue", "hold", "api_key"):
             self.no("不收", self.save, 0, {**A_BOOK, name: "x"})
-        self.no("像是一把钥匙", self.save, 0, {"title": "sk" + "-abcdefghij0123456789"})
+        self.no("像是一个 API 密钥", self.save, 0, {"title": "sk" + "-abcdefghij0123456789"})
         for bad in ({"notes": "false"}, {"pages": 9}, {"plan": {"default": "a/b", "key": "x"}}, {"choices": {"U0001": "是"}}, {"caps": {"定名": 3}}, {}):
             self.no("样子不对", self.save, 0, bad)
         self.assertFalse((self.root / "设置" / desk_draft.FOLDER).exists())
@@ -211,7 +211,7 @@ class TestSigning(DraftCase):
         field = self.look()["fields"]["plan"]
         self.assertEqual((field["raw"], field["value"]["cache"], field["bad"]), (plan, "on", ""))
         for other in ({**plan, "cache": "off"}, {k: v for k, v in plan.items() if k != "cache"}):
-            self.no("对不上：服务和型号。", self.sign, draft_rev=1, plan=other)
+            self.no("对不上：服务和模型。", self.sign, draft_rev=1, plan=other)
         self.assertEqual(self.started, [])
         self.sign(draft_rev=1, plan=plan)
         self.assertEqual(len(self.started), 1)

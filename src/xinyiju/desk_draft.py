@@ -34,9 +34,9 @@ _LONGEST, _WIDEST = 500, 20_000  # 一格最多几个字；一张小表写成 JS
 
 # 只收这几样，说给读者听时各叫什么。钥匙、码、已同意、补发许可都不在里面，来了就拒
 TEXTS = {"pages": "办哪些页", "trial_pages": "试读哪几页", "title": "中文书名", "folder": "放进哪个文件夹", "gaps": "没抄出来的页怎么办", "stop": "办到哪里",
-         "cap": "累计上限", "money_cap": "金额上限", "at_once": "同时发几件", "model": "型号", "second": "更强型号"}
+         "cap": "累计上限", "money_cap": "金额上限", "at_once": "同时发几件", "model": "模型", "second": "更强模型"}
 FLAGS = {"try_translate": "试译", "notes": "AI 注", "guide": "导读", "front_matter": "出版事务也译", "keep_missing": "缺口照实标出", "trial_later": "试读页识书以后再挑", "money_on": "金额保护"}
-TABLES = {"plan": "服务和型号", "choices": "译哪些部分", "caps": "两种办法各自的上限"}
+TABLES = {"plan": "服务和模型", "choices": "译哪些部分", "caps": "两种办法各自的上限"}
 NAMES = {**TEXTS, **FLAGS, **TABLES}
 CARRY = ("notes", "guide", "keep_missing")  # 上一张签过的选择，下一张照着摆
 _NOT_HELD = ("cap", "money_on", "money_cap", "at_once")  # 先收进书房不授权，这几样不带
@@ -160,7 +160,7 @@ def _record(told: dict[str, Any], stage: str) -> dict[str, Any]:
 def _check_shape(key: str, raw: Any) -> None:
     """只收白名单里的，样子也要对；写得对不对另说。"""
     if key not in NAMES:
-        raise _refused(f"草稿里不收“{key}”。钥匙、确认码、同意和补发许可一律不存。", HTTPStatus.BAD_REQUEST)
+        raise _refused(f"草稿里不收“{key}”。API 密钥、确认码、同意和补发许可一律不存。", HTTPStatus.BAD_REQUEST)
     if key in FLAGS:
         fine = type(raw) is bool
     elif key in TEXTS:
@@ -177,7 +177,7 @@ def _check_shape(key: str, raw: Any) -> None:
     if not fine or len(text) > _WIDEST:
         raise _refused(f"“{NAMES[key]}”这一格的样子不对，没有存。", HTTPStatus.BAD_REQUEST)
     if credentials._IN_TEXT.search(text):
-        raise _refused(f"“{NAMES[key]}”这一格里像是一把钥匙，没有存。钥匙只在另开的小窗里填。", HTTPStatus.BAD_REQUEST)
+        raise _refused(f"“{NAMES[key]}”这一格里像是一个 API 密钥，没有存。密钥只在另开的小窗里填。", HTTPStatus.BAD_REQUEST)
 
 
 def _pages(spot: _Spot, raw: str) -> list[int] | None:
@@ -232,7 +232,7 @@ def _value(spot: _Spot, stage: str, key: str, raw: Any) -> Any:
     if key == "plan":
         plan = app_connect.asked_plan({"plan": raw})
         if not plan["default"]:
-            raise ValueError("还没有选用哪个型号")
+            raise ValueError("还没有选用哪个模型")
         return {**plan, "processes": {k: v for k, v in sorted(plan["processes"].items()) if v}}
     text = raw.strip()
     if key == "title":
@@ -281,7 +281,7 @@ def _stale(spot: _Spot, key: str, row: dict[str, Any]) -> str:
         return f"{name}：书已经办到另一张单子，这是照先前那一张填的"
     if was.get("service") != now.get("service"):
         gone = [ref for ref in _refs(row["raw"]) if connections.fact(ref) is None]
-        return f"{name}：{'、'.join(gone)} 已经不在这台电脑的连接表里" if gone else f"{name}：选用的型号，说明在存草稿以后改过"
+        return f"{name}：{'、'.join(gone)} 已经不在这台电脑的连接表里" if gone else f"{name}：选用的模型，说明在存草稿以后改过"
     if was.get("unsure"):
         return f"{name}：原件、单子或者服务变过，还没有重新确认"
     return ""
