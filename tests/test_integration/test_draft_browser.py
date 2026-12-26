@@ -301,17 +301,17 @@ class TestTheFirstScreen(DraftBrowser):
 
 @unittest.skipUnless(EDGE, "这台电脑没有 Edge")
 class FirstPage(PageCase):
-    """替身后台的第一屏。asks 记下每回问价带着什么。"""
+    """替身后台的第一屏。priced 记下每回问价带着什么。"""
 
     START = "document.querySelector('[data-k=start]:not(:disabled)')"
 
     def setUp(self) -> None:
         super().setUp()
-        real, self.asks = self.desk.ask, []
+        real, self.priced = self.desk.ask, []
 
         def ask(want: dict) -> dict:
             if want["what"] == "opening_deal":
-                self.asks.append(want)
+                self.priced.append(want)
             return real(want)
 
         self.desk.ask = ask
@@ -365,7 +365,7 @@ class TestChoosingBeforeTheFirstPayment(FirstPage):
         for words in ("采用", "费用差", "缓存（估计）", "都是估计"):
             self.assertIn(words, two)
         self.assertFalse(page.run("document.querySelector('[data-k=open-cache-on]').checked"))
-        self.assertEqual(self.asks[-1]["plan"], {"default": "jia/see-1", "processes": {}, "second": ""})
+        self.assertEqual(self.priced[-1]["plan"], {"default": "jia/see-1", "processes": {}, "second": ""})
         self.click("start")
         said = self.box()
         for words in ("确认发送试读", "请求数", "甲家", "新增预留", "费用", "未知。", "没填", "只到试读结束", "累计上限 800K Token", "不会发送", "不能撤回"):
@@ -386,14 +386,14 @@ class TestChoosingBeforeTheFirstPayment(FirstPage):
         """点“采用”、改选、勾缓存：旧数当场作废，算好以前按不下去；草稿存得回，交上去的是新码。"""
         page, off, cache = self.page, "document.querySelector('[data-k=start]').disabled", "document.querySelector('[data-k=open-cache-on]')"
         self.new()
-        old = self.token(self.asks[-1])
+        old = self.token(self.priced[-1])
         page.run("document.querySelector('[data-k=open-advice-take-transcribe]').click()")
         self.assertTrue(page.run(off))
         foot = page.run("document.querySelector('.payfoot').innerText")
         self.assertIn("计算完成前不能确认", foot)
         self.assertNotIn("整本粗估", foot)
         page.wait("document.querySelector('.signline.whole')")
-        self.assertEqual(self.asks[-1]["plan"]["processes"], {"transcribe": "gemini/gemini-3"})
+        self.assertEqual(self.priced[-1]["plan"]["processes"], {"transcribe": "gemini/gemini-3"})
         self.assertEqual(self.value("plan-transcribe"), "gemini/gemini-3")  # 两处是同一个选择
         self.assertTrue(page.run(off))  # 换过去的那一家没有能用的密钥，先不许确认
         self.assertIn("API 密钥", page.run("document.querySelector('.payfoot').innerText"))
@@ -404,7 +404,7 @@ class TestChoosingBeforeTheFirstPayment(FirstPage):
         self.assertTrue(page.run(off))
         page.wait(self.START)
         plan = {"default": "jia/see-1", "processes": {"transcribe": "jia/see-2"}, "second": "", "cache": "on"}
-        self.assertEqual(self.asks[-1]["plan"], plan)
+        self.assertEqual(self.priced[-1]["plan"], plan)
         self.assertEqual(self.kept()["plan"], plan)
 
         self.open("#/connect", "document.querySelector('.keyline')")
@@ -433,11 +433,11 @@ class TestChoosingBeforeTheFirstPayment(FirstPage):
                 self.put("cap", text)
                 page.wait("document.querySelector('.signline.whole')")
                 self.assertIn(says, self.told_wrong("cap"))
-                self.assertEqual((self.value("cap"), self.kept()["cap"], self.asks[-1]["cap"]), (text, text, ""))
+                self.assertEqual((self.value("cap"), self.kept()["cap"], self.priced[-1]["cap"]), (text, text, ""))
                 self.assertTrue(page.run("document.querySelector('[data-k=start]').disabled"))
         self.put("cap", "80万")
         page.wait(self.START)
-        self.assertEqual((self.told_wrong("cap"), self.value("cap"), self.asks[-1]["cap"]), ("", "80万", "800000"))
+        self.assertEqual((self.told_wrong("cap"), self.value("cap"), self.priced[-1]["cap"]), ("", "80万", "800000"))
         self.assertIn("800,000 Token", page.run("document.querySelector('#cap-said').innerText"))
         self.assertEqual((self.desk.asked, page.troubles), ([], []))
 
@@ -456,7 +456,7 @@ class TestTwoWaysToReadOneText(FirstPage):
         self.assertTrue(page.run("document.querySelector('[data-k=encoding-go]').disabled"))
         self.assertFalse(page.run("Boolean(document.querySelector('[data-k=start], [data-k=hold], .price'))"))
         self.click("encoding-go")
-        self.assertEqual((self.desk.asked, self.asks), ([], []))
+        self.assertEqual((self.desk.asked, self.priced), ([], []))
 
         self.click("encoding-gb18030")
         page.wait("!document.querySelector('[data-k=encoding-go]').disabled")
@@ -464,11 +464,11 @@ class TestTwoWaysToReadOneText(FirstPage):
         page.wait("document.querySelector('.signline.whole')")
         (chose,) = self.sent("choose_encoding")
         self.assertEqual((chose["id"], chose["encoding"]), ("两读1", "gb18030"))  # 交的是值，不是界面上的名字
-        self.assertEqual(self.asks[-1]["pdf"], "pp-gb18030")
+        self.assertEqual(self.priced[-1]["pdf"], "pp-gb18030")
         self.assertIn("按 GB18030", page.run("document.querySelector('[data-key=one]').innerText"))
         self.put("cap", "800K")
         page.wait(self.START)
-        old = self.asks[-1]
+        old = self.priced[-1]
 
         page.run(f"{self.at('reread')}.open = true")
         for words in ("重新排页", "作废"):
@@ -477,7 +477,7 @@ class TestTwoWaysToReadOneText(FirstPage):
         page.wait("document.querySelector('[data-key=one]')?.innerText.includes('按 UTF-8 读') && document.querySelector('.signline.whole')")
         (again,) = self.sent("reread_source")
         self.assertEqual((again["pdf"], again["encoding"]), ("pp-gb18030", "utf-8"))
-        self.assertEqual((old["pdf"], self.asks[-1]["pdf"]), ("pp-gb18030", "pp-utf-8"))
+        self.assertEqual((old["pdf"], self.priced[-1]["pdf"]), ("pp-gb18030", "pp-utf-8"))
         self.assertEqual(self.value("cap"), "")  # 照上一种读法填的不带过来
         self.assertTrue(page.run("document.querySelector('[data-k=start]').disabled"))
         self.assertEqual(self.sent("sign"), [])
