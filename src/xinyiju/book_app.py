@@ -86,7 +86,7 @@ USAGE = {
              "[--收件记录 <文件>] [--假模型慢回 <秒>]",
     "换服务": "换服务 <书文件夹> [--型号 <连接号/型号名>] [--更强型号 <名，或者 不用>] [--工序型号 <工序>=<型号> …，或者 不另选] [--上限 <加到多少>] [--金额 <累计最多花多少，或者 不用>]；停着的书才能换",
     "确认换服务": "确认换服务 <书文件夹> --码 <码> [和看单子时一样的几样] [--同时 <几件>]；换好就接着办",
-    "继续": "继续 <书文件夹> [--收件记录 <文件>] [--假模型慢回 <秒>] [--确认缺项 <码>] [--上限 <加到多少>] [--不补发 [<发送号> …]] [--同时 <几件>]；没有回音的那几件，继续不等于准许补发，逐件定用“没回音”",
+    "继续": "继续 <书文件夹> [--收件记录 <文件>] [--假模型慢回 <秒>] [--确认缺项 <码>] [--上限 <加到多少>] [--不补发 [<发送号> …]] [--清单 <码>] [--同时 <几件>]；没有回音的那几件，继续不等于准许补发，逐件定用“没回音”",
     "停止": "停止 <书文件夹>",
     "进度": "进度 <书文件夹> [--收件记录 <文件>]",
     "工作台": "工作台 [--书架 <文件夹>] [--不弹浏览器 | --桌面]；--桌面 是桌面窗口自己用的",
@@ -380,6 +380,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         parser.add_argument("--确认缺项", dest="confirm")
     if action == "继续":  # 点名哪一件不补发；只写 --不补发 的，正好只有一件时才算
         parser.add_argument("--不补发", dest="no_reissue", nargs="*")
+        parser.add_argument("--清单", dest="listed")  # 看过的那张“这次会发哪几件”的码；变了就不往下办
     if action == "网页":
         parser.add_argument("--整页", dest="full", nargs="+", default=[])
         parser.add_argument("--裁图", dest="crop", nargs="+", default=[])
@@ -1056,12 +1057,15 @@ class _App:
             try:
                 if getattr(args, "no_reissue", None) is not None:
                     self.not_again(store, dispatcher, args.no_reissue)
+                listed = getattr(args, "listed", None)
                 # 读者明确继续才重新数连败。没有要恢复的状态时不写空事件。
                 meta = store.get_book_meta()
                 if args.action in ("继续", "确认换服务", "确认补办") and (meta["run_state"] != "running" or meta["consecutive_failures"]
                         or store.conn.execute("SELECT 1 FROM work_orders WHERE status='pending' "
                                               "AND not_accepted_wait_started_at IS NOT NULL LIMIT 1").fetchone()):
-                    dispatcher.resume_book()
+                    dispatcher.resume_book(listed=listed)
+                elif listed is not None:
+                    dispatcher.check_list(listed)
                 if cm.current(store) is None:
                     self.read(store, dispatcher, go_on)
                 else:
@@ -1075,6 +1079,8 @@ class _App:
                 self.annotate(store, dispatcher, go_on)
             finally:
                 dispatcher.close()
+        except cm.StaleConfirmation as exc:
+            raise Halt(UNCONFIRMED, f"{exc}。") from exc
         except PdfRenderError as exc:
             raise Halt(BROKEN, f"原页图这一步停下了：{_plain(exc)}存下的图不能改，请换一个空文件夹重新开办。") from exc
         finally:
@@ -1917,7 +1923,7 @@ def book_status(store: BookStore, ledger: Path | None, config: FoundationConfig)
                   else "出网页" if not web["published"] or web["scope"] == e_store.TEXT_ONLY else "办完了"),
         "pages": pages, "images": sum(o.original_id.startswith("page_img_") for o in store.list_originals()),
         "steps": _steps(store, pages, config, seen.get("sealed"), seen.get("translated", False)),
-        "reissue_asked": len(reissue_asked(store.conn)), "moved": place.words(store),
+        "reissue_asked": len(unanswered.prompts(store.conn)), "reissue_kept": len(unanswered.kept(store.conn)), "moved": place.words(store),
         "sent": sent, "unconfirmed": unconfirmed, "waiting": {k: n for k, n in waiting.items() if n},
         "quota_waiting": api_pace.waiting_count(store),
         "money": {k: summary[k] for k in ("committed_micros", "settled_micros", "estimated_settled_micros",
@@ -2004,6 +2010,8 @@ def _progress_lines(store: BookStore, ledger: Path | None, config: FoundationCon
         lines.append(f"译者新报的名字（{status['new_names_note']}）：" + "、".join(f"{n['source']} → {n['translation']}" for n in status["new_names"]))
     if status["reissue_asked"]:
         lines.append(f"有 {status['reissue_asked']} 件等你定。" + unanswered_words(store).strip())
+    if status["reissue_kept"]:
+        lines.append(f"有 {status['reissue_kept']} 件没有回音的先留着，占着的照占。" + (unanswered_words(store).strip() if not status["reissue_asked"] else ""))
     if status["your_turn"] and not status["working"] and status["run_state"] == "running":
         lines.append(f"看单子请敲：\n{_command('开工单' if status['stage'] == front_desk.WAIT_START else '报价', folder)}")
     elif not status["working"] and (status["run_state"] != "running" or not status["web"]["published"]):

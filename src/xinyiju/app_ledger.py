@@ -387,7 +387,22 @@ def look_account(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
 def look_unknown(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
     with book_app.reading(_of_a_book(folder)) as store:
         money = pricing.money(store)
-        return {"unit": money.unit, "per": money.per, "items": uncertain_items(store)}
+        items = uncertain_items(store)
+        return {"unit": money.unit, "per": money.per, "items": items, "prompts": [i["attempt"] for i in items if i["prompt"]],
+                "kept": [i["attempt"] for i in items if i["choice"] == "kept"], "closed": unanswered.closed(store)}
+
+
+def _going(store: Any) -> dict[str, Any]:
+    """点继续会发哪几件；名额照这本书真开工时的那个数。"""
+    most = max(commission.at_once(store) or 0, DEFAULT_CONFIG.max_in_flight_orders)
+    return unanswered.go_on_list(store, most_out=most)
+
+
+def look_going(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
+    """继续以前看的清单：普通的、准许过的补发各几件、逐件是哪一件、最多另占多少。只看，不发，也不用掉准许。"""
+    with book_app.reading(_of_a_book(folder)) as store:
+        money = pricing.money(store)
+        return {"unit": money.unit, "per": money.per, "working": book_app.run_facts(store)["working"], **_going(store)}
 
 
 def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, Any]:
@@ -400,23 +415,56 @@ def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, A
         item, run = _decide(_of_a_book(folder), again, attempt, _token(ask))
     except (ValueError, commission.StaleConfirmation, sqlite3.Error) as exc:
         raise Refused(book_app._plain(exc), HTTPStatus.CONFLICT) from exc
-    said = {"attempt": attempt, "item": item}
+    said, others = {"attempt": attempt, "item": item, "going": None}, None  # 决定已经记下：清单取不出来，也不能说成没记上
+    try:
+        with book_app.reading(folder) as store:
+            going = _going(store)
+        said["going"] = {k: going[k] for k in ("counts", "hold", "later", "blocked", "words")}
+        others = sum(going["counts"].values()) - any(x["attempt"] == attempt for x in going["reissue"])
+    except (OSError, ValueError, sqlite3.Error, book_app.Halt):
+        pass
+    beside = "；同时会发的还有哪几件，现在取不出来，请看清单" if others is None else f"；原来就在等着的另外 {others} 件也会接着发" if others else ""
+    halt = f"。不过办到半路会停下：{said['going']['blocked']}" if said["going"] and said["going"]["blocked"] else ""
     if run["working"]:
         return {**said, "started": False, "words": "记下了，正在办的那个窗口会接着办。"}
     if not again:
         return {**said, "started": False, "words": "这一件不补发，记没办成。要接着办别的，点“继续办理”。"}
     if (run["stop_reason"] or "").startswith(("user_stop", "user_pause")):  # 读者自己叫停的书，不因为点了一件就整本开起来
-        return {**said, "started": False, "words": "记下了。书还停着，点“继续办理”以后才发这一件。"}
-    return {**said, **desk._start(ask["book"], "继续", [str(folder)]), "started": True, "words": "记下了，正在接着办。没有回音的里面，只补发这一件。"}
+        return {**said, "started": False, "words": "记下了，现在没有发。书还停着，点“继续办理”以后才发这一件" + beside + halt + "。"}
+    return {**said, **desk._start(ask["book"], "继续", [str(folder)]), "started": True, "words": "记下了，整本书正在接着办：先补发这一件" + beside + "，再照委托往下办" + halt + "。没有回音又没有准许的，一件也不补发。"}
 
 
 def keep_waiting(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
-    """“先留着”：什么都不写。占着的照占，也不会自动再发。"""
-    _of_a_book(folder)
-    return {"words": "先留着：不会自动再发，占着的照占；回件要是来了，照实更正。"}
+    """“先留着”：记下读者这样说过，不再为这一件提醒。不发，占着的照占；对不上这本书、这一件现在样子的，什么也不记。"""
+    from .workbench import Refused, _token
+
+    attempt = ask.get("attempt")
+    if not isinstance(attempt, str) or not attempt:
+        raise Refused("要先说是哪一次发送。")
+    token = _token(ask)
+    try:
+        with _deciding(_of_a_book(folder), DEFAULT_CONFIG) as dispatcher:
+            item = dispatcher.keep_waiting(attempt, token)
+    except (ValueError, commission.StaleConfirmation, sqlite3.Error) as exc:
+        raise Refused(book_app._plain(exc), HTTPStatus.CONFLICT) from exc
+    return {"attempt": attempt, "item": item, "words": "先留着：不会自动再发，占着的照占；回件要是来了，照实更正。以后还可以再来定。"}
 
 
-LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"account": look_account, "unknown": look_unknown, "money_guard": look_guard}
+def look_attempt(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
+    """某一次发送的账、传输经过和可以拷走的那一行。只看。"""
+    from .workbench import Refused
+
+    attempt = ask.get("attempt")
+    if not isinstance(attempt, str) or not attempt:
+        raise Refused("要先说是哪一次发送。")
+    with book_app.reading(_of_a_book(folder)) as store:
+        try:
+            return {"attempt": attempt, "unit": pricing.money(store).unit, **unanswered.told(store, attempt)}
+        except ValueError as exc:
+            raise Refused(f"{exc}。", HTTPStatus.NOT_FOUND) from exc
+
+
+LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"account": look_account, "unknown": look_unknown, "go_on_list": look_going, "attempt": look_attempt, "money_guard": look_guard}
 DO: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {
     "reissue": lambda desk, folder, ask: _do(desk, folder, ask, True), "decline_reissue": lambda desk, folder, ask: _do(desk, folder, ask, False),
     "keep_waiting": keep_waiting, "set_money_guard": set_guard}

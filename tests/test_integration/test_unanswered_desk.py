@@ -1,0 +1,111 @@
+"""工作台的入口连着真命令：看清单、准许、先留着、不补发，和离线服务实收的逐件对。预计 15 秒。"""
+
+from __future__ import annotations
+
+import json
+import time
+from unittest import mock
+
+from tests import f_book_runs as f
+from tests.test_integration import test_api_book as base
+from xinyiju import app_ledger, workbench
+
+
+class TestDeskAndCommand(base.ApiBookCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.book_dir = self.shelf / "混"
+        self.trouble = lambda r: "503" if r.process_name in ("seam_observe", "transcribe") else None
+        self.tell("委托", self.pdf, self.book_dir, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 2, code=3)
+        self.trouble = lambda r: None
+        self.desk = workbench.Desk(workbench.Shelf(self.shelf))
+        self.started: list[list[str]] = []
+        self.enterContext(mock.patch.object(workbench, "Job", self.job))
+        real = time.time
+        self.enterContext(mock.patch("time.time", lambda: real() + 300))  # 工作台照产品的两分钟算等到了头
+
+    def job(self, action, argv, secret=None):
+        self.started.append(argv)
+        return mock.Mock(action=action, running=False, facts=lambda: {"action": action, "running": False, "code": 0, "said": ""})
+
+    def ask(self, what: str, **more):
+        return self.desk.ask({"what": what, "book": "混", **more})
+
+    def do(self, action: str, **more):
+        return self.desk.do({"action": action, "book": "混", **more})
+
+    def test_the_desk_and_the_command_agree(self) -> None:
+        got = self.ask("unknown")
+        self.assertGreaterEqual(len(got["items"]), 3)
+        self.assertEqual((got["prompts"], got["kept"], got["closed"]), ([i["attempt"] for i in got["items"]], [], []))
+        first, second, *rest = got["items"]
+        sent, held = len(self.service.received), self.ask("account")["uncertain"]
+        self.assertEqual(self.desk.look("混")["reissue_asked"], len(got["items"]))
+
+        # 先留着：要码；只收起这一件；没发、没放额
+        with self.assertRaisesRegex(workbench.Refused, "确认码不对"):
+            self.do("keep_waiting", attempt=first["attempt"])
+        with self.assertRaises(workbench.Refused):
+            self.do("keep_waiting", attempt=first["attempt"], token=second["token"])
+        self.assertEqual(self.do("keep_waiting", attempt=first["attempt"], token=first["token"])["item"]["choice"], "kept")
+        got, seen = self.ask("unknown"), self.desk.look("混")
+        self.assertEqual((first["attempt"] in got["prompts"], got["kept"]), (False, [first["attempt"]]))
+        self.assertEqual((seen["reissue_asked"], seen["reissue_kept"], len(seen["unknown"])), (len(got["items"]) - 1, 1, len(got["items"])))
+        # 不补发：只结这一件，历史里可查
+        self.do("decline_reissue", attempt=rest[0]["attempt"], token=rest[0]["token"])
+        self.assertEqual([(c["attempt"], c["choice"]) for c in self.ask("unknown")["closed"]], [(rest[0]["attempt"], "declined")])
+        self.assertEqual((len(self.service.received), self.ask("account")["uncertain"]), (sent, held))
+
+        # 读者自己停着的时候准许：只记，不起窗口
+        self.tell("停止", self.book_dir, code=3)  # 停了；还有没收清的，照实说
+        before = len(self.started)
+        fresh = next(i for i in self.ask("unknown")["items"] if i["attempt"] == second["attempt"])
+        told = self.do("reissue", attempt=fresh["attempt"], token=fresh["token"])
+        self.assertEqual((told["started"], len(self.started), told["going"]["counts"]["reissue"]), (False, before, 1))
+        going = self.ask("go_on_list")
+        self.assertEqual([x["attempt"] for x in going["reissue"]], [second["attempt"]])
+        self.assertEqual(len(self.service.received), sent)
+
+        # 照清单继续：码传给命令；旧清单不开工
+        self.do("go_on", list=going["token"])
+        self.assertIn("--清单", self.started[-1])
+        self.assertIn(going["token"], self.started[-1])
+        self.assertIn("不一样了", self.tell("继续", self.book_dir, "--清单", "0" * 12, code=5))
+        self.assertEqual(len(self.service.received), sent)
+        self.tell("继续", self.book_dir, "--清单", going["token"], code=3)
+        gone = [json.loads(json.loads(r["body"])["messages"][0]["content"][0]["text"].split("\n")[1])["units"][0]["unit_id"] for r in self.service.received[sent:]]
+        self.assertEqual(gone, [x["units"][0] for x in (*going["reissue"], *going["ordinary"])])
+
+        # 逐件详情：服务方编号是对方给的，本地号不冒充
+        used = next(c for c in self.ask("unknown")["closed"] if c["attempt"] == second["attempt"])
+        facts = self.ask("attempt", attempt=used["successor"])["facts"]
+        self.assertRegex(facts["service_id"], r"^msg_off_\d+$")
+        self.assertEqual((facts["account"], facts["kind"], used["choice"], used["account"]), ("settled", "ok", "used", "uncertain_charged"))
+        self.assertEqual(self.ask("attempt", attempt=second["attempt"])["facts"]["kind"], "http_error")
+        with self.assertRaises(workbench.Refused):
+            self.ask("attempt", attempt="att_没有")
+
+    def test_what_is_said_after_a_yes(self) -> None:
+        """准许记下以后的回话：清单取不出来也说记下了；另外有几件，照清单数。"""
+        self.tell("停止", self.book_dir, code=3)
+        one, two, *_ = self.ask("unknown")["items"]
+        with mock.patch.object(app_ledger, "_going", side_effect=ValueError("读不出")):
+            told = self.do("reissue", attempt=one["attempt"], token=one["token"])
+        self.assertEqual((told["going"], told["words"][:4]), (None, "记下了，"))
+        self.assertEqual(f.rows(self.book_dir, "SELECT subject FROM decisions WHERE kind = '补发'"), [(one["attempt"],)])
+        told = self.do("reissue", attempt=two["attempt"], token=two["token"])
+        self.assertEqual(told["going"]["counts"]["reissue"], 2)
+        self.assertIn(f"另外 {told['going']['counts']['ordinary'] + 1} 件", told["words"])
+
+    def test_nothing_private_goes_out_with_the_details(self) -> None:
+        shown = json.dumps([self.ask("unknown"), self.ask("go_on_list"), self.desk.look("混")["unknown"]], ensure_ascii=False)
+        for secret in (*base.KEYS.values(), "x-api-key", "authorization", "upstream"):
+            self.assertNotIn(secret, shown)
+        for row in f.rows(self.book_dir, "SELECT detail_json FROM order_events WHERE event_type = 'wire_facts'"):
+            self.assertEqual(set(json.loads(row[0])) - {"stage", "kind", "elapsed_ms", "status", "declared", "received", "service_id", "service_id_from", "write_failed"}, set())
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

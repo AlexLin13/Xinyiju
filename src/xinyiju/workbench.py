@@ -249,7 +249,7 @@ class Desk:
             "name": name, "book_id": status["book_id"], "folder": str(folder), "exists": True, "jobs": jobs,
             "title": status["title"], "working": working, "halted": halted, "stage": status["stage"],
             "state": book_app._state_words(status), "pages": status["pages"], "images": status["images"],
-            "steps": status["steps"], "waiting": status["waiting"], "pulse": pulse, "sent": book_app._sent_words(status), "reissue_asked": status["reissue_asked"], "moved": status["moved"],
+            "steps": status["steps"], "waiting": status["waiting"], "pulse": pulse, "sent": book_app._sent_words(status), "reissue_asked": status["reissue_asked"], "reissue_kept": status["reissue_kept"], "moved": status["moved"],
             "short_of_money": halted and status["staged"] and status["stop_reason"] == "budget_exhausted", "money": {k: v / money.per for k, v in status["money"].items()},
             "account": account, "unknown": unknown, "plan": plan and {k: plan[k] for k in ("default", "processes", "second")},
             "sends_to": plans.sends_to(plan) if plan else [], "format": status["format"], "unit": money.unit,
@@ -392,7 +392,8 @@ class Desk:
                     raise Refused(_EXTERNAL_LEDGER, HTTPStatus.CONFLICT)
         if action == "go_on":
             cap = _text(ask, "cap")
-            return self._start(name, "继续", [str(folder), *_slow(ask), *_at_once(ask), *_code(ask), *([f"--上限={cap}"] if cap else []), *(["--不补发"] if ask.get("no_reissue") is True else []), *self._ledger_argv(name)])
+            return self._start(name, "继续", [str(folder), *_slow(ask), *_at_once(ask), *_code(ask), *([f"--上限={cap}"] if cap else []), *(["--不补发"] if ask.get("no_reissue") is True else []),
+                                             *(["--清单", _token({"token": ask["list"]})] if ask.get("list") is not None else []), *self._ledger_argv(name)])
         if action in ("accept_start", "accept_quote"):
             token, plan = _token(ask), app_connect.asked_plan(ask)
             start = action == "accept_start"

@@ -26,6 +26,7 @@ ABSURD = 600.0  # 说要等这么久以上的，当作没说
 LONGEST_TOLD = 300.0  # 对方说几时以后再来，至多照等这么久：和没受理的等待上限是同一个数
 STEP = 0.5  # 等的时候隔这么久看一次书停没停
 WAITING, WAITED = "rate_wait", "rate_wait_over"  # 记在书里，让另一个进程看进度时说得出在等
+WIRE = "wire_facts"  # 这一次发送断在哪一步、收了多少，和账分开记；看账的人用，不参与准不准发
 LIMITED = "rate_limited"  # 吃到 429 时对方说了几时以后再来，记下：读者点继续是另一个进程
 
 _DURATION = re.compile(r"(?:([0-9]+)h)?(?:([0-9]+)m(?!s))?(?:([0-9]+(?:\.[0-9]+)?)s)?(?:([0-9]+(?:\.[0-9]+)?)ms)?")
@@ -194,6 +195,21 @@ def note(store: Any, order_id: str, attempt_id: str, event: str, detail: dict[st
             store._append_event(conn, order_id=order_id, attempt_id=attempt_id, event_type=event, detail=detail, created_at=time.time())
     except Exception:  # noqa: BLE001
         pass
+
+
+_SERVICE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+
+
+def service_id(headers: dict[str, str], in_reply: str | None, secret: str) -> tuple[str | None, str | None]:
+    """对方给这一次请求的编号，和从哪里认来的；没有就是空的，绝不拿本地的发送号顶替。
+
+    anthropic 写在 request-id，openai 及兼容写在 x-request-id；标头里没有的，认回件里带的那一个。样子怪的、夹着钥匙的不收。
+    """
+    low = {str(k).lower(): v for k, v in headers.items()}
+    for value, source in ((low.get("request-id"), "header"), (low.get("x-request-id"), "header"), (in_reply, "reply")):
+        if isinstance(value, str) and _SERVICE_ID.fullmatch(value) and not value.startswith("att_") and secret not in value:
+            return value, source
+    return None, None
 
 
 def told_until(store: Any, connection: str, base: str) -> float:

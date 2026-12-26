@@ -15,8 +15,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Callable
 
-from . import book_app, bookshelf, commission, e_store, front_desk
-from .dispatch import reissue_asked
+from . import book_app, bookshelf, commission, e_store, front_desk, unanswered
 
 _DONE = "办完了"  # book_status 里的步骤名
 _BY_USER = ("user_stop", "user_pause")
@@ -159,7 +158,7 @@ def _kind(store: Any, run: dict[str, Any], running: bool, versions: list[str], j
     words = book_app._state_words(run)
     if run["working"] or running:
         return "working", words
-    if (asked := reissue_asked(store.conn)) and not (run["stop_reason"] or "").startswith(_BY_USER):
+    if (asked := unanswered.prompts(store.conn)) and not (run["stop_reason"] or "").startswith(_BY_USER):
         return "your_turn", f"有 {len(asked)} 件没有回音，等你逐件定"
     if run["run_state"] != "running":
         return "halted", words

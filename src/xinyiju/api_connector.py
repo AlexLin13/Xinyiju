@@ -352,26 +352,37 @@ class ApiConnector(ModelConnector):
             links.append(self._transport.open(fact))
             return links[0]
 
-        replied, limits, retry = False, {}, None
+        replied, limits, retry, facts = False, {}, None, {}
         try:
             got = deepseek.exchange(attempt, fact["label"], connect, gate, lambda link: link.begin(path, headers), body,
-                                    deepseek.total_seconds(bound.output_tokens), self._clock)
+                                    deepseek.total_seconds(bound.output_tokens), self._clock, facts)
             if not isinstance(got, ConnectorResponse):
                 replied = True
                 limits, retry = pace.read_headers(fact["protocol"], getattr(links[0], "headers", None) or {}, self._clock())
         finally:
             # 停办在写头以前跳出去的也要还票
             pacer.done(ticket, replied=replied, limits=limits)
+        heard = getattr(links[0], "headers", None) or {} if links else {}
         if isinstance(got, ConnectorResponse):
+            self._note_wire(request, facts, heard, None, secret)
             return got
         status, data, _ = got
         if status == 429:
             self._told_to_wait(pacer, fact, request, limits, retry)
         try:
             # 对方要是把钥匙抄回了回件里，进库以前抹掉
-            return self._read(request, fact, bound, status, data.replace(secret.reveal().encode(), b"[key]"))
+            response = self._read(request, fact, bound, status, data.replace(secret.reveal().encode(), b"[key]"))
         except Exception as exc:  # noqa: BLE001 - 已经发出去的，看不懂就是结果不明；异常的原话可能带着回件，不留
-            return deepseek.unsent(attempt, "no_response", f"收到的回件看不懂（{type(exc).__name__}）")
+            response = deepseek.unsent(attempt, "no_response", f"收到的回件看不懂（{type(exc).__name__}）")
+        if response.status != "ok":
+            facts.update(stage="check", kind="bad_reply" if status == 200 else "http_error")
+        self._note_wire(request, {**facts, "status": status, "received": len(data)}, heard, response.provider_request_id, secret)
+        return response
+
+    def _note_wire(self, request: ConnectorRequest, facts: dict[str, Any], headers: dict[str, str], in_reply: str | None, secret: Secret) -> None:
+        """这一次的传输经过记进书里。只有步骤、类别和几个数，没有请求、回件和异常里的字；记不下不耽误收件和记账。"""
+        number, source = pace.service_id(headers, in_reply, secret.reveal())
+        pace.note(self._store, request.order_id, request.attempt_id, pace.WIRE, {**facts, "service_id": number, "service_id_from": source})
 
     # --- 每分钟额度 ---
 
