@@ -232,7 +232,7 @@ class TestRealBookOnTheDesk(DeskCase):
         self.assertEqual(self.started[-1][2:], ["--不补发"])
 
         # 外壳上算“等你决定”；工作台看得到逐件和账，点头只记这一件，再点一次不添第二条
-        self.assertEqual([(b["kind"], b["state"]) for b in desk_host.status(self.desk)], [("your_turn", "有 1 件没有回音，等你逐件定")])
+        self.assertEqual([(b["kind"], b["state"]) for b in desk_host.status(self.desk)], [("your_turn", "有 1 件未收到有效响应，等你逐件决定")])
         with mock.patch("time.time", lambda: now[0]):  # 钟拨到发出一千秒以后
             (item,) = self.desk.ask({"what": "unknown", "book": "真"})["items"]
             self.assertEqual((item["order"], item["can_reissue"], item["again"] == item["reserved"]), ("sc_book", True, True), item["why_not"])

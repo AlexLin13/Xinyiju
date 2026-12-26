@@ -320,8 +320,8 @@ class TestTheDesk(WorkbenchCase):
         self.assertEqual(workbench._split_why("书里写着 #停在：list 这几个字。"), ("书里写着 #停在：list 这几个字。", ""))
 
     def test_amounts_are_typed_the_way_the_page_takes_them(self) -> None:
-        self.assertEqual([book_app._amount(x) for x in ("800K", "2.5M", "1,000,000", "80万", "1.2345万", "2000000")], ["800K", "2.5M", "1000000", "800000", "12345", "2000000"])
-        for bad in ("10,00", "1,0000", "0", "0万", "万", "-5", "1.5元"):
+        self.assertEqual([book_app._amount(x) for x in ("800K", "2.5M", "1,000,000", "1，000", "80万", "1.2345万", " 85317 Token ")], ["800K", "2.5M", "1000000", "1000", "800000", "12345", "85317"])
+        for bad in ("", "10,00", "1,0000", "1,000,00", "0", "0万", "万", "-5", "1.5元", "1e6", "1K万", "12345678901234", "Token"):
             with self.subTest(bad), self.assertRaises(argparse.ArgumentTypeError):
                 book_app._amount(bad)
 

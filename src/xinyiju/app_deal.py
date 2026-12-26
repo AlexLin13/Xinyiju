@@ -25,7 +25,7 @@ from .page_images import PdfRenderError, open_pdf_info
 OPENING, DEAL, QUOTE = "opening", "deal", "quote"
 _REASONS = {"single_send_refused": "对方拒绝回答", "single_send_truncated": "回件写到一半断了", "single_send_incomplete": "有的段没有交回来，或者交回来的不合格",
             "single_send_not_accepted": "对方没有受理，没有占用", "single_send_unavailable": "这条连接现在发不出去，没有占用",
-            "single_send_uncertain": "没有回音，对方可能已经收费，按最高的先记着"}
+            "single_send_uncertain": "未收到有效响应，对方可能已经收费，按最高的先记着"}
 
 
 # --- 命令：试译 ---
@@ -481,7 +481,7 @@ def _stop_view(offer: dict[str, Any], granted: int) -> dict[str, Any]:
     low, high = spent + est["低"], spent + est["高"]
     warn = [f"上限 {cap:,} 比累计约要用到的 {low:,} 还低，多半办到一半就停下问你"] if cap < low else \
         [f"上限 {cap:,} 低于高的那一头 {high:,}，书难一些就会停下问你"] if cap < high else []
-    halts = ["上限不够发下一件", "有一件没有回音，或者连着几件没办成"]
+    halts = ["上限不够发下一件", "有一件未收到有效响应，或者连着几件没办成"]
     halts += [*(f"不符合：{x}" for x in front_desk.CONDITIONS), *([] if offer["chosen"]["缺口照做"] else ["交书前有没抄出来、没译成的"]), "交书前有没对校、没校完的"] if to_book \
         else ["定完名，出正式报价"]
     return {"token": offer["token"], "money": offer["money"], "can_sign": not offer["why_not"], "why_not": offer["why_not"], "cost": tokens.cost(est, offer["rates"].get), "split": est["分列"], "steps": _steps(offer["plan"], est),

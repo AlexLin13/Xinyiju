@@ -8,7 +8,7 @@ from unittest import mock
 from tests import api_wires as w
 from tests.money_books import ANTHROPIC, HOLD, PRICE, SONNET, Guarded
 from tests.test_dispatch.test_token_gate import GOOD, OPENAI, Ledger
-from xinyiju import connections, deepseek, workbench
+from xinyiju import app_ledger, connections, deepseek, workbench
 from xinyiju import money_guard as mg
 from xinyiju import plan as plans
 from xinyiju import unanswered
@@ -32,6 +32,18 @@ class WhatTheDeskPolls(Ledger):
         self.one(disp)
         pulse = workbench._pulse(store)
         self.assertEqual((pulse["task"]["sent_at"], pulse["task"]["heard_at"], pulse["heard_at"]), (self.now, None, heard))
+
+    def test_lost_and_guessed_items_are_counted_apart(self) -> None:
+        """没有回件的一件，有回件却没报用量、按最高暂记的一件，报得清楚的一件：两个数各是一，不互相算进去。"""
+        store = self.book()
+        self.assertEqual([app_ledger.account(store, each=False)["money"][k] for k in ("uncertain_items", "estimated_items")], [0, 0])
+        disp = self.dispatcher(store, w.ApiWire(TimeoutError(), w.openai(GOOD, usage="null"), w.openai(GOOD)))
+        for n in range(3):
+            self.order(disp, f"tl_{n}")
+            self.one(disp)
+        states = [tuple(r) for r in store.conn.execute("SELECT accounting_state, cost_estimated FROM send_attempts ORDER BY rowid")]
+        self.assertEqual(states, [("uncertain_charged", 0), ("settled", 1), ("settled", 0)])
+        self.assertEqual([app_ledger.account(store, each=False)["money"][k] for k in ("uncertain_items", "estimated_items")], [1, 1])
 
     def test_what_was_signed_and_no_longer_holds(self) -> None:
         """签过以后调价：照型号说出来；改回来就没有了。没变的时候每秒来问，不重核。"""

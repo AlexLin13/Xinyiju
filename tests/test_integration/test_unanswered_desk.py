@@ -135,6 +135,61 @@ class TestDeskAndCommand(base.ApiBookCase):
         self.assertNotIn(book_app.WHY_LINE, seen["said"])
         self.assertEqual((f.rows(self.book_dir, "SELECT budget_limit_micros FROM book_meta"), len(self.service.received)), (cap, sent))
 
+    def test_the_command_line_sees_the_list_first(self) -> None:
+        """命令行批准以后指去看清单；看不写、不发；照印出来的那一句办得成，中间多批准一件就不认。"""
+        self.tell("停止", self.book_dir, code=3)
+        one, two, *_ = self.ask("unknown")["items"]
+        said = self.tell("补发", self.book_dir, "--件", one["attempt"], "--码", one["token"], code=0)
+        look = f.spoken_args(said.splitlines()[-1])
+        self.assertEqual((look[0], look[2:]), ("继续", ["--看"]))
+        traces = "SELECT (SELECT COUNT(*) FROM order_events), (SELECT COUNT(*) FROM decisions), (SELECT run_state FROM book_meta), (SELECT budget_limit_micros FROM book_meta)"
+        before, sent = f.rows(self.book_dir, traces), len(self.service.received)
+        shown = self.tell(*look, code=0)
+        self.assertEqual((f.rows(self.book_dir, traces), len(self.service.received)), (before, sent))
+        self.assertIn("你准许过的补发 1 件", shown)
+        self.assertIn(one["attempt"], shown)
+        old = f.spoken_args(shown.splitlines()[-1])
+        self.do("reissue", attempt=two["attempt"], token=two["token"])
+        self.tell(*old, code=5)
+        self.assertEqual(len(self.service.received), sent)
+        more = f.spoken_args(self.tell(*look, "--上限", "4M", code=0).splitlines()[-1])  # 连上限一起看的，带码的那一句也带着上限
+        self.assertEqual(more[more.index("--上限") + 1], "4000000")
+        self.assertIn("一起写", self.tell(*look, "--清单", "0" * 12, code=2))
+        self.tell(*f.spoken_args(self.tell(*look, code=0).splitlines()[-1]), code=3)
+        self.assertGreaterEqual(len(self.service.received), sent + 2)
+
+    def test_the_page_must_show_the_list_before_paying(self) -> None:
+        for ask in ({}, {"cap": "4M"}, {"no_reissue": True}):
+            with self.subTest(ask), self.assertRaisesRegex(workbench.Refused, "继续清单") as caught:
+                self.do("go_on", **ask)
+            self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(self.started, [])
+        self.do("go_on", list=self.ask("go_on_list")["token"])
+        self.assertEqual(len(self.started), 1)
+
+    def test_a_stop_just_before_it_goes_on_is_heard(self) -> None:
+        """书停着，继续已经拿到书锁、还没解开，另一窗口点停止：那边的清单对不上，一件不发，原来的原因不改。没人在办时再点停止，什么也不写。"""
+        self.tell("停止", self.book_dir, code=3)
+        facts = "SELECT run_state, stop_reason, (SELECT COUNT(*) FROM order_events WHERE event_type = 'book_stopped') FROM book_meta"
+        ((state, reason, stops),) = f.rows(self.book_dir, facts)
+        self.tell("停止", self.book_dir, code=3)
+        self.assertEqual(f.rows(self.book_dir, facts), [(state, reason, stops)])
+
+        real, sent = book_app._App.dispatcher, len(self.service.received)
+
+        def leave(seconds: float) -> None:
+            raise KeyboardInterrupt  # 另一窗口不等这边收完
+
+        def late(app, store, connector):
+            self.assertEqual(f.command("停止", self.book_dir, seams=book_app.Seams(sleep=leave))[0], book_app.HALTED)
+            return real(app, store, connector)
+
+        for n, (listed, code) in enumerate(((True, 5), (False, 3)), start=1):
+            more = ("--清单", self.ask("go_on_list")["token"]) if listed else ()
+            with self.subTest(listed), mock.patch.object(book_app._App, "dispatcher", late):
+                self.tell("继续", self.book_dir, *more, code=code)
+            self.assertEqual((f.rows(self.book_dir, facts), len(self.service.received)), ([(state, reason, stops + n)], sent))
+
     def test_what_is_said_after_a_yes(self) -> None:
         """准许记下以后的回话：清单取不出来也说记下了；另外有几件，照清单数。"""
         self.tell("停止", self.book_dir, code=3)

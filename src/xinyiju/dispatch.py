@@ -1795,6 +1795,15 @@ class BookDispatcher:
 
     # --- 没受理、连接不可用、结果不明与查询 ---
 
+    @staticmethod
+    def _already_let_go_in_tx(conn: sqlite3.Connection, attempt_id: str) -> bool:
+        """占额早已放掉的（补发还没出门，原件先到，撤回了）：收场已经办过，不再办第二次，不然会把办好的单子又改回待派。"""
+        row = conn.execute("SELECT accounting_state FROM send_attempts WHERE attempt_id = ?", (attempt_id,)).fetchone()
+        if row is None or row[0] != "released":
+            return False
+        conn.execute("UPDATE send_attempts SET outcome = 'late_archived', response_processed = 1 WHERE attempt_id = ? AND outcome = 'received_unprocessed'", (attempt_id,))
+        return True
+
     def _handle_not_accepted_in_tx(
         self,
         conn: sqlite3.Connection,
@@ -1804,7 +1813,9 @@ class BookDispatcher:
         *,
         now: float,
     ) -> None:
-        """对方明说没受理：不算次数、当即放掉占额、回到待派、超时则全书暂停。"""
+        """对方明说没受理：不算次数、当即放掉占额、回到待派、超时则全书暂停。单子已经有了交代的，只放占额。"""
+        if self._already_let_go_in_tx(conn, att["attempt_id"]):
+            return
         safe_detail = _strip_local_paths(
             response.error_message or response.error_code or "not_accepted"
         )
@@ -1823,6 +1834,8 @@ class BookDispatcher:
             """,
             (now, now, safe_detail, att["attempt_id"]),
         )
+        if order["status"] in TERMINAL_ORDER_STATUSES:
+            return
         if order["single_send"]:
             self._finalize_order_in_tx(conn, order["order_id"], status="failed", reason="single_send_not_accepted", now=now)
             return
@@ -1917,7 +1930,9 @@ class BookDispatcher:
         *,
         now: float,
     ) -> None:
-        """点名连接确认不可用：放掉占额、停下说明，绝不改用另一条连接。"""
+        """点名连接确认不可用：放掉占额、停下说明，绝不改用另一条连接。单子已经有了交代的，不动它。"""
+        if self._already_let_go_in_tx(conn, att["attempt_id"]):
+            return
         safe_detail = _strip_local_paths(
             response.error_message or response.error_code or "connector_unavailable"
         )
@@ -1950,11 +1965,11 @@ class BookDispatcher:
             """
             UPDATE work_orders
             SET status = 'pending', split_parts_json = ?, updated_at = ?
-            WHERE order_id = ?
+            WHERE order_id = ? AND status NOT IN ('completed', 'failed', 'voided')
             """,
             (split_parts_json, now, order["order_id"]),
         )
-        if order["single_send"]:
+        if order["single_send"] and order["status"] not in TERMINAL_ORDER_STATUSES:
             self._finalize_order_in_tx(conn, order["order_id"], status="failed", reason="single_send_unavailable", now=now)
         stop_msg = _strip_local_paths(
             f"connector_unavailable:{response.error_code or response.error_message or 'unavailable'}"
@@ -1988,7 +2003,9 @@ class BookDispatcher:
         error_detail: str,
         now: float,
     ) -> None:
-        """进入结果不明：按最高可能费用落账不退额；若本次为补发则补发机会已用。"""
+        """进入结果不明：按最高可能费用落账不退额；若本次为补发则补发机会已用。早已撤回、占额放掉的不再改成不明。"""
+        if self._already_let_go_in_tx(conn, attempt_id):
+            return
         safe_error_detail = _strip_local_paths(error_detail)
         conn.execute(
             """
@@ -2270,7 +2287,7 @@ class BookDispatcher:
             decision, new = decisions.record(conn, decisions.REISSUE, attempt, token, detail)
             if decision.used_for is not None:
                 raise commission.StaleConfirmation("这一条准许已经用过了。什么都没有动")
-            if new or found["choice"] == "kept":  # 留着以后又准许：最后说的算
+            if new or found["choice"] == "kept" or attempt in unanswered.asked(conn):  # 留着以后、重新问过以后又准许：最后说的算，哪怕码和先前那次一样
                 self.store._append_event(conn, order_id=found["order"], attempt_id=attempt, event_type=unanswered.AGREED,
                                          detail=detail, created_at=self._now())
             self._question_answered_in_tx(conn)
@@ -2384,7 +2401,8 @@ class BookDispatcher:
             selected_conn_name = meta["selected_connector_name"]
             connector = self._get_selected_connector() if reissue_rows or pending_rows else None
             # 查不到结果、又不许盲重发的连接：只有读者对这一个发送号点过“再付一次”的才补发。点继续不算。
-            held = set(unanswered.kept(conn)) if reissue_rows else set()  # 准许作废以后又说先留着的，旧准许不能再算数
+            # 准许作废以后又说先留着的、又重新问过还没有再准许的（换走型号又换回来，码会碰巧一样），旧准许都不能再算数
+            held = {*unanswered.kept(conn), *unanswered.asked(conn)} if reissue_rows else set()
             unasked = [r for r in reissue_rows if (r["uncertain_attempt_id"] in held or decisions.unused(conn, decisions.REISSUE, r["uncertain_attempt_id"]) is None)
                        and connector.reissue_question(int(r["uncertain_reserved"]), "") is not None]
             waiting = {r["uncertain_attempt_id"] for r in unasked}

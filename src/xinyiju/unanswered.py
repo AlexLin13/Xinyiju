@@ -161,11 +161,12 @@ def items(store: Any, *, now: float | None = None, wait_seconds: float = DEFAULT
     if not rows:
         return []
     now, link, money = time.time() if now is None else now, connector or _reckoner(store), pricing.money(store)
-    left, held = store.recompute_summary()["remaining_micros"], set(kept(store.conn))
-    return [_item(store, registry, row, link, money, left, now - float(row["sent_at"]), wait_seconds, row["attempt_id"] in held) for row in rows]
+    left, held, open_ = store.recompute_summary()["remaining_micros"], set(kept(store.conn)), set(asked(store.conn))
+    return [_item(store, registry, row, link, money, left, now - float(row["sent_at"]), wait_seconds, row["attempt_id"] in held, row["attempt_id"] in open_) for row in rows]
 
 
-def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pricing.Money, left: int, age: float, wait: float, held: bool) -> dict[str, Any]:
+def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pricing.Money, left: int, age: float, wait: float, held: bool, open_: bool) -> dict[str, Any]:
+    """held 是读者说先留着的，open_ 是问过以后还没有（重新）准许的：换走型号又换回来，码会碰巧一样，先前那次准许也不能跟着回来。"""
     attempt_id, reserved, ready = row["attempt_id"], int(row["reserved_max_cost_micros"]), age >= wait
     asks = link is not None and link.reissue_question(reserved, "") is not None
     again, why, bound = _again(store, registry, row, link, attempt_id)
@@ -185,7 +186,7 @@ def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pri
         why = "金额保护里剩的钱不够再占这一件，要补发得先加金额" if dear.short else dear.why
     can, code = why is None, token(store, attempt_id, model=row["model_name"], reserved=reserved, again=again)
     said_yes = decisions.unused(store.conn, decisions.REISSUE, attempt_id)
-    granted = said_yes is not None and said_yes.token == code and not held
+    granted = said_yes is not None and said_yes.token == code and not held and not open_
     choice = "kept" if held else "approved" if granted else "stale" if said_yes is not None else "none"
     may = ready and asks  # 没等到头、连接会自己查清的，都还轮不到读者定
     over = bool(row["single_send"]) or int(row["reissue_used"]) == 1  # 不能再补发了，等到头自己记没办成，不催

@@ -429,6 +429,10 @@ class Desk:
                 if _missing_ledger(store, self._ledger(name, store)):
                     raise Refused(_EXTERNAL_LEDGER, HTTPStatus.CONFLICT)
         if action == "go_on":
+            if ask.get("list") is None:  # 真要付费的，先看过件数和对象才发；样书不花真钱，照旧
+                with book_app.reading(folder) as store:
+                    if pricing.by_token(store):
+                        raise Refused("请先看过继续清单，确认这次会发哪几件，再继续。没有发送。", HTTPStatus.CONFLICT)
             cap = _text(ask, "cap")
             return self._start(name, "继续", [str(folder), *_slow(ask), *_at_once(ask), *_code(ask), *([f"--上限={cap}"] if cap else []), *(["--不补发"] if ask.get("no_reissue") is True else []),
                                              *(["--清单", _token({"token": ask["list"]})] if ask.get("list") is not None else []), *self._ledger_argv(name)])
