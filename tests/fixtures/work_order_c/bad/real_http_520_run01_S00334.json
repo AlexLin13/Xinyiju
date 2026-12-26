@@ -1,0 +1,8 @@
+{
+  "source_tag": "一次真实故障的记录（run01_S00334），只留网关出错的情形，没有接口地址和请求编号",
+  "http_status": 520,
+  "connector_status": "no_response",
+  "error_code": "HTTP_520",
+  "error_message": "网关出错 HTTP 520，没有回件",
+  "expected_handling": "照没有回音办：记结果不明、按最高费用落账、等到上限补发一次，不许一次就判没办成"
+}

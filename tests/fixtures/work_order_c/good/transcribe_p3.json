@@ -1,0 +1,117 @@
+{
+  "blocks": [
+    {
+      "label": "b1",
+      "role": "略过",
+      "text": "82",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b2",
+      "role": "略过",
+      "text": "THE DECLINE AND FALL",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b3",
+      "role": "正文",
+      "text": "navigation of the Red Sea. In the markets of Saana and Merab, in the harbors of Oman and Aden, the camels of the Koreishites were laden with a precious cargo of aromatics; a supply of corn and manufactures was purchased in the fairs of Bostra and Damascus; the lucrative exchange diffused plenty and riches in the streets of Mecca; and the noblest of her sons united the love of arms with the profession of merchandise.[[注:20]]",
+      "pos": "上部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b4",
+      "role": "正文",
+      "text": "The perpetual independence of the Arabs has been the theme of praise among strangers and natives; and the arts of controversy transform this singular event into a prophecy and a miracle, in favor of the posterity of Ismael.[[注:21]] Some exceptions, that can neither be dismissed nor eluded, render this mode of reasoning as indiscreet as it is superfluous; the kingdom of Yemen has been successively subdued by the Abyssinians, the Persians, the sultans of Egypt,[[注:22]] and the Turks;[[注:23]] the holy cities of Mecca and Medina have repeatedly bowed under a Scythian tyrant; and the Roman province of Arabia[[注:24]] embraced the peculiar wilderness in which",
+      "pos": "中部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "S002_前",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b5",
+      "role": "原注",
+      "text": "Mirum dict【此处识别不清晰】 ex innumeris populis pars æqua in commerciis aut in latrociniis degit, (Plin. Hist. Nat. vi. 32.) See Sale’s Koran, Sura. cvi. p. 50【此处识别不清晰】. Pocock, Specimen, p. 2. D’Herbelot, Bibliot. Orient. p. 361. Prideaux’s Life of Mahomet, p. 5. Gagnier, Vie de Mahomet, tom. i. p. 72, 120, 126, &c.",
+      "pos": "下部",
+      "note_no": "20",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b6",
+      "role": "原注",
+      "text": "A nameless doctor (Universal Hist. vol. xx. octavo edition) has formally demonstrated the truth of Christianity by the independence of the Arabs. A critic, besides the exceptions of fact, might dispute the meaning of the text, (Gen. xvi. 12,) the extent of the application, and the foundation of the pedigree.[[注:*]]",
+      "pos": "下部",
+      "note_no": "21",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b7",
+      "role": "原注",
+      "text": "It was subdued, A. D. 1173, by a brother of the great Saladin, who founded a dynasty of Curds or A【此处识别不清晰】bites, (Guignes, Hist. des Huns, tom. i. p. 425. D’Herbelot, p. 477.)",
+      "pos": "下部",
+      "note_no": "22",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b8",
+      "role": "原注",
+      "text": "By the lieutenant of Soliman I. (A. D. 153【此处识别不清晰】) and Selim II., (1568.) See Cantemir’s Hist. of the Othman Empire, p. 201, 221. The pacha, who resided at Saana, commanded twenty-one beys; but no revenue was ever remitted to the Porte, (Marsigli, Stato Militare dell Imperio Ottomanno, p. 124,) and the Turks were expelled about the year 1630, (Niebuhr, p. 167, 168.)",
+      "pos": "下部",
+      "note_no": "23",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b9",
+      "role": "原注",
+      "text": "Of the Roman province, under the name of Arabia and the third Palestine, the principal cities were Bostra and Petra, which dated their æra from the year 105, when they were subdued by Palma, a lieutenant of Trajan, (Dion. Cassius, l. lxviii.) Petra was the capital of the Nabathæans; whose name is derived from the eldest of the sons of Ismael, (Gen. xxv. 12, &c., with the Commentaries of Jerom,",
+      "pos": "下部",
+      "note_no": "24",
+      "head_stamp": "",
+      "tail_stamp": "S003_前",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b10",
+      "role": "原注",
+      "text": "See note 3 to chap. xlvi. The latter point is probably the least contestable of the three. — M.",
+      "pos": "下部",
+      "note_no": "*",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    }
+  ],
+  "blank": false,
+  "zoom_request": null,
+  "seam_doubts": []
+}

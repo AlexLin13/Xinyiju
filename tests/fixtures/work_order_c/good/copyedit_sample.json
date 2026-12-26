@@ -1,0 +1,14 @@
+{
+  "doubts": [
+    {
+      "segment_id": "U0001",
+      "quote": "重演自己曾做过的事",
+      "issue": "原文 do but what they have already done in their own case 带有“不过如此”的限定语气，建议改成“不过是照搬他们在自己身上做过的事”"
+    },
+    {
+      "segment_id": "U0002",
+      "quote": "",
+      "issue": "漏译了后半句的让步关系"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "decisions": [
+    {
+      "doubt_ids": ["Q1", "Q2"],
+      "action": "改字",
+      "target_unit_id": "U0003",
+      "quote": "like a good Mussulman and fatelist",
+      "replacement": "like a good Mussulman and fatalist",
+      "reason": "两页对校均指向同一处拼写抄错，原页印作 fatalist"
+    }
+  ]
+}

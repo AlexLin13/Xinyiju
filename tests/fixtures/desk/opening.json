@@ -1,0 +1,686 @@
+{
+ "kind": "opening",
+ "token": "de6b8e4f11e3",
+ "can_sign": false,
+ "why_not": [
+  "先写这一次累计最多准用多少 Token"
+ ],
+ "name": "我自己的书.pdf",
+ "pages": 5,
+ "format": "pdf",
+ "allowed": [
+  1,
+  2,
+  3,
+  4,
+  5
+ ],
+ "trial": {
+  "count": 2,
+  "pages": [
+   1,
+   2
+  ],
+  "words": "试第 1、2 页"
+ },
+ "sends_to": [
+  {
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "models": [
+    "see-1"
+   ]
+  }
+ ],
+ "plan": {
+  "default": "anthropic-1/see-1",
+  "processes": {},
+  "second": ""
+ },
+ "steps": [
+  {
+   "step": "识书",
+   "part": "前期",
+   "count": [
+    2,
+    2
+   ],
+   "tokens": [
+    14667,
+    14667
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "看接缝",
+   "part": "读页",
+   "count": [
+    3,
+    4
+   ],
+   "tokens": [
+    13338,
+    17784
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "照录",
+   "part": "读页",
+   "count": [
+    2,
+    2
+   ],
+   "tokens": [
+    11918,
+    11918
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "先看原页",
+   "part": "读页",
+   "count": [
+    2,
+    2
+   ],
+   "tokens": [
+    8028,
+    8028
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "对着底本核",
+   "part": "读页",
+   "count": [
+    2,
+    2
+   ],
+   "tokens": [
+    13654,
+    13654
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "读页复看",
+   "part": "读页",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    18949,
+    18949
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  }
+ ],
+ "may_see": {
+  "pages": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "scout_first": 2,
+  "scout_more": 3,
+  "words": "要认书，先看 2 页，至多还可翻看 3 页，都在准许的范围里。核对接缝会看相邻页，也可能放大局部。同一页会送不止一次，次数已经算在里面"
+ },
+ "early": {
+  "low": 80554,
+  "high": 85000,
+  "likely": 82777,
+  "words": "约 80.55K–85K Token",
+  "money": {
+   "known": false,
+   "complete": false,
+   "words": "没填 anthropic-1/see-1 的输入价和输出价，算不出总钱数",
+   "lacking": [
+    {
+     "model": "anthropic-1/see-1",
+     "what": [
+      "输入价",
+      "输出价"
+     ]
+    }
+   ],
+   "by_model": [
+    {
+     "model": "anthropic-1/see-1",
+     "input": [
+      75797,
+      80107
+     ],
+     "output": [
+      4757,
+      4893
+     ],
+     "rates": {},
+     "currency": "USD",
+     "lacking": [
+      "输入价",
+      "输出价"
+     ],
+     "subtotal": null
+    }
+   ],
+   "totals": {}
+  },
+  "example": {
+   "input": "4",
+   "output": "20",
+   "words": "约 $0.40–$0.42",
+   "note": "按例价算一遍：每百万入 $4、出 $20。2026-12-25 设计算例，未核本服务价格"
+  }
+ },
+ "early_split": {
+  "固定": [
+   19638,
+   20748
+  ],
+  "随页": [
+   41967,
+   45303
+  ],
+  "词表重复": [
+   0,
+   0
+  ],
+  "改稿": [
+   18949,
+   18949
+  ],
+  "附项": [
+   0,
+   0
+  ]
+ },
+ "try_translate": {
+  "on": false,
+  "cost": {
+   "low": 6500,
+   "high": 13000,
+   "likely": 9750,
+   "words": "约 6.5K–13K Token",
+   "money": {
+    "known": false,
+    "complete": false,
+    "words": "没填 anthropic-1/see-1 的输入价和输出价，算不出总钱数",
+    "lacking": [
+     {
+      "model": "anthropic-1/see-1",
+      "what": [
+       "输入价",
+       "输出价"
+      ]
+     }
+    ],
+    "by_model": [
+     {
+      "model": "anthropic-1/see-1",
+      "input": [
+       5500,
+       11000
+      ],
+      "output": [
+       1000,
+       2000
+      ],
+      "rates": {},
+      "currency": "USD",
+      "lacking": [
+       "输入价",
+       "输出价"
+      ],
+      "subtotal": null
+     }
+    ],
+    "totals": {}
+   },
+   "example": {
+    "input": "4",
+    "output": "20",
+    "words": "约 $0.04–$0.08",
+    "note": "按例价算一遍：每百万入 $4、出 $20。2026-12-25 设计算例，未核本服务价格"
+   }
+  },
+  "limit": 64000,
+  "sends": 1,
+  "words": "再试译试读页里能独立读完的段，最多发一次",
+  "why": [
+   "名字还没有定，正式办的时候可能要再译一遍",
+   "按相似的两页推算，长段、图片和不同的型号会变",
+   "没有完整的一段就不发，照样看照录",
+   "坏了、缺了都不自动再试"
+  ]
+ },
+ "whole": {
+  "low": 273445,
+  "high": 302848,
+  "likely": 288147,
+  "words": "约 273.45K–302.85K Token",
+  "money": {
+   "known": false,
+   "complete": false,
+   "words": "没填 anthropic-1/see-1 的输入价和输出价，算不出总钱数",
+   "lacking": [
+    {
+     "model": "anthropic-1/see-1",
+     "what": [
+      "输入价",
+      "输出价"
+     ]
+    }
+   ],
+   "by_model": [
+    {
+     "model": "anthropic-1/see-1",
+     "input": [
+      249864,
+      277033
+     ],
+     "output": [
+      23581,
+      25815
+     ],
+     "rates": {},
+     "currency": "USD",
+     "lacking": [
+      "输入价",
+      "输出价"
+     ],
+     "subtotal": null
+    }
+   ],
+   "totals": {}
+  },
+  "example": {
+   "input": "4",
+   "output": "20",
+   "words": "约 $1.47–$1.62",
+   "note": "按例价算一遍：每百万入 $4、出 $20。2026-12-25 设计算例，未核本服务价格"
+  }
+ },
+ "whole_split": {
+  "固定": [
+   66297,
+   66297
+  ],
+  "随页": [
+   109570,
+   109614
+  ],
+  "词表重复": [
+   13442,
+   13244
+  ],
+  "改稿": [
+   39764,
+   61223
+  ],
+  "附项": [
+   44372,
+   52470
+  ]
+ },
+ "whole_steps": [
+  {
+   "step": "识书",
+   "part": "前期",
+   "count": [
+    2,
+    2
+   ],
+   "tokens": [
+    14667,
+    14667
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "看接缝",
+   "part": "读页",
+   "count": [
+    4,
+    4
+   ],
+   "tokens": [
+    17784,
+    17784
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "照录",
+   "part": "读页",
+   "count": [
+    5,
+    5
+   ],
+   "tokens": [
+    29795,
+    29795
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "先看原页",
+   "part": "读页",
+   "count": [
+    5,
+    5
+   ],
+   "tokens": [
+    20070,
+    20070
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "对着底本核",
+   "part": "读页",
+   "count": [
+    7,
+    7
+   ],
+   "tokens": [
+    47789,
+    47789
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "读页复看",
+   "part": "读页",
+   "count": [
+    1,
+    2
+   ],
+   "tokens": [
+    18949,
+    37898
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": true
+  },
+  {
+   "step": "通书",
+   "part": "读页",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    6400,
+    6400
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "定名",
+   "part": "定名",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    9849,
+    9581
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "翻译",
+   "part": "译校",
+   "count": [
+    3,
+    3
+   ],
+   "tokens": [
+    14574,
+    14534
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "译文校对",
+   "part": "译校",
+   "count": [
+    3,
+    3
+   ],
+   "tokens": [
+    16252,
+    15988
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "译文复看",
+   "part": "译校",
+   "count": [
+    2,
+    3
+   ],
+   "tokens": [
+    6983,
+    10263
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "改名复看",
+   "part": "译校",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    4134,
+    4046
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "整段重译",
+   "part": "译校",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    15902,
+    15638
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "通读",
+   "part": "译校",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    6925,
+    7525
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "注释统筹",
+   "part": "附项",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    11584,
+    12726
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "写注",
+   "part": "附项",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    8919,
+    11991
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "写导读",
+   "part": "附项",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    10050,
+    9962
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "注释导读复审",
+   "part": "附项",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    12819,
+    16191
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  }
+ ],
+ "whole_words": "整本办完的粗估，含前面这一步；不进这一次的上限",
+ "unknown": [
+  "字的疏密：现在只知道页数",
+  "图说、注释、名字各有多少"
+ ],
+ "cap": {
+  "granted": 0,
+  "asked": null,
+  "suggest": 250000,
+  "spent": 0,
+  "will_be": 0,
+  "words": "建议 250K，只替你填进格里，再确认才算数"
+ },
+ "stop": "试读",
+ "stop_words": "这一次只准办到试读结束，办完停下给你看",
+ "before_words": "原书仍在本机。按下同意发送以前，不会把书交出去。",
+ "money_notes": [
+  "缓存读写、阶梯价、按图或者按次另收的费、抵扣和优惠都没有算进去，这些条件不明的，以各家账单为准",
+  "价改了只影响往后，已经发出的照当时记下的价"
+ ],
+ "words": [
+  "开书先办前期（识书，试读 2 页）：约 80.55K 到 85K Token，最坏每件都重办、都写满，约 724.61K。办完停下给你看，你点头才往下办",
+  "5 页整本办完粗估 273.45K 到 302.85K Token，含前面这一步，两项附项都算在内。这个数很粗：现在只知道页数，按平常和图说、名字、毛病都多两种情形估，字的疏密还不知道，字比样本密一倍，随页的那几项也跟着翻倍。读过试读页会照实际再估",
+  "建议上限 250K Token，只管到试读结束，不含往下办的。实际扣费看供应商"
+ ]
+}

@@ -1,0 +1,95 @@
+{
+  "blocks": [
+    {
+      "label": "b1",
+      "role": "略过",
+      "text": "OF THE ROMAN EMPIRE.",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b2",
+      "role": "略过",
+      "text": "83",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b3",
+      "role": "正文",
+      "text": "Ismael and his sons must have pitched their tents in the face of their brethren. Yet these exceptions are temporary or local; the body of the nation has escaped the yoke of the most powerful monarchies: the arms of Sesostris and Cyrus, of Pompey and Trajan, could never achieve the conquest of Arabia; the present sovereign of the Turks [[注:25]] may exercise a shadow of jurisdiction, but his pride is reduced to solicit the friendship of a people, whom it is dangerous to provoke, and fruitless to attack. The obvious causes of their freedom are inscribed on the character and country of the Arabs. Many ages before Mahomet,[[注:26]] their intrepid valor had been severely felt by their neighbors in offensive and defensive war. The patient and active virtues of a soldier are insensibly nursed in the habits and discipline of a pastoral life. The care of the sheep and camels is abandoned to the women of the tribe; but the martial youth, under the banner of the emir, is ever on horseback, and in the field, to practise the exercise of the bow, the javelin, and the cimeter. The long memory of their independence is the firmest pledge of its perpetuity, and succeeding generations are animated to prove their descent, and to maintain their inheritance. Their domestic feuds are suspended on the approach of a common enemy; and in their last hostilities against the Turks, the caravan of Mecca was attacked and pillaged by fourscore thousand of the confederates. When they advance to battle, the hope of victory is in the front; in the rear, the assurance of a retreat. Their",
+      "pos": "上部",
+      "note_no": "",
+      "head_stamp": "S002_后",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b4",
+      "role": "原注",
+      "text": "Le Clerc, and Calmet.)[[注:*]] Justinian relinquished a palm country of ten days’ journey to the south of Ælah, (Procop. de Bell. Persic. l. i. c. 19,) and the Romans maintained a centurion and a custom-house, (Arrian in Periplo Maris Erythræi, p. 11, in Hudson, tom. i.,) at a place (【此处识别不清晰】 κώμη, Pagus Albus, Hawara) in the territory of Medina, (D’Anville, Mémoire sur l’Egypte, p. 243.) These real possessions, and some naval inroads of Trajan, (Peripl. p. 14, 15,) are magnified by history and medals into the Roman conquest of Arabia.",
+      "pos": "下部",
+      "note_no": "",
+      "head_stamp": "S003_后",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b5",
+      "role": "原注",
+      "text": "Niebuhr (Description de l’Arabie, p. 302, 303, 329—331) affords the most recent and authentic intelligence of the Turkish empire in Arabia.[[注:†]]",
+      "pos": "下部",
+      "note_no": "25",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b6",
+      "role": "原注",
+      "text": "Diodorus Siculus (tom. ii. l. xix. p. 390—393, edit. Wesseling) has clearly exposed the freedom of the Nabathæan Arabs, who resisted the arms of Antigonus and his son.",
+      "pos": "下部",
+      "note_no": "26",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b7",
+      "role": "原注",
+      "text": "On the ruins of Petra, see the travels of Messrs. Irby and Mangles, and of Leon de Laborde. — M.",
+      "pos": "下部",
+      "note_no": "*",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b8",
+      "role": "原注",
+      "text": "Niebuhr’s, notwithstanding the multitude of later travellers, maintains its ground, as the classical work on Arabia. — M.",
+      "pos": "下部",
+      "note_no": "†",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    }
+  ],
+  "blank": false,
+  "zoom_request": null,
+  "seam_doubts": []
+}

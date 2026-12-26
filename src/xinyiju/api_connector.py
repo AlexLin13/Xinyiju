@@ -1,0 +1,462 @@
+"""新书的那一条连接，名叫 api。型号写成“连接号/型号名”，连到哪里、什么写法、装得下多少，只认书里带的服务说明。
+
+账上的整数是 Token：占额＝这一次输入上界＋输出封顶；实记＝对方报的输入（含缓存读写）＋输出（含思考）。
+发送次序、停办的闸、写头以前算没发、以后说不清一律结果不明，都和旧的 DeepSeek 连接走同一段（deepseek.exchange）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import socket
+import time
+from contextlib import AbstractContextManager, nullcontext
+from typing import Any, Callable
+from urllib.parse import urlsplit
+
+from . import api_pace as pace
+from . import api_protocols as protocols
+from . import connections, deepseek, money_guard, pricing
+from .connector import (
+    Bound,
+    CannotSend,
+    ConnectorQueryResult,
+    ConnectorRequest,
+    ConnectorResponse,
+    ModelConnector,
+    ModelLimits,
+    refusal,
+)
+from .credentials import KeyProblem, Secret
+from .page_images import slimmer_png
+from .registry import PROCESS_REGISTRY
+
+NAME = "api"
+_HEADER = "这次要办的单位（units）和材料（materials）："
+# 每道工序回件大约写多少（报价那张表里的预计数）：只拿来估这一件要吃掉多少每分钟额度，不管占额
+_EXPECTED_OUT = {process: out for process, _, _, out in pricing._SIZES.values()}
+
+
+class ApiTransport:
+    """照服务说明的地址连：https 校验证书；http 只许本机回环。不跟跳转，不看代理设置，不自己重试。"""
+
+    def open(self, fact: dict[str, Any]) -> "ApiLink":
+        url = urlsplit(connections.normalize_base(fact["base"]))
+        if url.scheme == "https":
+            connection: http.client.HTTPConnection = http.client.HTTPSConnection(
+                url.hostname, url.port or 443, timeout=deepseek.CONNECT_SECONDS, context=deepseek.tls_context())
+        else:
+            connection = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=deepseek.CONNECT_SECONDS)
+        connection.set_debuglevel(0)
+        connection.connect()
+        # 一次性回话的写法要等对方全写完才有第一个字，几分钟没有动静是常事；免得路上的设备当成闲置掐断
+        connection.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        return ApiLink(connection)
+
+
+class ApiLink(deepseek.Link):
+    def begin(self, method_path: str, headers: dict[str, str]) -> None:
+        self._post(method_path, headers)
+
+
+# --- 发出以前算的 ---
+
+
+def _room(process_name: str, step_no: int, units: list[Any], context: dict[str, Any]) -> tuple[int, int]:
+    load = deepseek.load_of(process_name, units, context)
+    return deepseek.max_tokens(process_name, step_no, load), deepseek.least_tokens(process_name, step_no, load)
+
+
+def _size(fact: dict[str, Any], texts: list[str], parts: int, sizes: list[Any], room: int, least: int) -> dict[str, Any]:
+    """这一件的几个数，和装不下是哪一种（装得下的是空）。派工、报价预核都走这里。"""
+    images = len(sizes)
+    protocols.need(fact, bool(images))
+    seeing = bool(fact.get("sees_images"))
+    pictures = sum(protocols.image_bound(fact, s) for s in sizes) if seeing else 0
+    output, sent = protocols.output_bound(fact, room), sum(map(deepseek.fit_tokens, texts)) + pictures
+    limits = ModelLimits(fact["context_tokens"], fact["max_output_tokens"], seeing)
+    kind, words = refusal(limits, output_tokens=output, images=images, least_tokens=least, input_tokens=sent) or ("", "")
+    return {"input": sent, "text_room": room, "output": output, "least": least, "images": images, "input_bound": protocols.text_bound(texts, parts) + pictures,
+            "context": limits.context_tokens, "max_output": limits.max_output_tokens, "kind": kind, "why": words}
+
+
+def _check(fact: dict[str, Any], texts: list[str], parts: int, sizes: list[Any], room: int, least: int) -> tuple[int, int]:
+    """装得下、看得了、写得完就交回（输入上界，输出封顶），不然抛 CannotSend。"""
+    found = _size(fact, texts, parts, sizes, room, least)
+    if found["kind"]:
+        raise CannotSend(found["why"])
+    return found["input_bound"], found["output"]
+
+
+def _instructions(process_name: str, step_no: int) -> str:
+    if process_name not in PROCESS_REGISTRY.list_names():
+        return ""
+    return PROCESS_REGISTRY.build_format_instructions(process_name, step_no=step_no)
+
+
+def measure(fact: dict[str, Any], process_name: str, units: list[Any], materials: dict[str, Any], *,
+            step_no: int = 1, images: int = 0) -> dict[str, Any]:
+    """不发件、不要钥匙，把这一件的几个数全量出来，和 bound() 同一套算法。型号说明不齐的抛 CannotSend。
+
+    input 是照估的输入，output 是要留的回件（思考关不掉的连思考），input_bound 是计费输入的硬上界；
+    input_bound + output 就是占额。kind 写装不下是哪一种（图片、输出、总长、最低写量），装得下是空的。
+    """
+    wire = [u.to_wire_dict() if hasattr(u, "to_wire_dict") else u for u in units]
+    given = deepseek.wire_materials(process_name, wire, materials)  # 照真发出去的写法量，译名表省写过的照省写的
+    texts = [f"{_instructions(process_name, step_no)}{deepseek.more_words(deepseek.spoken(process_name), wire, given)}\n{deepseek._RULES}",
+             f"{_HEADER}\n{deepseek._dumps({'units': wire, 'materials': given})}"]
+    room, least = _room(process_name, step_no, wire, materials)
+    return _size(fact, texts, 1 + 2 * images, [None] * images, room, least)
+
+
+def capacity_problem(fact: dict[str, Any], process_name: str, units: list[Any], materials: dict[str, Any], *,
+                     step_no: int = 1, images: int = 0) -> str | None:
+    """能办交回空，不然交回说给读者听的话。"""
+    try:
+        return measure(fact, process_name, units, materials, step_no=step_no, images=images)["why"] or None
+    except CannotSend as exc:
+        return str(exc)
+
+
+def bound_before(fact: dict[str, Any], process_name: str, units: list[Any], materials: dict[str, Any], *,
+                 step_no: int = 1, images: int = 0) -> Bound:
+    """交回这一件要占多少；不带图的和真发那一刻算的是同一个数。装不下的抛 CannotSend。"""
+    got = measure(fact, process_name, units, materials, step_no=step_no, images=images)
+    if got["kind"]:
+        raise CannotSend(got["why"])
+    return Bound(got["input_bound"], got["output"], got["input_bound"] + got["output"])
+
+
+def largest_bound(fact: dict[str, Any], process_name: str) -> int | None:
+    """这道工序一件小活（材料是空的、不带图）发一次大约占多少 Token，给建议上限用。缺容量的交回空。"""
+    if protocols.missing(fact, False):
+        return None
+    output = protocols.output_bound(fact, deepseek.max_tokens(process_name))
+    texts = [f"{_instructions(process_name, 1)}\n{deepseek._RULES}", _HEADER]
+    return protocols.text_bound(texts, 1) + min(output, fact["max_output_tokens"])
+
+
+def _png_size(head: bytes) -> tuple[int, int] | None:
+    if not head.startswith(deepseek._KINDS[0][0]) or len(head) < 24:
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+class ApiConnector(ModelConnector):
+    """一次只办一件；各家都查不到历史请求，query 永远如实说不知道。
+
+    key(服务事实) 交回这条连接、这个地址的钥匙；services(书库) 交回 {型号引用: 服务事实}（含历史版本里有过的）；
+    rates(型号引用) 交回当时的费率或空。
+    """
+
+    can_twin = True
+
+    def __init__(self, *, key: Callable[[dict[str, Any]], Secret | None],
+                 services: Callable[[Any], dict[str, dict[str, Any]]],
+                 rates: Callable[[str], dict[str, Any] | None],
+                 transport: Any = None, clock: Callable[[], float] = time.time,
+                 sleep: Callable[[float], None] = time.sleep, gates: dict | None = None,
+                 heard: Callable[[dict[str, Any], str], None] = lambda fact, verdict: None) -> None:
+        self._heard = heard  # 对方认不认这把钥匙，照实说给本机的连接状态；只有结论，没有原文
+        self._sleep, self._gates = sleep, pace.GATES if gates is None else gates
+        self._key, self._services, self._rates = key, services, rates
+        self._transport = transport or ApiTransport()
+        self._clock = clock
+        self._store: Any = None
+        self._slimmed: dict[str, bytes | None] = {}
+
+    @property
+    def name(self) -> str:
+        return NAME
+
+    def bind_book(self, store: Any) -> None:
+        self._store = store
+
+    def twin(self, store: Any) -> "ApiConnector":
+        made = type(self)(key=self._key, services=self._services, rates=self._rates,
+                          transport=self._transport, clock=self._clock, sleep=self._sleep, gates=self._gates, heard=self._heard)
+        made.bind_book(store)
+        return made
+
+    def _fact(self, ref: str) -> dict[str, Any]:
+        """书里这个引用的服务说明。样子不对、给读者看的域名和实际地址对不上的，一个字也不发。"""
+        fact = None if self._store is None else self._services(self._store).get(ref)
+        if fact is None:
+            raise CannotSend(f"这本书里没有“{ref}”这个型号的服务说明，没有发送。请给本书换一次型号确认单")
+        try:
+            good = (fact["protocol"] in connections.PROTOCOLS and connections.normalize_base(fact["base"]) == fact["base"]
+                    and fact["host"] == connections.host_of(fact["base"]) and isinstance(fact["label"], str)
+                    and connections.split_ref(ref) == (fact["connection"], fact["model"]))
+        except (KeyError, TypeError, ValueError):
+            good = False
+        if not good:
+            raise CannotSend(f"这本书里“{ref}”的服务说明对不上（型号、地址或接收域名），没有发送。请给本书换一次型号确认单")
+        return fact
+
+    def limits(self, model: str) -> ModelLimits | None:
+        try:
+            fact = self._fact(model)
+        except CannotSend:
+            return None
+        known = (fact.get("context_tokens"), fact.get("max_output_tokens"), fact.get("sees_images"))
+        return None if None in known else ModelLimits(*known)
+
+    def service(self, model: str) -> dict[str, Any] | None:
+        """给连接起的叫法不影响回件，不算在里面；程序自己外加的那几句话和思考字段算。"""
+        try:
+            fact = self._fact(model)
+        except CannotSend:
+            return None
+        ways = json.dumps([deepseek.OUR_WAY, _HEADER, protocols.thinking(fact)[0]], ensure_ascii=False, sort_keys=True)
+        return {**{k: v for k, v in fact.items() if k not in ("label", "basis")}, "wrap": hashlib.sha256(ways.encode()).hexdigest()[:16]}
+
+    def rates(self, model: str) -> dict[str, Any] | None:
+        return self._rates(model)
+
+    def _secret(self, fact: dict[str, Any]) -> Secret:
+        try:
+            secret = self._key(fact)
+        except KeyProblem as exc:
+            raise CannotSend(f"{exc}。没有发送") from None
+        if secret is None:
+            raise CannotSend(f"{fact['label']}（{fact['host']}）现在没有钥匙。请先在工作台的“服务与钥匙”里填上，再接着办。看进度不用钥匙")
+        return secret
+
+    def _compose(self, request: ConnectorRequest) -> tuple[str, list[Any]]:
+        registered = set() if self._store is None else {r[0] for r in self._store.conn.execute("SELECT original_id FROM originals")}
+        return deepseek.compose(request, registered)
+
+    def bound(self, request: ConnectorRequest) -> Bound:
+        return self._bound(self._fact(request.model_name), request)
+
+    def measure(self, request: ConnectorRequest) -> Bound:
+        return self._measure(self._fact(request.model_name), request)
+
+    def _bound(self, fact: dict[str, Any], request: ConnectorRequest, expected: dict[str, int] | None = None) -> Bound:
+        """expected 给了的，顺手填上这一件大约要吃掉的每分钟额度（预计口径，不是占额那个最坏数）。"""
+        if deepseek.broken_ceiling(self._store, NAME):
+            raise CannotSend("先前有一件的用量超过了发出以前算的最高数，算上限的办法靠不住了，这本书不再用真连接发。"
+                             "再点继续也不会发，要等程序换了算法。请把书夹留着交给修程序的人看；看进度、自己动手改书、出网页都不受影响")
+        self._secret(fact)
+        return self._measure(fact, request, expected)
+
+    def _measure(self, fact: dict[str, Any], request: ConnectorRequest, expected: dict[str, int] | None = None) -> Bound:
+        system, parts = self._compose(request)
+        texts = [system, *(p for p in parts if isinstance(p, str))]
+        sizes = self._look(fact, [p for p in parts if isinstance(p, deepseek.Picture)], sum(6 * len(t) for t in texts))
+        room, least = _room(request.process_name, request.step_no, request.wire_units_dicts(), request.step_context)
+        most, output = _check(fact, texts, len(parts), sizes, room, least)
+        if expected is not None:
+            pictures = sum(protocols.image_bound(fact, s) for s in sizes) if sizes else 0
+            sent = sum(map(deepseek.fit_tokens, texts)) + pictures
+            back = min(output, _EXPECTED_OUT.get(request.process_name, 1500))
+            expected.update(requests=1, tokens=sent + back, input_tokens=sent, output_tokens=back)
+        return Bound(most, output, most + output)
+
+    def _look(self, fact: dict[str, Any], pictures: list[Any], total: int) -> list[tuple[int, int] | None]:
+        """占额以前照登记的大小和文件开头核每张图，交回各自的宽高。超了就停，不缩图。真字节发的时候再核一遍。"""
+        protocol = fact["protocol"]
+        limit_one, limit_all = protocols.MAX_IMAGE[protocol], protocols.MAX_BODY[protocol]
+        edge = deepseek.MAX_EDGE_WHEN_MANY if len(pictures) >= deepseek.MANY_IMAGES else deepseek.MAX_EDGE
+        if protocol == "anthropic":
+            edge = 2000 if len(pictures) > 20 else 8000
+        sizes: list[tuple[int, int] | None] = []
+        for p in pictures:
+            row = self._store.conn.execute("SELECT rel_path, size_bytes FROM originals WHERE original_id = ?",
+                                           (p.original_id,)).fetchone()
+            size = 4 * ((int(row["size_bytes"]) + 2) // 3)
+            if size > limit_one and (slim := self._slim(p.original_id, limit_one)) is not None:
+                size = 4 * ((len(slim) + 2) // 3)
+            total += size
+            if size > limit_one:
+                raise CannotSend(f"{p.words}有 {size / 1024 / 1024:.1f} 兆，超过 {fact['label']} 一张图能收的 "
+                                 f"{limit_one // 1024 // 1024} 兆，没有发送，也没有缩图")
+            try:
+                with (self._store.book_dir / row["rel_path"]).open("rb") as f:
+                    head = f.read(32)
+            except OSError:
+                head = b""  # 丢了的，派工发出以前会逐个核出来
+            if head and deepseek._kind_of(head) is None:
+                raise CannotSend(f"{p.words}不是能发的图片格式，没有发送")
+            found = _png_size(head)
+            if found and max(found) > edge:
+                raise CannotSend(f"{p.words}的边长超过 {edge} 像素，没有发送，也没有缩图")
+            sizes.append(found)
+        if total > limit_all:
+            raise CannotSend(f"这一步的图加起来有 {total // 1024 // 1024} 兆，超过一次能发的 {limit_all // 1024 // 1024} 兆，"
+                             "没有发送，也没有缩图。请缩小这次办的范围")
+        return sizes
+
+    def _slim(self, original_id: str, limit: int) -> bytes | None:
+        """这家嫌大的图，换一份像素不少、字节少的来发；存着的原图不动。同一张图发前核一次、发时用一次，只压一遍。"""
+        if original_id not in self._slimmed:
+            try:
+                data = self._store.read_original_bytes(original_id)
+            except Exception:  # noqa: BLE001 - 丢了坏了的，派工发出以前会逐个核出来
+                return None
+            if len(self._slimmed) >= 8:
+                self._slimmed.pop(next(iter(self._slimmed)))
+            self._slimmed[original_id] = slimmer_png(data, limit * 3 // 4)
+        return self._slimmed[original_id]
+
+    def reissue_question(self, reserved_micros: int, why: str) -> str:
+        return (f"有一件发出去以后没有收到能用的回件（{why.rstrip('。')}）。对方办没办、收没收费，查不到，所以没有自动重发；"
+                f"用量先按最高的 {reserved_micros} 个 Token 记着。光点继续不会补发它：是同意再付一次、只补发这一件，还是不补发，要你对着这一件单独定")
+
+    # --- 发 ---
+
+    def _body(self, fact: dict[str, Any], request: ConnectorRequest, output: int) -> bytes:
+        system, parts = self._compose(request)
+        loaded: list[Any] = []
+        for p in parts:
+            if isinstance(p, str):
+                loaded.append(p)
+                continue
+            data = self._store.read_original_bytes(p.original_id)  # 自带校验值核对
+            if 4 * ((len(data) + 2) // 3) > (limit := protocols.MAX_IMAGE[fact["protocol"]]):
+                data = self._slim(p.original_id, limit) or data
+            kind = deepseek._kind_of(data)
+            if kind is None:
+                raise CannotSend(f"{p.words}不是能发的图片格式，没有发送")
+            loaded.append((kind, data))
+        body = protocols.encode(fact, system, loaded, output)
+        if money_guard.current(self._store) and (extra := protocols.unpriced(body)):
+            raise CannotSend(f"请求里带了占额没有算进去的计费项（{'、'.join(extra)}），开着金额保护，没有发送。这是程序的毛病，请把书夹留着交给修程序的人看")
+        if len(body) > protocols.MAX_BODY[fact["protocol"]]:
+            raise CannotSend(f"这一步的材料有 {len(body) // 1024 // 1024} 兆，超过一次能发的大小，没有发送")
+        return body
+
+    def send(self, request: ConnectorRequest) -> ConnectorResponse:
+        return self.send_guarded(request, nullcontext())
+
+    def send_guarded(self, request: ConnectorRequest, gate: AbstractContextManager[None]) -> ConnectorResponse:
+        attempt, expected = request.attempt_id, {}
+        try:
+            fact = self._fact(request.model_name)  # 只取这一次：发和收认同一份
+            bound = self._bound(fact, request, expected)
+            if why := money_guard.stray(self._store, attempt, bound):
+                raise CannotSend(why)
+            secret = self._secret(fact)
+            body = self._body(fact, request, bound.output_tokens)
+            path = protocols.path(fact)
+            headers = {**protocols.headers(fact, secret.reveal()), "Content-Length": str(len(body)), "Connection": "close"}
+        except CannotSend as exc:
+            return deepseek.unsent(attempt, "connector_unavailable", str(exc))
+        except Exception as exc:  # noqa: BLE001 - 图读不出、库忙：还没有发，放额停下
+            return deepseek.unsent(attempt, "connector_unavailable", f"拼请求时出错（{type(exc).__name__}），没有发送")
+        pacer, ticket = self._wait_turn(fact, request, expected)
+        links: list[Any] = []
+
+        def connect() -> Any:
+            links.append(self._transport.open(fact))
+            return links[0]
+
+        replied, limits, retry = False, {}, None
+        try:
+            got = deepseek.exchange(attempt, fact["label"], connect, gate, lambda link: link.begin(path, headers), body,
+                                    deepseek.total_seconds(bound.output_tokens), self._clock)
+            if not isinstance(got, ConnectorResponse):
+                replied = True
+                limits, retry = pace.read_headers(fact["protocol"], getattr(links[0], "headers", None) or {}, self._clock())
+        finally:
+            # 停办在写头以前跳出去的也要还票
+            pacer.done(ticket, replied=replied, limits=limits)
+        if isinstance(got, ConnectorResponse):
+            return got
+        status, data, _ = got
+        if status == 429:
+            self._told_to_wait(pacer, fact, request, limits, retry)
+        try:
+            # 对方要是把钥匙抄回了回件里，进库以前抹掉
+            return self._read(request, fact, bound, status, data.replace(secret.reveal().encode(), b"[key]"))
+        except Exception as exc:  # noqa: BLE001 - 已经发出去的，看不懂就是结果不明；异常的原话可能带着回件，不留
+            return deepseek.unsent(attempt, "no_response", f"收到的回件看不懂（{type(exc).__name__}）")
+
+    # --- 每分钟额度 ---
+
+    def _wait_turn(self, fact: dict[str, Any], request: ConnectorRequest, expected: dict[str, int]) -> tuple[pace.Gate, int]:
+        """写请求头以前在小闸前等着。等着的时候书停了就不等了，接着走到停办那道闸，照发前取消放额。"""
+        pacer = pace.gate_for(self._gates, fact["connection"], fact["base"])
+        store, attempt, waited = self._store, request.attempt_id, []
+        pacer.hold_until(pace.told_until(store, fact["connection"], fact["base"]))
+
+        def stopped() -> bool:
+            return store is not None and store.get_book_meta()["run_state"] != "running"
+
+        def waiting(seconds: float) -> None:
+            waited.append(seconds)
+            pace.note(store, request.order_id, attempt, pace.WAITING, {"seconds": round(seconds, 1)})
+
+        ticket = pacer.admit(fact["model"], expected, clock=self._clock, sleep=self._sleep, stopped=stopped, waiting=waiting)
+        if waited:
+            pace.note(store, request.order_id, attempt, pace.WAITED, {})
+        return pacer, ticket
+
+    def _told_to_wait(self, pacer: pace.Gate, fact: dict[str, Any], request: ConnectorRequest,
+                      limits: dict[str, Any], retry: float | None) -> None:
+        """429 带了 retry-after 或者用光的那种额度几时回满的，记下：读者点继续以后先等到那时候再发。"""
+        now = self._clock()
+        spent = [reset for left, reset, _ in limits.values() if left == 0]
+        until = min(now + retry if retry is not None else max(spent, default=0.0), now + pace.LONGEST_TOLD)
+        if until > now:
+            pacer.hold_until(until)
+            pace.note(self._store, request.order_id, request.attempt_id, pace.LIMITED,
+                      {"connection": fact["connection"], "base": fact["base"], "until": until})
+
+    def _read(self, request: ConnectorRequest, fact: dict[str, Any], bound: Bound, status: int, data: bytes) -> ConnectorResponse:
+        attempt, who = request.attempt_id, fact["label"]
+        if verdict := _verdict(status, data):
+            self._heard(fact, verdict)
+        if status != 200:
+            if status in _REFUSED or 300 <= status < 400:
+                if protocols.refusal_in_doubt(data):
+                    return deepseek.unsent(attempt, "no_response",
+                                           f"{who} 返回了自相矛盾或状态不明的错误（状态 {status}），说不清这一件办没办")
+                words = who + " " + _REFUSED.get(status, f"要求转到别的地址（状态 {status}），没有跟过去，也没有办。请核对接口地址")
+                return deepseek.unsent(attempt, "connector_unavailable", words)
+            if status == 429:
+                return deepseek.unsent(attempt, "no_response", f"{who} 限流（状态 429），未能确认这一件办没办，保留占额，不自动重发。"
+                                       "接着办以前可以把同时发几件调小")
+            return deepseek.unsent(attempt, "no_response", f"{who} 出了故障或未证明未受理（状态 {status}），说不清这一件办没办")
+        reply = protocols.decode(fact, data)
+        if reply.problem:
+            return ConnectorResponse(attempt, "no_response", error_message=f"{who}：{reply.problem}",
+                                     provider_request_id=reply.request_id)
+        try:
+            rates = self._rates(request.model_name)
+        except Exception:  # noqa: BLE001 - 费率只供参考，读不出不能耽误收件
+            rates = None
+        usage: dict[str, Any] = {"来源": f"{who} 回件报的用量", "原始": reply.raw_usage, "费率": rates}
+        total = None
+        if reply.counts is None:
+            usage["来源"] = f"用量账据不可信（{reply.why}），先按最高记"
+        else:
+            sent = reply.counts["input"] + reply.counts["cache_read"] + reply.counts["cache_write"]
+            total = sent + reply.counts["output"]
+            usage.update(reply.counts, total=total)
+            if sent > bound.input_tokens or reply.counts["output"] > bound.output_tokens:
+                usage[deepseek.BROKEN] = deepseek.BOUND_RULES  # 照实记账，和回件一起存下；以后就不再发
+        return ConnectorResponse(attempt, "ok", raw_text=reply.text, refused=reply.refused, truncated=reply.truncated,
+                                 usage=usage, actual_cost_micros=total, provider_request_id=reply.request_id)
+
+    def query(self, attempt_id: str, provider_request_id: str | None = None) -> ConnectorQueryResult:
+        return ConnectorQueryResult(attempt_id, "unknown")
+
+
+def _verdict(status: int, data: bytes) -> str:
+    """这次回话说明这把钥匙怎样；说明不了的是空的。"""
+    if status == 401:
+        return "expired" if b"expired" in data.lower() else "refused"
+    return {200: "ok", 403: "no_access", 404: "no_access"}.get(status, "")
+
+
+_REFUSED = {  # 对方明说没有办，再发也一样：停下说明。话是固定的，不引对方的原文
+    400: "说这次请求的写法或者材料不对，没有办（状态 400）。请核对型号名和接口写法；重发没有用",
+    401: "不认这把钥匙（状态 401）：填错了，或者已经作废。请换一把钥匙再接着办",
+    402: "账户的余额不够，这一件没有办（状态 402）。请到对方平台看余额；充值或者换钥匙都由你自己办，办好的部分都在",
+    403: "说这把钥匙没有权限（状态 403）。请换一把钥匙或者换型号",
+    404: "说没有这个接口或者型号（状态 404），没有办。请核对接口地址和型号名",
+    413: "说这一件的材料太大（状态 413），没有办。请缩小这次办的页的范围",
+    422: "说这次请求的写法或者材料不对，没有办（状态 422）。请核对型号名和接口写法；重发没有用",
+}

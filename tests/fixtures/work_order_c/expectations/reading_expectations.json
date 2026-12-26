@@ -1,0 +1,190 @@
+{
+  "source_tag": "手写，先于程序写成，不从样本或程序结果反推",
+  "pdf_original": {
+    "rel_path": "originals/薄线_五页.pdf",
+    "sha256": "c5e01ba8fa4d1716151ef2409ca7c078e986ba721d4a128a1c90ae518957bfc9",
+    "page_count": 5
+  },
+  "seams_expected": [
+    {
+      "boundary_id": "p1_p2",
+      "fixture": "good/seam_observe_p1_p2.json",
+      "source_tag": "模型真实回复原文（run01_S00003）",
+      "expected_count": 1,
+      "expected_seams": [
+        {
+          "seam_id": "S001",
+          "prev_page": "p1",
+          "next_page": "p2",
+          "prev_role": "正文",
+          "next_role": "正文",
+          "join_mode": "去掉连字符直接接",
+          "prev_block_label": "b5",
+          "next_block_label": "b3"
+        }
+      ]
+    },
+    {
+      "boundary_id": "p2_p3",
+      "fixture": "good/seam_observe_p2_p3.json",
+      "source_tag": "手写",
+      "expected_count": 0,
+      "expected_seams": []
+    },
+    {
+      "boundary_id": "p3_p4",
+      "fixture": "good/seam_observe_p3_p4.json",
+      "source_tag": "模型真实回复原文（run01_S00008，它把 Calmet 认成 Calnet，照留）",
+      "expected_count": 2,
+      "expected_seams": [
+        {
+          "seam_id": "S002",
+          "prev_page": "p3",
+          "next_page": "p4",
+          "prev_role": "正文",
+          "next_role": "正文",
+          "join_mode": "加一个空格接",
+          "prev_block_label": "b4",
+          "next_block_label": "b3"
+        },
+        {
+          "seam_id": "S003",
+          "prev_page": "p3",
+          "next_page": "p4",
+          "prev_role": "原注",
+          "next_role": "原注",
+          "join_mode": "加一个空格接",
+          "prev_block_label": "b9",
+          "next_block_label": "b4"
+        }
+      ]
+    },
+    {
+      "boundary_id": "p4_p5",
+      "fixture": "good/seam_observe_p4_p5.json",
+      "source_tag": "手写",
+      "expected_count": 0,
+      "expected_seams": []
+    }
+  ],
+  "pages_expected": [
+    {
+      "page_id": "p1",
+      "ground_truth_file": "ground_truth/甲_答案.json",
+      "ground_truth_page_id": "甲_p02",
+      "fixture": "good/transcribe_p1.json",
+      "expected_blank": false,
+      "expected_block_count": 5,
+      "expected_labels": ["b1", "b2", "b3", "b4", "b5"],
+      "expected_stamps": {
+        "b5": {"head_stamp": "", "tail_stamp": "S001_前"}
+      },
+      "expected_belongs_to": {},
+      "expected_boxes": {},
+      "expected_note_refs": []
+    },
+    {
+      "page_id": "p2",
+      "ground_truth_file": "ground_truth/甲_答案.json",
+      "ground_truth_page_id": "甲_p03",
+      "fixture": "good/transcribe_p2.json",
+      "expected_blank": false,
+      "expected_block_count": 6,
+      "expected_labels": ["b1", "b2", "b3", "b4", "b5", "b6"],
+      "expected_stamps": {
+        "b3": {"head_stamp": "S001_后", "tail_stamp": ""}
+      },
+      "expected_belongs_to": {},
+      "expected_boxes": {},
+      "expected_note_refs": []
+    },
+    {
+      "page_id": "p3",
+      "ground_truth_file": "ground_truth/戊_答案.json",
+      "ground_truth_page_id": "戊_p01",
+      "fixture": "good/transcribe_p3.json",
+      "expected_blank": false,
+      "expected_block_count": 10,
+      "expected_labels": ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10"],
+      "expected_stamps": {
+        "b4": {"head_stamp": "", "tail_stamp": "S002_前"},
+        "b9": {"head_stamp": "", "tail_stamp": "S003_前"}
+      },
+      "expected_belongs_to": {},
+      "expected_boxes": {},
+      "expected_note_refs": [
+        {"block_label": "b3", "note_no": "20", "raw_ref": "[[注:20]]"},
+        {"block_label": "b4", "note_no": "21", "raw_ref": "[[注:21]]"},
+        {"block_label": "b4", "note_no": "22", "raw_ref": "[[注:22]]"},
+        {"block_label": "b4", "note_no": "23", "raw_ref": "[[注:23]]"},
+        {"block_label": "b4", "note_no": "24", "raw_ref": "[[注:24]]"},
+        {"block_label": "b6", "note_no": "*", "raw_ref": "[[注:*]]"}
+      ],
+      "expected_marked_block_texts": {
+        "b3": "navigation of the Red Sea. In the markets of Saana and Merab, in the harbors of Oman and Aden, the camels of the Koreishites were laden with a precious cargo of aromatics; a supply of corn and manufactures was purchased in the fairs of Bostra and Damascus; the lucrative exchange diffused plenty and riches in the streets of Mecca; and the noblest of her sons united the love of arms with the profession of merchandise.[[注:20]]",
+        "b4": "The perpetual independence of the Arabs has been the theme of praise among strangers and natives; and the arts of controversy transform this singular event into a prophecy and a miracle, in favor of the posterity of Ismael.[[注:21]] Some exceptions, that can neither be dismissed nor eluded, render this mode of reasoning as indiscreet as it is superfluous; the kingdom of Yemen has been successively subdued by the Abyssinians, the Persians, the sultans of Egypt,[[注:22]] and the Turks;[[注:23]] the holy cities of Mecca and Medina have repeatedly bowed under a Scythian tyrant; and the Roman province of Arabia[[注:24]] embraced the peculiar wilderness in which",
+        "b6": "A nameless doctor (Universal Hist. vol. xx. octavo edition) has formally demonstrated the truth of Christianity by the independence of the Arabs. A critic, besides the exceptions of fact, might dispute the meaning of the text, (Gen. xvi. 12,) the extent of the application, and the foundation of the pedigree.[[注:*]]"
+      }
+    },
+    {
+      "page_id": "p4",
+      "ground_truth_file": "ground_truth/戊_答案.json",
+      "ground_truth_page_id": "戊_p02",
+      "fixture": "good/transcribe_p4.json",
+      "expected_blank": false,
+      "expected_block_count": 8,
+      "expected_labels": ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"],
+      "expected_stamps": {
+        "b3": {"head_stamp": "S002_后", "tail_stamp": ""},
+        "b4": {"head_stamp": "S003_后", "tail_stamp": ""}
+      },
+      "expected_belongs_to": {},
+      "expected_boxes": {},
+      "expected_note_refs": [
+        {"block_label": "b3", "note_no": "25", "raw_ref": "[[注:25]]"},
+        {"block_label": "b3", "note_no": "26", "raw_ref": "[[注:26]]"},
+        {"block_label": "b4", "note_no": "*", "raw_ref": "[[注:*]]"},
+        {"block_label": "b5", "note_no": "†", "raw_ref": "[[注:†]]"}
+      ],
+      "expected_marked_block_texts": {
+        "b3": "Ismael and his sons must have pitched their tents in the face of their brethren. Yet these exceptions are temporary or local; the body of the nation has escaped the yoke of the most powerful monarchies: the arms of Sesostris and Cyrus, of Pompey and Trajan, could never achieve the conquest of Arabia; the present sovereign of the Turks [[注:25]] may exercise a shadow of jurisdiction, but his pride is reduced to solicit the friendship of a people, whom it is dangerous to provoke, and fruitless to attack. The obvious causes of their freedom are inscribed on the character and country of the Arabs. Many ages before Mahomet,[[注:26]] their intrepid valor had been severely felt by their neighbors in offensive and defensive war. The patient and active virtues of a soldier are insensibly nursed in the habits and discipline of a pastoral life. The care of the sheep and camels is abandoned to the women of the tribe; but the martial youth, under the banner of the emir, is ever on horseback, and in the field, to practise the exercise of the bow, the javelin, and the cimeter. The long memory of their independence is the firmest pledge of its perpetuity, and succeeding generations are animated to prove their descent, and to maintain their inheritance. Their domestic feuds are suspended on the approach of a common enemy; and in their last hostilities against the Turks, the caravan of Mecca was attacked and pillaged by fourscore thousand of the confederates. When they advance to battle, the hope of victory is in the front; in the rear, the assurance of a retreat. Their",
+        "b4": "Le Clerc, and Calmet.)[[注:*]] Justinian relinquished a palm country of ten days’ journey to the south of Ælah, (Procop. de Bell. Persic. l. i. c. 19,) and the Romans maintained a centurion and a custom-house, (Arrian in Periplo Maris Erythræi, p. 11, in Hudson, tom. i.,) at a place (【此处识别不清晰】 κώμη, Pagus Albus, Hawara) in the territory of Medina, (D’Anville, Mémoire sur l’Egypte, p. 243.) These real possessions, and some naval inroads of Trajan, (Peripl. p. 14, 15,) are magnified by history and medals into the Roman conquest of Arabia.",
+        "b5": "Niebuhr (Description de l’Arabie, p. 302, 303, 329—331) affords the most recent and authentic intelligence of the Turkish empire in Arabia.[[注:†]]"
+      }
+    },
+    {
+      "page_id": "p5",
+      "ground_truth_file": "ground_truth/图页_答案.json",
+      "ground_truth_page_id": "图页_p01",
+      "fixture": "good/transcribe_p5.json",
+      "expected_blank": false,
+      "expected_block_count": 6,
+      "expected_labels": ["b1", "b2", "b3", "b4", "b5", "b6"],
+      "expected_stamps": {},
+      "expected_belongs_to": {},
+      "expected_boxes": {
+        "b5": [0.21, 0.32, 0.87, 0.67]
+      },
+      "expected_note_refs": []
+    }
+  ],
+  "marker_pairing_expected": {
+    "p3_star_note_segment_id": "N_p3_star",
+    "p4_star_note_segment_id": "N_p4_star",
+    "cross_page_note_24_segment_id": "N_p3_24",
+    "note_24_source_blocks": [
+      {"page_id": "p3", "block_label": "b9"},
+      {"page_id": "p4", "block_label": "b4"}
+    ],
+    "note_20_gap_count": 2,
+    "note_20_expected_gap_ids": ["G0001", "G0002"]
+  },
+  "planted_typo_expected": {
+    "target_segment_id": "U0003",
+    "joined_pages": ["p1", "p2"],
+    "wrong_word": "fatelist",
+    "correct_word": "fatalist",
+    "quote": "like a good Mussulman and fatelist",
+    "replacement": "like a good Mussulman and fatalist"
+  }
+}

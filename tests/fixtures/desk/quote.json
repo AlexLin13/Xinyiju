@@ -1,0 +1,477 @@
+{
+ "token": "115dcb82dc32",
+ "gaps": null,
+ "pages": [
+  "p1",
+  "p2",
+  "p3",
+  "p4",
+  "p5"
+ ],
+ "numbers": [
+  1,
+  2,
+  3,
+  4,
+  5
+ ],
+ "spent": 57317,
+ "book_title": {
+  "by": "读者",
+  "text": "海湾里的灯"
+ },
+ "author": {
+  "by": "定名",
+  "text": ""
+ },
+ "style": "叙述平实，议论处保留原文的长句气势；注文从简。",
+ "toc": [],
+ "names": [
+  {
+   "by": "定名",
+   "scope": "",
+   "source": "Saana",
+   "translation": "萨那"
+  },
+  {
+   "by": "定名",
+   "scope": "",
+   "source": "Merab",
+   "translation": "梅拉布"
+  },
+  {
+   "by": "定名",
+   "scope": "古城",
+   "source": "Petra",
+   "translation": "佩特拉"
+  },
+  {
+   "by": "定名",
+   "scope": "旅行家",
+   "source": "Niebuhr",
+   "translation": "尼布尔"
+  },
+  {
+   "by": "定名",
+   "scope": "",
+   "source": "Orang-Utan",
+   "translation": "猩猩"
+  }
+ ],
+ "parts": [
+  {
+   "name": "梭罗文章选页",
+   "use": "阅读内容",
+   "first": "U0001",
+   "segment_ids": [
+    "U0001",
+    "U0002",
+    "U0003",
+    "U0004",
+    "U0005",
+    "U0006"
+   ],
+   "pages": [
+    1,
+    2
+   ],
+   "translate": true
+  },
+  {
+   "name": "吉本《罗马帝国衰亡史》选页",
+   "use": "阅读内容",
+   "first": "U0007",
+   "segment_ids": [
+    "U0007",
+    "U0008",
+    "U0009",
+    "U0010",
+    "U0011",
+    "U0012",
+    "U0013",
+    "U0014",
+    "U0015",
+    "U0016",
+    "U0017",
+    "U0018"
+   ],
+   "pages": [
+    3,
+    4
+   ],
+   "translate": true
+  },
+  {
+   "name": "华莱士《马来群岛》选页",
+   "use": "阅读内容",
+   "first": "U0019",
+   "segment_ids": [
+    "U0019",
+    "U0020",
+    "U0021",
+    "U0022"
+   ],
+   "pages": [
+    5
+   ],
+   "translate": true
+  }
+ ],
+ "pending": [],
+ "not_asked": [],
+ "reused": [],
+ "price": {
+  "名称": "按 Token 计量",
+  "单位": "Token",
+  "每件最多发几次": 3,
+  "说明": "只数 Token：输入（连缓存）加输出（连思考），照各家回件里报的数记。每一件发出以前先照最坏的占住，占不下就不发。花多少钱以各家的账单为准。"
+ },
+ "chosen": {
+  "notes": true,
+  "guide": true,
+  "keep_missing": false
+ },
+ "options": {
+  "notes": {
+   "on": true,
+   "low": 27611,
+   "high": 36131,
+   "words": "多用 27.61K 到 36.13K Token"
+  },
+  "guide": {
+   "on": true,
+   "low": 10685,
+   "high": 10720,
+   "words": "多用 10.69K 到 10.72K Token"
+  }
+ },
+ "cost": {
+  "low": 113875,
+  "high": 125894,
+  "likely": 119887,
+  "words": "约 113.88K–125.89K Token",
+  "money": {
+   "known": true,
+   "complete": true,
+   "words": "约 $0.67–$0.75",
+   "lacking": [],
+   "by_model": [
+    {
+     "model": "anthropic-1/see-1",
+     "input": [
+      100687,
+      110482
+     ],
+     "output": [
+      13188,
+      15412
+     ],
+     "rates": {
+      "input": "4",
+      "output": "20"
+     },
+     "currency": "USD",
+     "lacking": [],
+     "subtotal": [
+      "0.666508",
+      "0.750168"
+     ]
+    }
+   ],
+   "totals": {
+    "USD": [
+     "0.666508",
+     "0.750168"
+    ]
+   }
+  },
+  "example": {
+   "input": "4",
+   "output": "20",
+   "words": "约 $0.67–$0.75",
+   "note": "按例价算一遍：每百万入 $4、出 $20。2026-12-25 设计算例，未核本服务价格"
+  }
+ },
+ "split": {
+  "固定": [
+   17360,
+   17360
+  ],
+  "随页": [
+   25030,
+   25254
+  ],
+  "词表重复": [
+   2380,
+   3075
+  ],
+  "改稿": [
+   20815,
+   23325
+  ],
+  "附项": [
+   48290,
+   56880
+  ]
+ },
+ "steps": [
+  {
+   "step": "翻译",
+   "part": "译校",
+   "count": [
+    4,
+    4
+   ],
+   "tokens": [
+    16815,
+    17179
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "译文校对",
+   "part": "译校",
+   "count": [
+    4,
+    4
+   ],
+   "tokens": [
+    19127,
+    19267
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "译文复看",
+   "part": "译校",
+   "count": [
+    2,
+    3
+   ],
+   "tokens": [
+    5255,
+    8040
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "改名复看",
+   "part": "译校",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    3270,
+    3305
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "整段重译",
+   "part": "译校",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    13310,
+    13415
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "通读",
+   "part": "译校",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    8808,
+    9408
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "注释统筹",
+   "part": "附项",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    13597,
+    14862
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "写注",
+   "part": "附项",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    9554,
+    12749
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "写导读",
+   "part": "附项",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    10685,
+    10720
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  },
+  {
+   "step": "注释导读复审",
+   "part": "附项",
+   "count": [
+    1,
+    1
+   ],
+   "tokens": [
+    13454,
+    16949
+   ],
+   "basis": "八页样本",
+   "model": "anthropic-1/see-1",
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "sends_images": false
+  }
+ ],
+ "estimate_words": [
+  "试译过的那几段，定名以后要送的和那时不一样，照重译算在里面"
+ ],
+ "expected_total": [
+  171192,
+  183211
+ ],
+ "cap": {
+  "granted": 460000,
+  "asked": null,
+  "suggest": 440000,
+  "spent": 57317,
+  "will_be": 460000,
+  "words": "建议 440K，只替你填进格里，再确认才算数；不写就还是 460K"
+ },
+ "held": {
+  "没抄出来": [],
+  "没对校": [],
+  "没对校的页界": [],
+  "还没着落": []
+ },
+ "ways": [],
+ "lock_conflicts": [],
+ "sends_to": [
+  {
+   "label": "甲家",
+   "host": "127.0.0.1:11229",
+   "models": [
+    "see-1"
+   ]
+  }
+ ],
+ "plan": {
+  "default": "anthropic-1/see-1",
+  "processes": {},
+  "second": ""
+ },
+ "history": [
+  {
+   "what": "开书时估的前期",
+   "low": 80554,
+   "high": 85000,
+   "spent": 0
+  },
+  {
+   "what": "开书时粗估的整本",
+   "low": 273445,
+   "high": 302848,
+   "spent": 0
+  },
+  {
+   "what": "点头办到成书时估的",
+   "low": 165911,
+   "high": 183246,
+   "spent": 19173,
+   "token": "5674157180ac"
+  },
+  {
+   "what": "正式报价",
+   "version": 144,
+   "at": 1798194482.261978,
+   "low": 113875,
+   "high": 125894,
+   "spent": 57317,
+   "why": [
+    "有一件装不下：注释统筹这一件写回来的装不下"
+   ]
+  }
+ ],
+ "money_notes": [
+  "缓存读写、阶梯价、按图或者按次另收的费、抵扣和优惠都没有算进去，这些条件不明的，以各家账单为准",
+  "价改了只影响往后，已经发出的照当时记下的价"
+ ],
+ "kind": "quote",
+ "through": {
+  "ok": false,
+  "why": [
+   "有一件装不下：注释统筹这一件写回来的装不下"
+  ],
+  "bound": 202419,
+  "now": 183211,
+  "asked": {
+   "notes": true,
+   "guide": true,
+   "keep_missing": false,
+   "choices": null
+  }
+ }
+}

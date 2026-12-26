@@ -1,0 +1,73 @@
+{
+  "blocks": [
+    {
+      "label": "b1",
+      "role": "略过",
+      "text": "208",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b2",
+      "role": "略过",
+      "text": "Resistance to Civil Government.",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b3",
+      "role": "正文",
+      "text": "tations of what they and I ought to be, then, like a good Mussulman and fatelist, I should endeavor to be satisfied with things as they are, and say it is the will of God. And, above all, there is this difference between resisting this and a purely brute or natural force, that I can resist this with some effect; but I cannot expect, like Orpheus, to change the nature of the rocks and trees and beasts.",
+      "pos": "上部",
+      "note_no": "",
+      "head_stamp": "S001_后",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b4",
+      "role": "正文",
+      "text": "I do not wish to quarrel with any man or nation. I do not wish to split hairs, to make fine distinctions, or set myself up as better than my neighbors. I seek rather, I may say, even an excuse for conforming to the laws of the land. I am but too ready to conform to them. Indeed I have reason to suspect myself on this head; and each year, as the tax-gatherer comes round, I find myself disposed to review the acts and position of the general and state governments, and the spirit of the people, to discover a pretext for conformity. I believe that the State will soon be able to take all my work of this sort out of my hands, and then I shall be no better a patriot than my fellow-countrymen. Seen from a lower point of view, the Constitution, with all its faults, is very good; the law and the courts are very respectable; even this State and this American government are, in many respects, very admirable and rare things, to be thankful for, such as a great many have described them; but seen from a point of view a little higher, they are what I have described them; seen from a higher still, and the highest, who shall say what they are, or that they are worth looking at or thinking of at all?",
+      "pos": "中部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b5",
+      "role": "正文",
+      "text": "However, the government does not concern me much, and I shall bestow the fewest possible thoughts on it. It is not many moments that I live under a government, even in this world. If a man is thought-free, fancy-free, imagination-free, that which is not never for a long time appearing to be to him, unwise rulers or reformers cannot fatally interrupt him.",
+      "pos": "下部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b6",
+      "role": "正文",
+      "text": "I know that most men think differently from myself; but those whose lives are by profession devoted to the study of these or kindred subjects, content me as little as any. Statesmen and legislators, standing so completely within the insti-",
+      "pos": "下部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    }
+  ],
+  "blank": false,
+  "zoom_request": null,
+  "seam_doubts": []
+}

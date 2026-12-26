@@ -1,0 +1,3 @@
+# 读页出图与裁图用的库。
+# pypdfium2 许可：BSD-3-Clause 与 Apache-2.0 双许可。
+pypdfium2==5.13.0

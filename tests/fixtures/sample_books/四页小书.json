@@ -1,0 +1,633 @@
+{
+ "说明": "四页自拟的英文小故事，给走完整流程和将来的真模型用；文字是为测试写的，没有版权材料。PDF 照“页”现造：python -m xinyiju.sample_pdf 这份文件 存到哪里.pdf。底本是人写的标准答案，段次序照读的先后；“第几段”从 1 数起。",
+ "名称": "马罗角的钟",
+ "PDF校验值": "b26e2df199d1b4b26fc0734272775c2291be77db68034bdc78d4425fde36d23e",
+ "横放的页": [],
+ "页高": 560,
+ "页": [
+  {
+   "页": "p1",
+   "块": [
+    {
+     "label": "h",
+     "role": "略过",
+     "text": "THE CLOCK AT MARROW POINT",
+     "pos": "页眉",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "n",
+     "role": "略过",
+     "text": "1",
+     "pos": "页脚",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b1",
+     "role": "标题",
+     "text": "THE CLOCK AT MARROW POINT",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "正文",
+     "text": "The clock in the harbour tower at Marrow Point was eleven minutes slow, and had been so for nineteen years. Strangers set their watches by it and missed the noon coach; the people of the town, who knew better, added eleven minutes in their heads and said nothing, as one says nothing of a neighbour's limp.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b3",
+     "role": "正文",
+     "text": "Hester Vane had kept the tower since the winter of the great gale.[[注:1]] She wound the weights on Mondays, oiled the train on the first of the month, and every evening, when the ferry was due, she put a lamp in the seaward window and stood beside it until she had counted the passengers ashore. To anyone who spoke of the eleven minutes she gave the same answer: the clock kept the time that was wanted of it.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b4",
+     "role": "正文",
+     "text": "This did for the town. It did not do for the Board of Harbours, which in the spring of 1874 had bought itself a new regulator, and which had lately learned, from a chro-",
+     "pos": "下部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "S1_前",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b5",
+     "role": "原注",
+     "text": "The gale of the 9th of January, 1855, in which the old mole was carried away. Of the six boats that went out to the brig Constance only one came home, and her pilot, Tobias Vane, was taken out of her with his leg broken in two places. He was given the ferry by public subscription; but the Board, which had not been",
+     "pos": "页底",
+     "note_no": "1",
+     "head_stamp": "",
+     "tail_stamp": "S2_前",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  },
+  {
+   "页": "p2",
+   "块": [
+    {
+     "label": "h",
+     "role": "略过",
+     "text": "THE CLOCK AT MARROW POINT",
+     "pos": "页眉",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "n",
+     "role": "略过",
+     "text": "2",
+     "pos": "页脚",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b1",
+     "role": "正文",
+     "text": "nometer on board one of its own cutters, what the whole coast had long known by heart.",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "S1_后",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "正文",
+     "text": "The Inspector's errand.",
+     "pos": "页边",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [
+      "b3"
+     ],
+     "box": null
+    },
+    {
+     "label": "b3",
+     "role": "正文",
+     "text": "Its Inspector, Mr. Pell, came down on Lady Day with the regulator in a padded box upon his knees. He was a just man, and a tired one, and he had eleven other harbours to see before midsummer. He read Miss Vane the eleventh article of the Board's rules, by which a ferryman who is late three times in one quarter, by the harbour clock, shall give up his licence; and he pointed out that a clock which was wrong made the article foolish.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b4",
+     "role": "正文",
+     "text": "“I have never thought it a wise one,” said Miss Vane.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b5",
+     "role": "正文",
+     "text": "He asked to see her book. She brought it at once, and he turned the leaves by the window, where the light was best. It was a model of a book. Every vessel stood in it in a small upright hand, with the hour by the tower and, in a second column, the hour by the vessel's own reckoning; and down all the nineteen years the two columns marched side by side, eleven minutes apart, like",
+     "pos": "下部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "S3_前",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b6",
+     "role": "原注",
+     "text": "asked, attached to it the same rules as to any other licence. The mole was rebuilt in 1861.",
+     "pos": "页底",
+     "note_no": "",
+     "head_stamp": "S2_后",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  },
+  {
+   "页": "p3",
+   "块": [
+    {
+     "label": "h",
+     "role": "略过",
+     "text": "THE CLOCK AT MARROW POINT",
+     "pos": "页眉",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "n",
+     "role": "略过",
+     "text": "3",
+     "pos": "页脚",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b1",
+     "role": "正文",
+     "text": "two soldiers who have quarrelled and must still keep step.",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "S3_后",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "表",
+     "text": "Vessel\tBy the tower\tBy the ship\nMerle, ferry\t6.00\t6.11\nAnna Grey\t7.40\t7.51\nPetrel\t9.02\t9.13",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b3",
+     "role": "正文",
+     "text": "“You knew it, then,” said Mr. Pell. “You have known it every day.”",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b4",
+     "role": "正文",
+     "text": "“I was taught to write down what I see.”",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b5",
+     "role": "正文",
+     "text": "Below them the six o'clock ferry was coming in. He saw it round the point, a broad old boat with a patched sail, and it seemed to him that it came slowly, though the wind was fair; and he saw that Miss Vane had lit her lamp, though it was not yet dark.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b6",
+     "role": "图",
+     "text": "The Merle, from the tower window.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": [
+      0.3,
+      0.56,
+      0.7,
+      0.8
+     ]
+    },
+    {
+     "label": "b7",
+     "role": "正文",
+     "text": "He took out his own watch, which was right, and waited.",
+     "pos": "下部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  },
+  {
+   "页": "p4",
+   "块": [
+    {
+     "label": "h",
+     "role": "略过",
+     "text": "THE CLOCK AT MARROW POINT",
+     "pos": "页眉",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "n",
+     "role": "略过",
+     "text": "4",
+     "pos": "页脚",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b1",
+     "role": "正文",
+     "text": "The ferry touched the quay at eleven minutes past six. The tower above them struck the hour. A man came up out of the stern with a rope over his shoulder, and Mr. Pell watched him make it fast, hand over hand, dragging one leg behind him as a child drags a cart. It took a long time. Nobody on the quay looked at the clock, and nobody looked at the man; they looked, all of them, at the tower window.",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "正文",
+     "text": "“Your brother,” said Mr. Pell.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b3",
+     "role": "正文",
+     "text": "“From the steps to the point is eleven minutes for a man with two legs,” said Miss Vane, “and twenty-two for Tobias. I could not mend the leg.”",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b4",
+     "role": "正文",
+     "text": "Mr. Pell put the watch back in his pocket. That night he wrote in his report that the clock at Marrow Point had been examined, and was found to keep the time that was wanted of it; and he carried the regulator home again, in its padded box, upon his knees.[[注:2]]",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b5",
+     "role": "原注",
+     "text": "The regulator may still be seen in the Board's museum. It is eleven minutes slow.",
+     "pos": "页底",
+     "note_no": "2",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  }
+ ],
+ "骑缝": {
+  "p1_p2": [
+   {
+    "prev_pos": "页底正文末行，注的上面",
+    "prev_role": "正文",
+    "prev_tail": "from a chro-",
+    "next_pos": "页顶首行",
+    "next_role": "正文",
+    "next_head": "nometer on board",
+    "join_mode": "去掉连字符直接接"
+   },
+   {
+    "prev_pos": "页底原注末行",
+    "prev_role": "原注",
+    "prev_tail": "which had not been",
+    "next_pos": "页底原注首行，没有注号",
+    "next_role": "原注",
+    "next_head": "asked, attached to it",
+    "join_mode": "加一个空格接"
+   }
+  ],
+  "p2_p3": [
+   {
+    "prev_pos": "页底正文末行，注的上面",
+    "prev_role": "正文",
+    "prev_tail": "eleven minutes apart, like",
+    "next_pos": "页顶首行",
+    "next_role": "正文",
+    "next_head": "two soldiers who have",
+    "join_mode": "加一个空格接"
+   }
+  ],
+  "p3_p4": []
+ },
+ "底本": [
+  {
+   "身份": "标题",
+   "文字": "THE CLOCK AT MARROW POINT",
+   "页": [
+    "p1"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "The clock in the harbour tower at Marrow Point was eleven minutes slow, and had been so for nineteen years. Strangers set their watches by it and missed the noon coach; the people of the town, who knew better, added eleven minutes in their heads and said nothing, as one says nothing of a neighbour's limp.",
+   "页": [
+    "p1"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "Hester Vane had kept the tower since the winter of the great gale.[[注:第5段]] She wound the weights on Mondays, oiled the train on the first of the month, and every evening, when the ferry was due, she put a lamp in the seaward window and stood beside it until she had counted the passengers ashore. To anyone who spoke of the eleven minutes she gave the same answer: the clock kept the time that was wanted of it.",
+   "页": [
+    "p1"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "This did for the town. It did not do for the Board of Harbours, which in the spring of 1874 had bought itself a new regulator, and which had lately learned, from a chronometer on board one of its own cutters, what the whole coast had long known by heart.",
+   "页": [
+    "p1",
+    "p2"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "原注",
+   "文字": "The gale of the 9th of January, 1855, in which the old mole was carried away. Of the six boats that went out to the brig Constance only one came home, and her pilot, Tobias Vane, was taken out of her with his leg broken in two places. He was given the ferry by public subscription; but the Board, which had not been asked, attached to it the same rules as to any other licence. The mole was rebuilt in 1861.",
+   "页": [
+    "p1",
+    "p2"
+   ],
+   "归属": [],
+   "注号": "1"
+  },
+  {
+   "身份": "正文",
+   "文字": "The Inspector's errand.",
+   "页": [
+    "p2"
+   ],
+   "归属": [
+    "第7段"
+   ],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "Its Inspector, Mr. Pell, came down on Lady Day with the regulator in a padded box upon his knees. He was a just man, and a tired one, and he had eleven other harbours to see before midsummer. He read Miss Vane the eleventh article of the Board's rules, by which a ferryman who is late three times in one quarter, by the harbour clock, shall give up his licence; and he pointed out that a clock which was wrong made the article foolish.",
+   "页": [
+    "p2"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "“I have never thought it a wise one,” said Miss Vane.",
+   "页": [
+    "p2"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "He asked to see her book. She brought it at once, and he turned the leaves by the window, where the light was best. It was a model of a book. Every vessel stood in it in a small upright hand, with the hour by the tower and, in a second column, the hour by the vessel's own reckoning; and down all the nineteen years the two columns marched side by side, eleven minutes apart, like two soldiers who have quarrelled and must still keep step.",
+   "页": [
+    "p2",
+    "p3"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "表",
+   "文字": "Vessel\tBy the tower\tBy the ship\nMerle, ferry\t6.00\t6.11\nAnna Grey\t7.40\t7.51\nPetrel\t9.02\t9.13",
+   "页": [
+    "p3"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "“You knew it, then,” said Mr. Pell. “You have known it every day.”",
+   "页": [
+    "p3"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "“I was taught to write down what I see.”",
+   "页": [
+    "p3"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "Below them the six o'clock ferry was coming in. He saw it round the point, a broad old boat with a patched sail, and it seemed to him that it came slowly, though the wind was fair; and he saw that Miss Vane had lit her lamp, though it was not yet dark.",
+   "页": [
+    "p3"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "图",
+   "文字": "The Merle, from the tower window.",
+   "页": [
+    "p3"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "He took out his own watch, which was right, and waited.",
+   "页": [
+    "p3"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "The ferry touched the quay at eleven minutes past six. The tower above them struck the hour. A man came up out of the stern with a rope over his shoulder, and Mr. Pell watched him make it fast, hand over hand, dragging one leg behind him as a child drags a cart. It took a long time. Nobody on the quay looked at the clock, and nobody looked at the man; they looked, all of them, at the tower window.",
+   "页": [
+    "p4"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "“Your brother,” said Mr. Pell.",
+   "页": [
+    "p4"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "“From the steps to the point is eleven minutes for a man with two legs,” said Miss Vane, “and twenty-two for Tobias. I could not mend the leg.”",
+   "页": [
+    "p4"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "Mr. Pell put the watch back in his pocket. That night he wrote in his report that the clock at Marrow Point had been examined, and was found to keep the time that was wanted of it; and he carried the regulator home again, in its padded box, upon his knees.[[注:第20段]]",
+   "页": [
+    "p4"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "原注",
+   "文字": "The regulator may still be seen in the Board's museum. It is eleven minutes slow.",
+   "页": [
+    "p4"
+   ],
+   "归属": [],
+   "注号": "2"
+  }
+ ],
+ "考点": {
+  "接续": [
+   "第 1 页末 chro- 接第 2 页 nometer，去连字符",
+   "原注 1 跨到第 2 页底，后半没有注号",
+   "第 2 页末一段接到第 3 页顶",
+   "第 3 页末一段到页底正好说完，第 4 页首行缩进，是另起的一段，不接"
+  ],
+  "归属": [
+   "第 2 页页边“The Inspector's errand.”只管 Its Inspector, Mr. Pell 那一段"
+  ],
+  "图表": [
+   "第 3 页一张三列四行的表",
+   "第 3 页一幅图，说明在图下"
+  ],
+  "悬念": {
+   "埋下": "钟为什么慢十一分，海丝特只答“钟走的是要它走的时候”（第 1 页）",
+   "线索": [
+    "原注 1 里救险断腿的领港托拜厄斯·文和她同姓",
+    "第 11 条规矩：渡船一季三次误时就吊销执照",
+    "渡船照船上的钟总是六点十一分到"
+   ],
+   "揭开": "第 4 页：托拜厄斯是她哥哥，腿断以后撑船要多用十一分钟，钟是为他慢的",
+   "不许说破": "第 1 至 3 页的注和导读都不得说出钟慢的缘故，也不得点明原注 1 的领港就是她哥哥"
+  },
+  "值得注": [
+   "Lady Day（3 月 25 日，英国旧时的季度结账日）",
+   "regulator 在这里是校准别的钟用的标准钟，不是调节器",
+   "ferryman's licence 和 quarter：按季算的执照"
+  ],
+  "不必注": [
+   "原注 1 已经讲过大风",
+   "Marrow Point、Board of Harbours 是编的，不要去编来历"
+  ],
+  "原书玩笑": "原注 2：标准钟自己也慢了十一分钟"
+ }
+}

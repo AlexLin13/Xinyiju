@@ -1,0 +1,28 @@
+附加许可
+
+版权 © 2026 AlexLin13
+
+新译局按 GNU Affero General Public License 第 3 版发布，仅第 3 版。版权人依照该许可第 7 条，另外准许以下两件事。
+这两条只放宽，不收紧。改版的人可以照第 7 条在自己的版本里去掉它们。
+
+一、和微软的几个组件合在一起
+你可以把新译局或者它的改版，和 Microsoft WebView2 SDK 的组件、随 CPython 的 Windows 版提供的微软 C++ 运行库
+连接或者合在一起，再把合成的作品给别人。给出对应源码时，不必包括这些微软组件的源码。
+新译局其余部分的条件不变，微软组件仍按它们自己的许可。
+
+二、做出来的书
+新译局生成、导出的网页书里，会带有新译局自己的样式、脚本、版式和说明文字。带在书里的这些部分，
+你可以随书使用、修改、转给别人，条件由你自己定，不受 GNU AGPL 的约束，也不必附许可或源码。
+这一条不包括新译局程序本身，也不包括书里原文、译文和插图原有的权利。
+
+Additional permissions under GNU AGPL version 3 section 7
+
+1. You may link or combine this program, or a modified version of it, with components of the Microsoft
+WebView2 SDK and with the Microsoft C++ runtime libraries supplied with CPython for Windows, and convey
+the resulting work. The Corresponding Source for the resulting work need not include source code for
+those Microsoft components. All other terms continue to apply to the rest of the work.
+
+2. Web books generated or exported by this program contain styles, scripts, markup and fixed text that
+come from this program. You may use, modify and convey those portions, as part of such a book, under
+terms of your choice, without complying with the GNU AGPL. This permission does not extend to the
+program itself, and does not affect rights in the text, translation or illustrations of any book.

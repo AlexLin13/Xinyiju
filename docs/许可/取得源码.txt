@@ -1,0 +1,87 @@
+取得源码
+
+这一页说的是新译局 v1.0.0（64 位 Windows 版）。源码都可以免费下载，不用登录。
+
+一、新译局自己的源码
+
+官方仓库：https://github.com/AlexLin13/Xinyiju
+这一版的源码：https://github.com/AlexLin13/Xinyiju/tree/v1.0.0
+整份下载：https://github.com/AlexLin13/Xinyiju/archive/refs/tags/v1.0.0.zip
+
+· 桌面外壳和排版程序的源码在 desktop，其余程序在 src 和 scripts，测试在 tests。
+· 怎样从源码做出这个程序包，见 docs/构建与测试.md。
+  构建脚本是 scripts/build_desktop.py，打包脚本是 scripts/pack_release.py。
+· 程序包里“程序\src”就是运行着的那一份 Python 和网页源码，可以直接看、直接改。
+· “构建记录.json”记着这个包是从哪个提交做出来的，和每个文件的 SHA-256。
+
+二、第三方组件的源码
+
+下面都是和包里版本对应的那一份，不是最新版。2026-12-26 逐个试过，都能下载。
+哪个地址取不到了，请告诉我们：https://github.com/AlexLin13/Xinyiju/issues
+
+CPython 3.13.17（Expat 2.8.5、mimalloc、HACL* 等也在里面；Windows 版的构建脚本在 PCbuild 和 Tools/msi）
+  https://www.python.org/ftp/python/3.13.17/Python-3.13.17.tar.xz
+  SHA-256 6020bd10aff3bf4821be16f088ebb1591beb7b811dcd8fab1da8f7c22a7b27e7
+
+CPython 的 Windows 版另外用到的库。版本照 PCbuild/get_externals.bat 里写的：
+OpenSSL 3.5.9
+  https://github.com/python/cpython-source-deps/archive/refs/tags/openssl-3.5.9.tar.gz
+  SHA-256 d6cf0d9a651f25fe506f6b3dc133a80b9b79a0bc565f570dcf8fdbd597551485
+libffi 3.4.4
+  https://github.com/python/cpython-source-deps/archive/refs/tags/libffi-3.4.4.tar.gz
+  SHA-256 9d802681adfea27d84cae0487a785fb9caa925bdad44c401b364c59ab2b8edda
+bzip2 1.0.8
+  https://github.com/python/cpython-source-deps/archive/refs/tags/bzip2-1.0.8.tar.gz
+  SHA-256 ab8d1b0cc087c20d4c32c0e4fcf7d0c733a95da12cedc6d63b3f0a9af07427e2
+libmpdec 4.0.0
+  https://github.com/python/cpython-source-deps/archive/refs/tags/mpdecimal-4.0.0.tar.gz
+  SHA-256 338fac3fb8cdd60f406b6326431338756f58a8af94229ffd9bf1e7c2b1ad71ca
+SQLite 3.50.4
+  https://github.com/python/cpython-source-deps/archive/refs/tags/sqlite-3.50.4.0.tar.gz
+  SHA-256 fb5ab81f27612b0a7b4861ba655906c76dc85ee969e7a4905d2075aff931e8d0
+XZ Utils 5.2.5
+  https://github.com/python/cpython-source-deps/archive/refs/tags/xz-5.2.5.tar.gz
+  SHA-256 a15c168e39e87d750c3dc766edc7f19bdda57dacf01e509678467eace91ad282
+zlib 1.3.1
+  https://github.com/python/cpython-source-deps/archive/refs/tags/zlib-1.3.1.tar.gz
+  SHA-256 e3f3fb32564952006eb18b091ca8464740e5eca29d328cfb0b2da22768e0b638
+Tcl 8.6.15
+  https://github.com/python/cpython-source-deps/archive/refs/tags/tcl-core-8.6.15.0.tar.gz
+  SHA-256 4c23f0dd3efcbe6f3a22c503a68d147617bb30c4f5290f1eb3eaacf0b460440b
+Tk 8.6.15
+  https://github.com/python/cpython-source-deps/archive/refs/tags/tk-8.6.15.0.tar.gz
+  SHA-256 0ae56d39bca92865f338529557a1e56d110594184b6dc5a91339c5675751e264
+
+pypdfium2 5.13.0
+  https://files.pythonhosted.org/packages/ec/78/a52cb80611339ec95f35c7a10d7bfe7a6f97f3b50a35a9f94283d062512e/pypdfium2-5.13.0.tar.gz
+  SHA-256 7ca2d8e31bd8d0d40c496416b7d8bea423388669ffd494929f50e8c3a82326b8
+  同一版的 Git 仓库：https://github.com/pypdfium2-team/pypdfium2/tree/5.13.0
+
+PDFium 153.0.7999.0（分支 chromium/7999，提交 e9fc01804a0c5224ea780ad782abb8cfede628ef）
+  https://pdfium.googlesource.com/pdfium/+archive/e9fc01804a0c5224ea780ad782abb8cfede628ef.tar.gz
+  包里的 pdfium.dll 是 pdfium-binaries 项目编的，和它 chromium/7999 那次发布的 win-x64 版逐字节相同。
+  它的构建脚本和补丁：
+  https://github.com/bblanchon/pdfium-binaries/archive/b9132659ca171211a8b7a996e0e4df2d317961ad.tar.gz
+  照脚本构建时，会按 PDFium 源码里的 DEPS 文件取下面这些库的指定提交。编进 pdfium.dll 的是：
+  https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp.git/+archive/d8e483edd8b44da1845874ee84b42489589bb90f.tar.gz
+  https://chromium.googlesource.com/external/github.com/fastfloat/fast_float.git/+archive/34164f547b7df3f5d794ff67e9f885c36819ebfc.tar.gz
+  https://chromium.googlesource.com/chromium/src/third_party/freetype2.git/+archive/656cb777798fa420a13faba3758779e9ed6c4798.tar.gz
+  https://chromium.googlesource.com/external/github.com/harfbuzz/harfbuzz.git/+archive/28f4dc622fef010dab12f4275ac195b5d4a4a704.tar.gz
+  https://chromium.googlesource.com/chromium/deps/icu.git/+archive/d578f2e8b7bd5938e21cfb6bf15c079e0aa5b738.tar.gz
+  https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx.git/+archive/5abc7f839700f0f17338434e1c1c6a8c87c00c11.tar.gz
+  https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxxabi.git/+archive/14cefa83943c62cf7c42f20bdf8c939c855a8b34.tar.gz
+  https://chromium.googlesource.com/chromium/deps/libjpeg_turbo.git/+archive/640f254ad0fa03f6b1f29f89b7dd9366f2f6e533.tar.gz
+  https://chromium.googlesource.com/chromium/src/third_party/libpng.git/+archive/6d5341764ef4e38cbc07d35514a8aa73de50de8a.tar.gz
+  https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libc.git/+archive/6622df0b6261ceaccdbfe199040eb9d9e7166fe7.tar.gz
+  https://chromium.googlesource.com/chromium/src/third_party/simdutf/+archive/f7356eed293f8208c40b3c1b344a50bd70971983.tar.gz
+  https://chromium.googlesource.com/chromium/src/third_party/zlib.git/+archive/8b3aa8a1cd7585c0c4c67351481227b046a662a0.tar.gz
+  AGG、Little CMS、OpenJPEG、LibTIFF 的源码就在 PDFium 自己的 third_party 里。
+  googlesource 每次下载都现打包，压缩包的散列会变，请认网址里的提交号。
+
+三、没有源码的两样
+
+给出新译局的对应源码时，不必包括这两样的源码，见“附加许可.txt”第一条。
+
+· 微软 C++ 运行库（vcruntime140.dll、vcruntime140_1.dll）：随 CPython 的 Windows 版而来，微软没有公开源码。
+· Microsoft WebView2 SDK 1.0.4402.50 的三个 DLL：微软按 BSD 式许可放出，准许再分发，但没有公开源码。原包：
+  https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50

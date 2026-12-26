@@ -1,0 +1,282 @@
+{
+ "说明": "自制八页书《Notes from the Tide Mill》的全部答案，照着 tests/bonfire_pdf.py 印的字手写，没有让任何程序替写。照录写的是页上真印着的字；故意抄错、故意译错另列，由后面的工序揪出来。费用是模拟服务报给产品的用量，单位 Token。",
+ "名称": "潮磨札记",
+ "PDF校验值": "bf0c82d6d49ab4981142ca30b2f344b0b4dbb9dc0be96c944d9b0682521af677",
+ "期望": {
+  "书名": "潮磨札记",
+  "作者": "汉娜·科里",
+  "页数": 8,
+  "目录": [
+   {"层": 1, "原文": "NOTES FROM THE TIDE MILL", "中文": "潮磨札记"},
+   {"层": 1, "原文": "CHAPTER I. THE POND", "中文": "第一章　蓄水塘"},
+   {"层": 2, "原文": "1. The Gates", "中文": "一　闸门"},
+   {"层": 2, "原文": "2. The Wheel", "中文": "二　水轮"},
+   {"层": 1, "原文": "CHAPTER II. THE MILLER", "中文": "第二章　磨坊主"},
+   {"层": 2, "原文": "1. A Name in the Book", "中文": "一　簿册上的名字"},
+   {"层": 2, "原文": "2. The Last Grinding", "中文": "二　最后一次开磨"},
+   {"层": 1, "原文": "BOOKS SOLD BY T. PELL", "中文": "T. 佩尔发售书目"}
+  ],
+  "底本段数": 30,
+  "跨页的段": {"开头": "Elias Thorne had charge", "页": ["p2", "p3"], "接处": "light the lantern and sit up"},
+  "没有归属的图": [
+   {"页": "p3", "图说": "Fig. 1. The sluice gates at low water.", "中文": "图一　低潮时的水闸。"},
+   {"页": "p6", "图说": "Fig. 2. The mill from the causeway.", "中文": "图二　从堤道上看磨坊。"}
+  ],
+  "长原注": {"页": "p3", "注号": "1", "开头": "The gates were of oak", "收尾": "unkind to the miller.", "挂在": "Elias Thorne had charge"},
+  "出版事务": {"页": "p8", "读者看到的": "只留中文题名和原页，不译内容"},
+  "异名": {"两种写法": ["Elias Thorne", "Elyas Thorn"], "同一译名": "伊莱亚斯·索恩"},
+  "否定和数字": {"页": "p4", "原文": "it did not turn for forty-one days, and not one of the ninety sacks left on the upper floor was spoiled", "中文": "四十一天没有转，楼上留着的九十袋粮食一袋也没有坏"},
+  "底本里要揪出来的": ["forty-seven 应为 forty-one"],
+  "译稿里要揪出来的": ["坏了一袋，应为 一袋也没有坏", "报喜节，全书定作 圣母领报节"],
+  "注": {"候选": 6, "不注": 1, "出题": 4, "明说不写": 1, "复审删": 1, "刊出": 2},
+  "导读": "两段，留",
+  "挂账": 0
+ },
+ "照录": {
+  "p1": [
+   {"role": "标题", "text": "NOTES FROM THE TIDE MILL"},
+   {"role": "正文", "text": "By Hannah Corrie"},
+   {"role": "正文", "text": "With two figures from the mill book"}
+  ],
+  "p2": [
+   {"role": "略过", "text": "NOTES FROM THE TIDE MILL", "pos": "页眉"},
+   {"role": "标题", "text": "CHAPTER I. THE POND", "pos": "上部"},
+   {"role": "标题", "text": "1. The Gates", "pos": "上部"},
+   {"role": "正文", "text": "The mill at Saltreach took its water from the sea. Twice a day the tide came up the creek and filled the pond, and twice a day the miller let it out again through the wheel.", "pos": "中部"},
+   {"role": "正文", "text": "There was no clock in the house. My mother baked by the tide, my brothers went to school by it, and when the packet boat was late she would say only that the moon had overslept. I was nine before I learned that other people divided the day into hours.", "pos": "中部"},
+   {"role": "正文", "text": "Elias Thorne had charge of the gates for twenty-six years. He could tell by the sound of the water, without leaving his bed, whether the gates had closed of themselves or must be drawn down by hand, and when the wind stood in the east he would light the lantern", "接后": true, "pos": "下部"},
+   {"role": "略过", "text": "2", "pos": "页脚"}
+  ],
+  "p3": [
+   {"role": "略过", "text": "NOTES FROM THE TIDE MILL", "pos": "页眉"},
+   {"role": "正文", "text": "and sit up until the turn of the tide with it between his feet.[[注:1]]", "接前": true, "pos": "上部"},
+   {"role": "正文", "text": "Nobody paid him for these nights, and he did not ask.", "pos": "上部"},
+   {"role": "图", "text": "Fig. 1. The sluice gates at low water.", "box": [0.25, 0.222, 0.75, 0.458], "pos": "中部"},
+   {"role": "正文", "text": "The pond was never dry. Eels lived in it, and in hard winters the children of the village skated along its edge.", "pos": "下部"},
+   {"role": "原注", "text": "The gates were of oak, hung from above, and opened only inward. The rising tide pushed them apart, and the pond, once it stood higher than the creek, pressed them shut; no hand was needed if the hinges were clean. In the mill book for 1839 I find the same complaint eleven times over, that weed had caught in the sill and that the pond had run out before morning. Old Mr. Harrow, who sold us the iron, used to say that a tide mill is kept by three servants, the moon, the miller and a stiff broom, and that only the last of them can be hired. I have left the sentence as he spoke it, though my brother thinks it unkind to the miller.", "note_no": "1", "pos": "页底"},
+   {"role": "略过", "text": "3", "pos": "页脚"}
+  ],
+  "p4": [
+   {"role": "略过", "text": "NOTES FROM THE TIDE MILL", "pos": "页眉"},
+   {"role": "标题", "text": "2. The Wheel", "pos": "上部"},
+   {"role": "正文", "text": "The wheel was eighteen feet across and stood in the dark under the floor.", "pos": "上部"},
+   {"role": "正文", "text": "In the year of the great frost it did not turn for forty-one days, and not one of the ninety sacks left on the upper floor was spoiled.", "pos": "上部"},
+   {"role": "正文", "text": "My father wrote the number on the beam in chalk. It is there still.", "pos": "上部"},
+   {"role": "略过", "text": "4", "pos": "页脚"}
+  ],
+  "p5": [
+   {"role": "略过", "text": "NOTES FROM THE TIDE MILL", "pos": "页眉"},
+   {"role": "标题", "text": "CHAPTER II. THE MILLER", "pos": "中部"},
+   {"role": "标题", "text": "1. A Name in the Book", "pos": "中部"},
+   {"role": "正文", "text": "The parish book spells him Elyas Thorn, and so does the stone by the north door. He was the same man. He signed with a cross and let others settle the letters.", "pos": "中部"},
+   {"role": "正文", "text": "He was born at Michaelmas, paid his rent at Lady Day, and held that nothing good was ever begun in between.", "pos": "中部"},
+   {"role": "略过", "text": "5", "pos": "页脚"}
+  ],
+  "p6": [
+   {"role": "略过", "text": "NOTES FROM THE TIDE MILL", "pos": "页眉"},
+   {"role": "图", "text": "Fig. 2. The mill from the causeway.", "box": [0.25, 0.166, 0.75, 0.437], "pos": "上部"},
+   {"role": "标题", "text": "2. The Last Grinding", "pos": "中部"},
+   {"role": "正文", "text": "The last grinding was on a Tuesday. Three farmers came with barley and stayed to talk.", "pos": "下部"},
+   {"role": "正文", "text": "When the stones stopped, Elias put out the lamp himself and gave the key to my mother, who hung it behind the kitchen door.", "pos": "下部"},
+   {"role": "略过", "text": "6", "pos": "页脚"}
+  ],
+  "p7": [
+   {"role": "略过", "text": "NOTES FROM THE TIDE MILL", "pos": "页眉"},
+   {"role": "正文", "text": "The pond has since been drained, and the creek goes past without turning in. On still evenings I have heard people say that the wheel is moving. It is not; the wheel was sold for firewood in 1871.", "pos": "上部"},
+   {"role": "正文", "text": "The key is on the same nail.", "pos": "上部"},
+   {"role": "略过", "text": "7", "pos": "页脚"}
+  ],
+  "p8": [
+   {"role": "标题", "text": "BOOKS SOLD BY T. PELL", "pos": "上部"},
+   {"role": "正文", "text": "The Eel Fisher's Almanack. One shilling.", "pos": "中部"},
+   {"role": "正文", "text": "Sermons for Seafaring People. In two volumes.", "pos": "中部"},
+   {"role": "正文", "text": "Printed for T. Pell, Bridge Lane, Saltreach, 1874.", "pos": "下部"}
+  ]
+ },
+ "故意抄错": [
+  {"页": "p4", "印的": "forty-one days", "抄成": "forty-seven days"}
+ ],
+ "接缝": {
+  "p2_p3": [
+   {"prev_pos": "页底末行", "prev_role": "正文", "prev_tail": "would light the lantern", "next_pos": "页顶首行", "next_role": "正文", "next_head": "and sit up until", "join_mode": "加一个空格接"}
+  ]
+ },
+ "识书": {
+  "要翻": ["p3", "p8"],
+  "title": "NOTES FROM THE TIDE MILL",
+  "author": "Hannah Corrie",
+  "title_page": "p1",
+  "title_opinion": "原书名直译是“潮磨札记”，讲的是一座靠潮水转的磨坊；换别的名字，读者可能猜不到这一层。",
+  "notes": [
+   {"pages": ["p2", "p3"], "text": "分两章，章下有带数字的小节。页眉是书名，页码在页底。"},
+   {"pages": ["p3"], "text": "页底横线以下是原注，用数字编号。图没有说明属于哪一段。"},
+   {"pages": ["p8"], "text": "末页是书商的书目和印行说明，不是正文。"}
+  ],
+  "troubles": [
+   {"pages": ["p2", "p3"], "text": "第 2 页最后一段没有完，要接到第 3 页开头。"}
+  ],
+  "blank_pages": [],
+  "try_pages": [
+   {"page_id": "p2", "why": "起章的一页，末段接到后一页"},
+   {"page_id": "p3", "why": "有跨页的段、一张图和一条长注"}
+  ]
+ },
+ "对校": [
+  {"页": "p4", "quote": "forty-seven days", "issue": "底本作 forty-seven，原页印的是 forty-one", "evidence": "第 4 页第二段第一行末尾"}
+ ],
+ "读页复看": [
+  {"问含": "forty-seven", "quote": "forty-seven days", "replacement": "forty-one days", "reason": "原页印作 forty-one"}
+ ],
+ "通书": {
+  "parts": [
+   {"pages": ["p1"], "use": "阅读内容", "name": "书名页"},
+   {"pages": ["p2", "p3", "p4", "p5", "p6", "p7"], "use": "阅读内容", "name": "正文两章"},
+   {"pages": ["p8"], "use": "出版事务", "name": "书商书目"}
+  ],
+  "chapters": ["CHAPTER I. THE POND", "CHAPTER II. THE MILLER"],
+  "层次": [
+   {"题名": "1. The Gates", "归": "CHAPTER I. THE POND", "依据": "题名印着第 1 节，排在第一章下面"},
+   {"题名": "2. The Wheel", "归": "CHAPTER I. THE POND", "依据": "题名印着第 2 节，接着第一章的第 1 节往下数"},
+   {"题名": "1. A Name in the Book", "归": "CHAPTER II. THE MILLER", "依据": "节号从 1 重新数，在第二章下面"},
+   {"题名": "2. The Last Grinding", "归": "CHAPTER II. THE MILLER", "依据": "题名印着第 2 节，接着第二章的第 1 节往下数"}
+  ],
+  "notes": [
+   {"pages": ["p5"], "text": "堂区簿册上的 Elyas Thorn 就是前面的 Elias Thorne，书里自己说明了。"}
+  ]
+ },
+ "定名": {
+  "book_title": "潮磨札记",
+  "author": "汉娜·科里",
+  "style": "回忆的口吻，平白、克制，句子短，不添形容。",
+  "titles": {
+   "NOTES FROM THE TIDE MILL": "潮磨札记",
+   "CHAPTER I. THE POND": "第一章　蓄水塘",
+   "1. The Gates": "一　闸门",
+   "2. The Wheel": "二　水轮",
+   "CHAPTER II. THE MILLER": "第二章　磨坊主",
+   "1. A Name in the Book": "一　簿册上的名字",
+   "2. The Last Grinding": "二　最后一次开磨",
+   "BOOKS SOLD BY T. PELL": "T. 佩尔发售书目"
+  },
+  "names": [
+   {"source": "Elias Thorne", "translation": "伊莱亚斯·索恩", "scope": "磨坊主"},
+   {"source": "Elyas Thorn", "translation": "伊莱亚斯·索恩", "scope": "同一个磨坊主，簿册上的写法"},
+   {"source": "Elias", "translation": "伊莱亚斯", "scope": "Elias Thorne 的短称"},
+   {"source": "Saltreach", "translation": "索尔特里奇", "scope": "海边村子"},
+   {"source": "Harrow", "translation": "哈罗", "scope": "铁匠铺老板"},
+   {"source": "T. Pell", "translation": "T. 佩尔", "scope": "书商"}
+  ]
+ },
+ "没有译名表时": {"Elias Thorne": "伊莱亚斯·索恩", "Elyas Thorn": "伊莱亚斯·索恩", "Elias": "伊莱亚斯", "Saltreach": "盐滩村", "Harrow": "哈罗", "T. Pell": "T. 佩尔"},
+ "译文": [
+  {"原文": "By Hannah Corrie", "译文": "汉娜·科里著"},
+  {"原文": "With two figures from the mill book", "译文": "附磨坊簿册中的两幅图"},
+  {"原文": "The mill at Saltreach took its water from the sea. Twice a day the tide came up the creek and filled the pond, and twice a day the miller let it out again through the wheel.",
+   "译文": "{{Saltreach}}的磨坊用的是海水。潮水一天两回顺着小河湾涨上来，灌满蓄水塘；磨坊主一天两回再把水放出去，推着水轮转。"},
+  {"原文": "There was no clock in the house. My mother baked by the tide, my brothers went to school by it, and when the packet boat was late she would say only that the moon had overslept. I was nine before I learned that other people divided the day into hours.",
+   "译文": "家里没有钟。母亲看着潮水烤面包，哥哥们看着潮水上学；邮船来晚了，她只说一句：月亮睡过头了。我九岁才知道，别人是把一天分成钟点来过的。"},
+  {"原文": "Elias Thorne had charge of the gates for twenty-six years. He could tell by the sound of the water, without leaving his bed, whether the gates had closed of themselves or must be drawn down by hand, and when the wind stood in the east he would light the lantern and sit up until the turn of the tide with it between his feet.[[注:1]]",
+   "译文": "{{Elias Thorne}}管了二十六年闸门。他躺在床上听水声，就知道闸门是自己合上了，还是得下去用手拉下来；刮东风的夜里，他会点起提灯，夹在两脚中间，一直坐到潮水转头。[[注:1]]"},
+  {"原文": "Elias Thorne had charge of the gates for twenty-six years. He could tell by the sound of the water, without leaving his bed, whether the gates had closed of themselves or must be drawn down by hand, and when the wind stood in the east he would light the lantern",
+   "译文": "{{Elias Thorne}}管了二十六年闸门。他躺在床上听水声，就知道闸门是自己合上了，还是得下去用手拉下来；刮东风的夜里，他会点起提灯"},
+  {"原文": "and sit up until the turn of the tide with it between his feet.[[注:1]]",
+   "译文": "，夹在两脚中间，一直坐到潮水转头。[[注:1]]"},
+  {"原文": "Nobody paid him for these nights, and he did not ask.", "译文": "这些夜里没有人给他工钱，他也没有开口要。"},
+  {"原文": "Fig. 1. The sluice gates at low water.", "译文": "图一　低潮时的水闸。"},
+  {"原文": "The pond was never dry. Eels lived in it, and in hard winters the children of the village skated along its edge.",
+   "译文": "塘里的水从来没有干过。里面有鳗鱼；冬天冷得厉害，村里的孩子就贴着塘边溜冰。"},
+  {"原文": "The gates were of oak, hung from above, and opened only inward. The rising tide pushed them apart, and the pond, once it stood higher than the creek, pressed them shut; no hand was needed if the hinges were clean. In the mill book for 1839 I find the same complaint eleven times over, that weed had caught in the sill and that the pond had run out before morning. Old Mr. Harrow, who sold us the iron, used to say that a tide mill is kept by three servants, the moon, the miller and a stiff broom, and that only the last of them can be hired. I have left the sentence as he spoke it, though my brother thinks it unkind to the miller.",
+   "译文": "闸门是橡木的，从上面吊着，只能朝里开。涨潮把门推开；等塘里的水高过河湾，又把门压上。只要合页干净，用不着人动手。我在磨坊一八三九年的簿册里看到同一句抱怨写了十一遍：水草卡住了门槛，塘里的水不到天亮就跑光了。卖铁件给我们的老{{Harrow}}先生常说，潮磨靠三个仆人看着：月亮、磨坊主，还有一把硬扫帚，只有最后那个是雇得来的。我照他的原话写在这里，虽然我哥哥觉得这话对磨坊主不大客气。"},
+  {"原文": "The wheel was eighteen feet across and stood in the dark under the floor.", "译文": "水轮直径十八英尺，立在地板底下的暗处。"},
+  {"原文": "In the year of the great frost it did not turn for forty-one days, and not one of the ninety sacks left on the upper floor was spoiled.",
+   "译文": "大霜冻那年，它四十一天没有转，楼上留着的九十袋粮食坏了一袋。"},
+  {"原文": "My father wrote the number on the beam in chalk. It is there still.", "译文": "父亲用粉笔把这个数写在梁上。现在还在。"},
+  {"原文": "The parish book spells him Elyas Thorn, and so does the stone by the north door. He was the same man. He signed with a cross and let others settle the letters.",
+   "译文": "堂区簿册上，{{Elyas Thorn}}的名字是另一种拼法，北门边那块石碑也是。说的是同一个人。他签名只画一个十字，用哪几个字母由别人去定。"},
+  {"原文": "He was born at Michaelmas, paid his rent at Lady Day, and held that nothing good was ever begun in between.",
+   "译文": "他生在米迦勒节，租子在{{Lady Day}}交，认定这两天中间开头的事没有一件好的。",
+   "新名字": [{"source": "Michaelmas", "translation": "米迦勒节"}, {"source": "Lady Day", "translation": "报喜节"}]},
+  {"原文": "Fig. 2. The mill from the causeway.", "译文": "图二　从堤道上看磨坊。"},
+  {"原文": "The last grinding was on a Tuesday. Three farmers came with barley and stayed to talk.",
+   "译文": "最后一次开磨是个星期二。三个农夫送大麦来，留下来说了会儿话。"},
+  {"原文": "When the stones stopped, Elias put out the lamp himself and gave the key to my mother, who hung it behind the kitchen door.",
+   "译文": "磨盘停了，{{Elias}}自己把灯吹灭，把钥匙交给我母亲，母亲把它挂在厨房门后。"},
+  {"原文": "The pond has since been drained, and the creek goes past without turning in. On still evenings I have heard people say that the wheel is moving. It is not; the wheel was sold for firewood in 1871.",
+   "译文": "后来塘里的水放干了，河湾从旁边流过，不再拐进来。没有风的傍晚，我听人说水轮在转。并没有；水轮一八七一年就当柴火卖了。"},
+  {"原文": "The key is on the same nail.", "译文": "钥匙还挂在那颗钉子上。"},
+  {"原文": "The Eel Fisher's Almanack. One shilling.", "译文": "《捕鳗人历书》，一先令。"},
+  {"原文": "Sermons for Seafaring People. In two volumes.", "译文": "《航海人布道集》，两卷。"},
+  {"原文": "Printed for T. Pell, Bridge Lane, Saltreach, 1874.", "译文": "{{T. Pell}}印行，{{Saltreach}}桥巷，一八七四年。"}
+ ],
+ "校对": [
+  {"quote": "坏了一袋", "issue": "原文是 not one … was spoiled，说的是一袋也没有坏，译文意思说反了。", "replacement": "一袋也没有坏"}
+ ],
+ "归并": {
+  "Michaelmas": {"translation": "米迦勒节", "scope": "节日，九月二十九日"},
+  "Lady Day": {"translation": "圣母领报节", "scope": "节日，三月二十五日"}
+ },
+ "通读": [
+  {"quote": "低潮时的水闸", "issue": "正文里一直叫“闸门”，图说里成了“水闸”，像是两样东西。", "action": "维持"}
+ ],
+ "注释候选": [
+  {"quote": "潮水转头", "stuck": "不懂潮水怎样叫转头", "misread": "", "covered": ""},
+  {"quote": "三个仆人", "stuck": "不明白月亮怎么算仆人", "misread": "", "covered": "原注接着就列出是哪三个"},
+  {"quote": "写在梁上", "stuck": "不知道为什么把数写在梁上", "misread": "", "covered": ""},
+  {"quote": "画一个十字", "stuck": "不明白签名为什么画十字", "misread": "会以为他很虔诚", "covered": ""},
+  {"quote": "米迦勒节", "stuck": "不知道是哪一天", "misread": "", "covered": ""},
+  {"quote": "圣母领报节", "stuck": "不知道是哪一天，也不知道为什么这天交租", "misread": "会以为他只在进教堂的日子交租", "covered": ""}
+ ],
+ "统筹": {
+  "题目": [
+   {"候选": ["潮水转头"], "quote": "潮水转头", "question": "潮水转头是什么时候，和闸门有什么关系？", "misread": "", "avoid": "", "text": "潮水涨到顶以后开始往回退，叫作转头，闸门这时候才合得上。", "why_not": ""},
+   {"候选": ["写在梁上"], "quote": "写在梁上", "question": "为什么要把停磨的天数写在梁上？", "misread": "", "avoid": "", "text": "", "why_not": "书里没有说，离了书外的风俗答不了，拿不准"},
+   {"候选": ["画一个十字"], "quote": "画一个十字", "question": "他签名为什么只画一个十字？", "misread": "会以为他很虔诚", "avoid": "", "text": "从前不会写字的人签名，画一个十字代替，和信教没有关系。", "why_not": ""},
+   {"候选": ["米迦勒节", "圣母领报节"], "quote": "米迦勒节", "question": "米迦勒节和圣母领报节是哪两天，为什么拿来说生日和交租？", "misread": "会以为他只在进教堂的日子交租", "avoid": "", "text": "米迦勒节在九月二十九日，圣母领报节在三月二十五日，是英国旧时结清地租和工钱的日子，中间隔着整个冬天。", "why_not": ""}
+  ],
+  "不注": [
+   {"候选": "三个仆人", "why": "原注同一句里就列出是哪三个"}
+  ]
+ },
+ "导读": {
+  "paragraphs": [
+   "这本小书写的是海边一座靠潮水转的磨坊。潮水涨进塘里，再放出来推水轮；书里的钟点、饭点和工钱，都跟着潮水走。",
+   "写书的人在磨坊里长大，记的多是小时候看见、听见的事。她说话平淡，有时带一点玩笑，不必句句当真。"
+  ],
+  "why_not": ""
+ },
+ "复审": {
+  "删": [
+   {"text含": "叫作转头", "why": "同一段的原注已经讲明白闸门怎样合上，删了读者没有损失"}
+  ]
+ },
+ "改书": {
+  "查错": [
+   {"段": "Nobody paid him", "action": "改译文", "quote": "他也没有开口要", "replacement": "他也从来没有开口要过", "reason": "原页印的是 he did not ask，说的是这许多夜，加上“从来”意思更全。"}
+  ],
+  "其余": "对着原页看过，原文没有抄错，译文也没有译错。",
+  "牵连": "通读过一遍，改的地方不影响这一段的意思。"
+ },
+ "费用": {
+  "说明": "每一件报的（入, 出）。同一道工序同一步，件件一样，好用手算总数。",
+  "scout/1": [5200, 60], "scout/2": [7400, 620], "scout/3": [8200, 640],
+  "seam_observe/1": [3900, 90],
+  "transcribe/1": [4300, 520], "transcribe/2": [5600, 520],
+  "proofread/1": [3800, 30], "proofread/2": [6100, 140],
+  "reading_review/1": [4700, 110],
+  "overview/1": [5400, 330],
+  "naming/1": [4900, 560],
+  "trial_translate/1": [3400, 680],
+  "translate/1": [3600, 700],
+  "copyedit/1": [4100, 160],
+  "translation_review/1": [3200, 120],
+  "name_merge/1": [2600, 110],
+  "read_through/1": [4800, 640], "read_through/2": [5300, 640],
+  "note_plan/1": [5900, 720], "note_plan/2": [6300, 720],
+  "note_write/1": [3500, 420],
+  "guide/1": [4700, 510], "guide/2": [5100, 510],
+  "note_audit/1": [6200, 230], "note_audit/2": [6600, 230],
+  "fix_review/1": [3900, 160],
+  "ripple_review/1": [3300, 180],
+  "fill_translate/1": [2400, 200]
+ }
+}

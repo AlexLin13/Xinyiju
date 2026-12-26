@@ -1,0 +1,160 @@
+{
+ "海港小书": {
+  "查错": [
+   {
+    "段": "On the night of the fourth of March",
+    "问含": "沙洲",
+    "建议": [
+     {
+      "action": "改译文",
+      "quote": "撞上了沙洲",
+      "replacement": "撞上了港口的沙洲",
+      "reason": "原页上这一句说的就是港口外那道沙洲，前文第一章提过这个港；添两个字读者就知道在哪里。"
+     }
+    ]
+   },
+   {
+    "段": "He kept it for thirty years",
+    "问含": "三十年",
+    "建议": [
+     {
+      "action": "维持",
+      "reason": "原页第 5 页印的是 thirty years，译文没有错。"
+     }
+    ]
+   },
+   {
+    "段": "The bell was heard at two",
+    "问含": "两点",
+    "建议": [
+     {
+      "action": "改原文",
+      "quote": "at two in the morning",
+      "replacement": "at two in the morning,",
+      "reason": "原页句末看着像还有一个逗号，拿不准，请你自己对一下原页。"
+     },
+     {
+      "action": "改译文",
+      "quote": "凌晨两点",
+      "replacement": "凌晨两点钟",
+      "reason": "照上一条一起改，读着更顺。"
+     }
+    ]
+   }
+  ],
+  "牵连": [
+   {
+    "旧译名": "罗船长",
+    "译文含": "罗船长",
+    "action": "改字",
+    "reason": "说的是同一个守灯人，照新定的译名换。"
+   },
+   {
+    "旧译名": "奥尔登布鲁克",
+    "译文含": "镇公所",
+    "action": "不动",
+    "reason": "这里是镇公所的正式名称，照旧译的好。"
+   },
+   {
+    "旧译名": "奥尔登布鲁克",
+    "action": "改字",
+    "reason": "说的是同一个镇，照新定的译名换。"
+   },
+   {
+    "旧译名": "海港书",
+    "action": "改字",
+    "reason": "说的就是这本书，照新定的书名换。"
+   },
+   {
+    "新原文含": "struck the outer bar",
+    "action": "改字",
+    "edits": [
+     {
+      "quote": "撞上了沙洲",
+      "replacement": "撞上了外沙洲"
+     }
+    ],
+    "reason": "原文添了 outer，译文要跟着写明是外面那道沙洲。"
+   },
+   {
+    "新原文含": "a hundred years",
+    "action": "重译",
+    "译文": "他守了一百年，凡有船经过都记下来。",
+    "reason": "（这一条故意漏掉注号，考收件。）"
+   },
+   {
+    "因为含": "挨着的",
+    "action": "不动",
+    "reason": "旁边那一段只是补了一个字，这一段的意思不受影响。"
+   },
+   {
+    "因为含": "前后",
+    "action": "不动",
+    "reason": "前后换了段，这一段自己说得清。"
+   },
+   {
+    "因为含": "拆出来",
+    "action": "不动",
+    "reason": "断开以后，这半段的译文照旧读得通。"
+   },
+   {
+    "因为含": "接起来",
+    "action": "不动",
+    "reason": "通读过一遍，两截接得上，意思也和原文合。"
+   },
+   {
+    "因为含": "注号挪过",
+    "action": "不动",
+    "reason": "只挪了注号，这一段的话不受影响。"
+   },
+   {
+    "因为含": "挂到别的段",
+    "action": "不动",
+    "reason": "注说的事没有变，换到哪一段都读得通。"
+   }
+  ],
+  "补译": [
+   {
+    "原文": "when the harbour was still full of ice and nobody believed that the light could be kept.",
+    "译文": "那时港里还满是冰，谁也不信那盏灯能一直点着。"
+   },
+   {
+    "原文": "No lamp was seen that night.",
+    "译文": "那一夜没有看见灯光。"
+   }
+  ]
+ },
+ "薄线五页": {
+  "查错": [
+   {
+    "段": "Mirum dict",
+    "问含": "看不清",
+    "建议": [
+     {
+      "action": "改原文",
+      "quote": "Mirum dict{缺}",
+      "replacement": "Mirum dictu",
+      "reason": "对着原页放大看，这个字是 dictu，普林尼《自然史》里也是这一句的写法。"
+     }
+    ]
+   },
+   {
+    "段": "This, then, is my position",
+    "问含": "立场",
+    "建议": [
+     {
+      "action": "维持",
+      "reason": "原页印的就是 position，说的是他眼下的主张，译成“立场”没有错。"
+     }
+    ]
+   }
+  ],
+  "牵连": [
+   {
+    "因为含": "",
+    "action": "不动",
+    "reason": "改的地方不影响这一段的意思。"
+   }
+  ]
+ }
+}

@@ -1,0 +1,93 @@
+{
+  "blocks": [
+    {
+      "label": "b1",
+      "role": "略过",
+      "text": "THE CLOCK AT MARROW POINT",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b2",
+      "role": "标题",
+      "text": "THE CLOCK AT MARROW POINT",
+      "pos": "上部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b3",
+      "role": "正文",
+      "text": "The clock in the harbour tower at Marrow Point was eleven minutes slow, and had been so for nineteen years. Strangers set their watches by it and missed the noon coach; the people of the town, who knew better, added eleven minutes in their heads and said nothing, as one says nothing of a neighbour's limp.",
+      "pos": "上部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b4",
+      "role": "正文",
+      "text": "Hester Vane had kept the tower since the winter of the great gale.[[注:1]] She wound the weights on Mondays, oiled the train on the first of the month, and every evening, when the ferry was due, she put a lamp in the seaward window and stood beside it until she had counted the passengers ashore. To anyone who spoke of the eleven minutes she gave the same answer: the clock kept the time that was wanted of it.",
+      "pos": "中部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b5",
+      "role": "正文",
+      "text": "This did for the town. It did not do for the Board of Harbours, which in the spring of 1874 had bought itself a new regulator, and which had lately learned, from a chro-",
+      "pos": "中下部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b6",
+      "role": "原注",
+      "text": "1 The gale of the 9th of January, 1855, in which the old mole was carried away. Of the six boats that went out to the brig Constance only one came home, and her pilot, Tobias Vane, was taken out of her with his leg broken in two places. He was given the ferry by public subscription; but the Board, which had not been",
+      "pos": "页底",
+      "note_no": "1",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b7",
+      "role": "略过",
+      "text": "1",
+      "pos": "页脚",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    }
+  ],
+  "blank": false,
+  "zoom_request": null,
+  "seam_doubts": [
+    {
+      "seam_id": "S001",
+      "note": "骑缝标记要求落在本页尾部，但原图页底脚注以“which had not been”结束、后续未见本页印出的骑缝标记；无法确定其对应块。"
+    },
+    {
+      "seam_id": "S002",
+      "note": "骑缝标记要求落在本页尾部，但原图页底未见相应印出的骑缝标记；无法确定其对应块。"
+    }
+  ]
+}

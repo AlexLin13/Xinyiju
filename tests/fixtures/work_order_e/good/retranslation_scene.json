@@ -1,0 +1,37 @@
+{
+  "说明": "手写的重译场景与预期。译文是假译，只考材料流转，不评好坏。",
+  "segments": {
+    "U0001": {
+      "source_text": "I do not agree with this measure.[[注:U0009]]",
+      "translation_v1": "〔假译〕我赞成这项办法。[[注:U0009]]",
+      "translation_v2": "〔假译·重译〕我不赞成这项办法。[[注:U0009]]"
+    },
+    "U0002": {
+      "source_text": "The wilderness was [[缺:G0001]] and wide.",
+      "translation_v1": "〔假译〕那片荒野[[缺:G0001]]而辽阔。"
+    }
+  },
+  "initial_context": {
+    "prev_context": [],
+    "next_context": [{"segment_id": "U0003", "source_text": "The next paragraph, to be read but not translated."}]
+  },
+  "copyedit_doubts": [
+    {"segment_id": "U0001", "quote": "我赞成", "issue": "原文是否定句，译文说反了。"},
+    {"segment_id": "U0001", "quote": "", "issue": "整段语气也跟着反了。"},
+    {"segment_id": "U0002", "quote": "辽阔", "issue": "疑似漏了并列关系。"}
+  ],
+  "doubt_ids": ["Q1", "Q2", "Q3"],
+  "review_decisions": [
+    {"doubt_ids": ["Q1", "Q2"], "action": "整段重译", "segment_id": "U0001"},
+    {"doubt_ids": ["Q3"], "action": "维持"}
+  ],
+  "expected_retranslate_payload": {
+    "source_text": "I do not agree with this measure.[[注:U0009]]",
+    "previous_translation": "〔假译〕我赞成这项办法。[[注:U0009]]",
+    "retranslate_doubts": [
+      {"doubt_id": "Q1", "quote": "我赞成", "issue": "原文是否定句，译文说反了。"},
+      {"doubt_id": "Q2", "quote": "", "issue": "整段语气也跟着反了。"}
+    ],
+    "retranslation_note": "这是上一稿和它的问题，请重新译整段"
+  }
+}

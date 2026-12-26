@@ -1,0 +1,24 @@
+{
+  "decisions": [
+    {
+      "doubt_ids": ["TQ1", "TQ2"],
+      "action": "改字",
+      "segment_id": "U0001",
+      "quote": "重演自己曾做过的事",
+      "replacement": "照搬他们在自己身上做过的事"
+    },
+    {
+      "doubt_ids": ["TQ3"],
+      "action": "整段重译",
+      "segment_id": "U0002"
+    },
+    {
+      "doubt_ids": ["TQ4"],
+      "action": "维持"
+    },
+    {
+      "doubt_ids": ["TQ5"],
+      "action": "仍拿不准"
+    }
+  ]
+}

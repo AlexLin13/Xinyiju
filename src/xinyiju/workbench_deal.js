@@ -1,0 +1,309 @@
+/* 要读者点头的两处：看过试读以后的那一张单子，和读完全书的正式报价。
+   数、条件、码都照后台交回的摆；改了哪一项就带着新值再问一次，问回来以前按不下去。看过哪一张就交哪一张的码。 */
+import { $, acts, amtText, at, button, capRead, capText, cell, choose, doHere, el, facts, fail, field, flat, fold, fullText, go, hint, hooks, here, list, look, lookAll, main,
+  named, p, scan, section, short, spans, still, sure, table, talk, tell, tick, unitOf } from "./workbench_base.js";
+import { leaveDraft, openDraft, planWords } from "./workbench_draft.js";
+import { fitView, goesOut, guardForm, guardTotal, guardWords, sound } from "./workbench_money.js";
+import { algorithmFold, costCell, exampleFold, heldForm, keyGate, lackWords, planFields, sendsList, sendsOn, slowPicker, stepsTable } from "./workbench_open.js";
+import { acrossMarks, looseSeams, sampleBlock, segmentText } from "./workbench_trial.js";
+import { adoptField } from "./workbench_work.js";
+
+/* 单子的块：书的事实没变就原样留着，读者正填的不动 */
+let sheet = { node: null, mark: "" };
+export const leaveDeal = () => { sheet = { node: null, mark: "" }; leaveDraft(); };
+export const dealBlocks = (b) => {
+  const mark = `${b.sheet}|${b.sheet_mark}`;
+  if (sheet.mark !== mark) {
+    const turn = at.turn, box = section("sheet", "", p("正在取单子……", { class: "soft" }));
+    box.dataset.book = b.name;
+    sheet = { node: box, mark };
+    (b.sheet === "first" ? heldForm(b) : b.sheet === "start" ? trialAndDeal(b) : quoteSheet(b)).then((kids) => { if (still(turn) && sheet.node === box) box.replaceChildren(...flat(kids)); })
+      .catch((e) => { if (still(turn)) { box.replaceChildren(p(e.message, { class: "bad" }), acts(button("再取一次", () => { leaveDeal(); hooks.redraw(); }))); if (e.otherBook || e.closed) fail(e); } });
+  }
+  return sheet.node;
+};
+export const capField = (offer, asked) => {
+  const unit = unitOf(offer), was = capText(offer.cap_micros / offer.per, unit), box = el("input", { type: "text", inputmode: unit === "Token" ? "text" : "decimal", value: was, "data-k": "sheet-cap" });
+  return { box, value: () => (box.value.trim() === was && !asked.cap ? "" : capRead(box.value, unit)),
+    row: field(`累计上限改到（${unit === "Token" ? "Token，可写 800K、1.5M" : "模拟单位"}；确认了才生效）`, box) };
+};
+const span = ([low, high], unit) => (low === high ? fullText(low, unit) : unit === "Token" ? `${short(Math.min(low, high))}–${short(Math.max(low, high))} Token` : `${amtText(low, unit)}–${amtText(high, unit)}`);
+/* 改了就等一小会儿再问，后问的那一次说了算 */
+const asker = (fetching, lay, waiting) => {
+  let count = 0, timer = 0;
+  return () => {
+    const mine = count += 1, turn = at.turn;
+    waiting("");
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!still(turn)) return;  // 已经切走了：手上没有这本书，不拿空的去问
+      try { const got = await fetching(); if (still(turn) && mine === count) lay(got); }
+      catch (e) { if (still(turn) && mine === count) waiting(e.message); if (e.closed || e.otherBook) fail(e); }
+    }, 300);
+  };
+};
+const bookOf = (b) => `《${b.title}》（书号尾 ${String(b.book_id).slice(-6)}）`;
+const spanCost = (c) => (c ? `${c.words || ""}${c.money?.complete ? `，${c.money.words}` : ""}` : "");
+const box_ = (k, name, x) => ({ k, name, raw: () => x.value, put: (v) => { x.value = v ?? ""; } });
+const tick_ = (k, name, x, say) => ({ k, name, raw: () => x.checked, put: (v) => { x.checked = Boolean(v); }, say });
+const moneyToo = (x) => (x?.money?.complete ? `${x.money.words}，` : "");  // 填了价的，钱在前、Token 跟着
+const listen = (inputs, changed) => { for (const x of inputs.filter(Boolean)) for (const e of ["input", "carried"]) x.addEventListener(e, changed); };
+
+/* --- 离线样书的单子，只有“办到定名”一条路 --- */
+const plainCost = (est, per) => ({ low: est["预计"] / per, high: est["最高"] / per, words: "" });
+const sampleDeal = (o) => {
+  const per = o.per, spent = o.spent / per, cap = { granted: o.granted_cap / per, asked: null, suggest: null, spent, will_be: o.cap_micros / per }, cost = plainCost(o.estimate, per);
+  return { kind: "deal", can_sign: true, why_not: [], title: { source: o.title, author: o.author, chinese: o.reader_title, opinion: o.title_opinion }, hard: { troubles: o.troubles, notes: o.notes, examples: [], unknown: [] },
+    pages: o.numbers.pages, chosen: null, options: null, parts: [], granted: cap.granted, spent, plan: null, models: o.models, model: o.model, second: o.second_model, sends_to: [], model_advice: o.model_advice, history: [], money_notes: [o.price_note].filter(Boolean),
+    stops: { "定名": { token: o.token, cost, steps: [], split: null, cap, expected_total: [spent + cost.low, spent + cost.high], bound: null, warn: cap.will_be < spent + cost.low ? ["上限比预计要用的低，多半办到一半就停下问你"] : [], words: "", will_stop: ["上限不够发下一件", "定完名，出正式报价"] } } };
+};
+const sampleQuote = (o) => {
+  const per = o.per, spent = o.spent / per, cost = plainCost(o.estimate, per), row = (x) => ({ on: x.on, low: x["预计"] / per, high: x["最高"] / per });
+  return { ...o, kind: "quote", spent, cost, steps: [], split: null, estimate_words: [], expected_total: [spent + cost.low, spent + cost.high], cap: { granted: o.granted_cap / per, asked: null, suggest: null, spent, will_be: o.cap_micros / per },
+    held: { "没抄出来": o.pending, "没对校": o.unproofread, "没对校的页界": o.unchecked_boundaries, "还没着落": o.open_questions }, ways: o.pending.length ? [{ gaps: "照做", words: "带着已列的缺口办，成品里写明缺哪几页" }, { gaps: "重读", words: "只重读这些页并补定名，办完重新报价，再点头才开译" }] : [],
+    chosen: { notes: o.options["AI 注"].on, guide: o.options["导读"].on, keep_missing: o.options["缺口照做"].on }, options: { notes: row(o.options["AI 注"]), guide: row(o.options["导读"]) }, lock_conflicts: [], sends_to: [], plan: null, history: [], money_notes: [o.price_note].filter(Boolean), through: null };
+};
+
+/* --- 看试读：原页、照录并排；试译过的，中文放在最前 --- */
+const noted = (notes) => (notes.length ? el("ul", { class: "lists" }, notes.map((n) => el("li", {}, n.text, el("span", { class: "tag" }, `　依据：第 ${n.pages.map((x) => String(x).replace(/^p/, "")).join("、")} 页`)))) : p("没有看出特别难的。"));
+/* 程序自己记的疑问带着内部叫法和页号，换成读者的话 */
+const readable = (t) => t.replace(/(?<![A-Za-z0-9_])p(\d+)(?![A-Za-z0-9_])/g, "原书第 $1 页");
+const found = (rows_) => rows_.map((x) => hint(`${x.from === "seam_unjoined" ? "两页接不上" : x.from}：${readable(x.issue)} → ${readable(x.result)}`));
+const pageView = (t) => {
+  const segment = (s) => el("div", { class: "read" }, el("b", {}, s.role + (s.note_no ? ` ${s.note_no}` : "")), segmentText(t, s), acrossMarks(t, s));
+  return el("div", { class: "pair", id: `try-${t.no}` }, el("div", {}, el("h4", {}, `原书第 ${t.no} 页`), scan(t.no)),
+    el("div", {}, el("h4", {}, "照录"), hint([t.why.join("、"), t.kind, `对校：${t.proofread}`, t.read_by ? `${named(t.read_by)} 抄的` : ""].filter(Boolean).join("；")),
+      t.segments.map(segment), looseSeams(t), t.skipped.length ? hint(`略过（页眉、页码一类）：${t.skipped.join("；")}`) : null,
+      t.found.length ? fold(`found-${t.no}`, `接缝、疑字和没核过的 ${t.found.length} 处`, found(t.found)) : null));
+};
+
+/* --- 历次估的数和报价存证：重算以后旧的都在 --- */
+const recordView = (x) => [facts(["什么时候", x.at ? new Date(x.at * 1000).toLocaleString("zh-CN") : ""], ["书名", x.book_title.text], ["底本范围", `第 ${spans(x.numbers)} 页`], ["译哪些", x.parts.filter((y) => y.translate).map((y) => y.name).join("、")],
+  ["选项", `AI 注${x.chosen.notes ? "要" : "不要"}，导读${x.chosen.guide ? "要" : "不要"}`], ["发给谁", x.sends_to.map((s) => `${s.host}（${s.models.join("、")}）`).join("、")], ["往下预计", costCell(x.cost)], ["预计累计", span(x.expected_total, "Token")]),
+  x.through?.why?.length ? [el("b", {}, "当时为什么停下"), list(x.through.why)] : null, x.toc.length ? fold("rec-toc", `当时的中文目录（${x.toc.length} 条）`, list(x.toc.map((t) => `${t.source} → ${t.text}`))) : null,
+  x.names.length ? fold("rec-names", `当时的译名（${x.names.length} 条）`, list(x.names.map((n) => `${n.source} → ${n.translation}`))) : null];
+export const historyFold = (rows) => {
+  if (!rows?.length) return null;
+  const spot = el("div");
+  return fold("offers", `历次估的数和报价存证（${rows.length} 张）`, table(["哪一张", "往下要用", "#当时已占用", ""], rows.map((x) => [x.what, span([x.low, x.high], "Token"), cell("n", fullText(x.spent, "Token")),
+    x.version === undefined ? "" : button("展开看", async () => { spot.replaceChildren(el("div", { class: "inset" }, ...flat(recordView(await look("deal", { version: x.version }))))); }, { class: "small" })])), spot);
+};
+
+/* --- 第二次点头：上面这本书要怎样办，下面两张去处 --- */
+const TO = { "成书": ["办到成书", "同意按这张单办到成书", "读完全书、定名，合这张单的条件就接着译、校、通读，再补你选的注和导读。正文办好就能先读。"],
+  "定名": ["只办到定名", "只办到定名，开译前给我看", "读完全书、定好名字就停，出正式报价给你看。开译要你再签一次。"] };
+const stopCard = (stop, first, unit, i, sign, blocked) => {
+  const [name, words_, does] = TO[stop], box = el("input", { type: "text", "data-k": i ? "sheet-cap-2" : "sheet-cap", "aria-label": `${name}：累计上限改到`, placeholder: `不写就还是 ${fullText(first.cap.granted, unit)}` });
+  const numbers = el("div", { "aria-live": "polite" });
+  let now = null, fine = false, mine = "";
+  const why = p("", { class: "bad", "aria-live": "polite" }), gate = () => { const w = blocked() || (fine ? "" : mine || "数还没算回来，算回来就能点。"); yes.disabled = !fine || Boolean(w); why.textContent = w; };
+  const yes = button(words_, () => sign(stop, now), { class: i ? "second" : "pay", disabled: true, "data-k": i ? "sign-names" : "sign" });
+  const lay = (x, can, shared = []) => {
+    now = x;
+    const c = x.cap, top = c.will_be;
+    numbers.replaceChildren(...flat([facts(["预计再用", costCell(x.cost, unit)], ["现在已准", fullText(c.granted, unit)], ["累计约到", span(x.expected_total, unit)], ["上限会是", el("b", {}, fullText(top, unit))], unit === "Token" ? ["金额保护", guardWords(x.money)] : null, guardTotal(x.money),
+      x.bound ? ["预计累计界", `${fullText(x.bound, unit)}。读完重算要是越过它，就停下问你`] : null), x.warn.map((w) => p(`${w}。`, { class: "bad" })), top <= c.spent ? p("上限比已经占用的还少，一件也发不出去。", { class: "bad" }) : null,
+      adoptField(c.suggest && c.suggest !== top ? c.suggest : null, unit, box, "已占用加这一段的预计，留了余量")]));
+    const own = (x.why_not || []).filter((w) => !shared.includes(w));  // 只归这一个停点的原因
+    if (own.length) numbers.append(...own.map((w) => p(`${w}。`, { class: "bad" })));
+    fine = can && x.can_sign !== false && !own.length && top > c.spent;
+    mine = own.length ? `${own[0]}。` : shared.length ? `${shared[0]}。` : top <= c.spent ? "上限比已经占用的还少，一件也发不出去。" : "现在还不能签，原因在上面。";
+    gate();
+  };
+  const conditions = first.will_stop.filter((w) => w.startsWith("不符合：")).map((w) => w.slice(4)), plain = first.will_stop.filter((w) => !w.startsWith("不符合："));
+  return { box, gate, lay, wait: () => { fine = false; mine = ""; gate(); }, node: el("div", { class: i ? "to" : "to first" }, el("h4", {}, name, i || unit !== "Token" ? null : el("span", { class: "chip" }, "推荐")), p(does), numbers, field("这次拟改到（累计上限）", box, "到了上限就停下问你，不会自己多用。"),
+    el("div", {}, el("b", {}, "会在这些事停下"), list([...plain, ...(conditions.length ? ["读完全书重算以后，和你签的有一条对不上"] : [])]), conditions.length ? fold(`stops-${stop}`, "要对的是哪几条", list(conditions)) : null), acts(yes), why) };
+};
+const trialAndDeal = async (b) => {
+  const token = unitOf(b) === "Token";
+  const fits = (more) => look("fit", more).then(fitView, (e) => ({ stop: true, nodes: [p(e.message, { class: "bad" })] }));
+  const draft = await openDraft("deal", here(), `${bookOf(b)}试读以后的这张单子`);
+  const [view, got_, got, room] = token ? await Promise.all([look("trial"), look("deal"), lookAll("connections"), fits({})])
+    : await talk("/sheet", here()).then((o) => [{ pages: o.trial, notes: o.trial_notes, translation: null, offer: null }, sampleDeal(o), null, null]);
+  const checked = sound("deal", got_), first = checked.x;
+  if (!Object.keys(first.stops).length) return [el("h3", {}, "这张单子读不出来"), checked.words.map((w) => p(w, { class: "bad" })), acts(button("再取一次", () => hooks.reload()))];
+  const unit = unitOf(b), t = first.title;
+  const pages = el("input", { type: "text", value: spans(first.pages), "data-k": "deal-pages" }), title = el("input", { type: "text", maxlength: 200, value: t.chinese || "", placeholder: `空着就由定名来拟${t.source ? `；原书名 ${t.source}` : ""}`, "data-k": "deal-title" });
+  const front = choose([["", "仅留原页和中文题名"], ["1", "也译成中文"]], { "data-k": "deal-front" }), gaps = choose([["", "交书前问我"], ["1", "照实标出来就行，不再问"]], { "data-k": "deal-gaps" });
+  const notes = tick(el("b", {}, "AI 注"), { checked: first.chosen?.notes, "data-k": "deal-notes" }), guide = tick(el("b", {}, "导读"), { checked: first.chosen?.guide, "data-k": "deal-guide" });
+  let planAsked = null;
+  const plan = first.plan ? planFields(got, first.plan, () => { planAsked = plan.value(); changed(); }) : null;
+  const model = first.models ? choose(first.models.map((m) => [m, m, { selected: m === first.model }])) : null, second = first.models ? choose([["不用", "不换"], ...first.models.filter((m) => m !== first.model).map((m) => [m, m, { selected: m === first.second }])]) : null;
+  const slow = b.real ? null : slowPicker(), more = { notes: el("span", { class: "cost" }), guide: el("span", { class: "cost" }) }, parts = el("div", { "aria-live": "polite" }), sends = el("div", { class: "sends" });
+  const stops = token ? ["成书", "定名"] : ["定名"];
+  const shared = () => (token ? { pages: pages.value, title: title.value, notes: notes.box.checked, guide: guide.box.checked, keep_missing: gaps.value === "1", front_matter: front.value === "1", ...(planAsked ? { plan: planAsked } : {}),
+    caps: Object.fromEntries(stops.map((s, i) => [s, cards[i].box.value.trim() ? capRead(cards[i].box.value, unit) : ""])), ...guard.ask() }
+    : { pages: pages.value, cap: capRead(cards[0].box.value, unit), model: model.value, second: second.value === model.value ? "不用" : second.value });
+  const sign = async (stop, x) => {
+    const made = await draft.sign(async (more) => await guard.agree() && (token ? doHere("sign", { sheet: "deal", stop, token: x.token, ...shared(), ...more }) : doHere("accept_start", { token: x.token, ...shared(), slow: slow ? slow.value() : 0 })));
+    if (made) window.scrollTo(0, 0);
+  };
+  let odd = [], unfit = room?.stop;
+  const keys = keyGate({ changed: () => gate() });
+  const blocked = () => [draft.why(), guard.why(), token ? keys.why() : "", unfit ? "“能不能办完”没有算出来，算出来以前不能签。" : ""].filter(Boolean)[0] || "";
+  const cards = stops.map((stop, i) => stopCard(stop, first.stops[stop], unit, i, sign, blocked)), trouble = el("div", { "aria-live": "polite" }), able = el("div", {}, ...flat(room ? room.nodes : [])), out = el("div");
+  const gate = () => { for (const c of cards) c.gate(); trouble.replaceChildren(...[...odd, blocked()].filter(Boolean).map((w) => p(w, { class: "bad" }))); };
+  const lay = (given) => {
+    const { x, words: ill, stop } = sound("deal", given);
+    odd = [...ill, ...x.why_not.map((w) => `${w}。`)];
+    if (stop) { for (const c of cards) c.wait(); gate(); return; }
+    guard.lay(token ? x.money : undefined);
+    if (token) keys.lay(planAsked || x.plan);
+    out.replaceChildren(...flat([goesOut(x.goes_out)]));
+    stops.forEach((s, i) => cards[i].lay(x.stops[s], x.can_sign, x.why_not));
+    for (const k of ["notes", "guide"]) if (x.options) more[k].replaceChildren(`预计${x.options[k].money?.complete ? `多用${x.options[k].money.words}，` : ""}${x.options[k].money?.complete ? x.options[k].words.replace(/^多用 /, "") : x.options[k].words}`);
+    const book = x.stops["成书"];
+    parts.replaceChildren(...flat([x.parts.length ? el("div", { class: "threesums" }, x.parts.map((r) => el("div", {}, el("span", {}, `${r.name}还约`), el("b", {}, r.tokens[1] ? `${moneyToo(r)}${span(r.tokens, unit)}` : "不办")))) : null, book ? [lackWords([book.cost]), exampleFold("example-deal", [["办到成书", book.cost], ["只办到定名", x.stops["定名"].cost]])] : null]));
+    sends.replaceChildren(el("h4", {}, "接下来会自动发送到"), x.sends_to.length ? sendsList(sendsOn(got, planAsked || x.plan, x.sends_to)) : p(b.real ? `连接 ${b.connector}，型号 ${first.model}` : "模拟连接，不发到外面。"));
+    const names = x.stops["定名"], yes = (on) => (on ? "要" : "不要");
+    draft.compare([["办哪些页", token ? spans(x.pages) : pages.value], ...(token ? [["中文书名", title.value.trim() || "没有定"], ["AI 注", yes(notes.box.checked)], ["导读", yes(guide.box.checked)], ["出版事务", front.selectedOptions[0].textContent], ["有缺口的地方", gaps.selectedOptions[0].textContent], ["服务和型号", planWords(planAsked || x.plan)]] : []),
+      ...(book ? [["办到成书，预计再用", spanCost(book.cost)], ["Token 上限", fullText(book.cap.will_be, unit)]] : []), ["只办到定名，预计再用", spanCost(names.cost) || span([names.cost.low, names.cost.high], unit)], ["只办到定名的上限", fullText(names.cap.will_be, unit)], ...(token ? [["金额保护", guardWords(x.money)]] : [])]);
+    gate();
+  };
+  const again = asker(async () => {
+    const [x, fit] = token ? await Promise.all([look("deal", shared()), fits({ pages: pages.value, ...(planAsked ? { plan: planAsked } : {}) })]) : [sampleDeal(await talk("/sheet", { ...shared(), ...here() })), null];
+    return { x, fit };
+  }, ({ x, fit }) => { if (fit) { unfit = fit.stop; able.replaceChildren(...flat(fit.nodes)); } lay(x); }, (w) => { for (const c of cards) c.wait(); odd = w ? [w] : []; gate(); });
+  const changed = () => { draft.note(); again(); }, guard = guardForm("deal", changed);
+  changed.quiet = () => gate();
+  listen([pages, title, front, gaps, notes.box, guide.box, model, second, ...cards.map((c) => c.box)], changed);
+  const refill = draft.bind(token ? [box_("pages", "办哪些页", pages), box_("title", "中文书名", title), tick_("notes", "AI 注", notes.box), tick_("guide", "导读", guide.box),
+    { k: "front_matter", name: "出版事务也译", raw: () => front.value === "1", put: (v) => { front.value = v ? "1" : ""; } }, { k: "keep_missing", name: "缺口照实标出", raw: () => gaps.value === "1", put: (v) => { gaps.value = v ? "1" : ""; } },
+    { k: "plan", name: "服务和型号", on: () => planAsked !== null, raw: () => planAsked, put: (v) => { planAsked = v ?? null; plan.put(v ?? first.plan); } },
+    { k: "caps", name: "累计上限", raw: () => Object.fromEntries(stops.map((s, i) => [s, cards[i].box.value])), put: (v) => stops.forEach((s, i) => { cards[i].box.value = v?.[s] ?? ""; }) }, ...guard.fields]
+    : [box_("pages", "办哪些页", pages), box_("cap", "累计上限", cards[0].box), box_("model", "型号", model), box_("second", "更强型号", second)], { changed: again, ready: gate });
+  if (refill) { guard.lay(token ? first.money : undefined); again(); } else lay(got_);  // 摆回了先前填的，等照它重算的单子回来才摆数、才能签
+  const book = first.stops["成书"];
+  return [el("div", { class: "headline-row" }, el("h3", {}, "这本书值得接着办吗"), acts(view.pages.length > 1 ? view.pages.slice(0, 6).map((x) => button(`看第 ${x.no} 页`, () => $(`#try-${x.no}`).scrollIntoView({ block: "start" }), { class: "small" })) : null,
+    button("往下怎样办", () => { const x = $(".decide", main); x.scrollIntoView({ block: "start" }); x.focus({ preventScroll: true }); }, { class: "small", "data-k": "to-decide" }),
+    button("就到这里，保留已有的", async () => { if (await sure("就办到这里？\n\n原件、照录、试译和账都留着，不再发任何新请求。以后想接着办，点“继续办理”会重出一张单子。", "就到这里")) { await doHere(token ? "stop_here" : "stop", {}, "停在这里了。书和账都留着，没有发新请求。"); go("home"); } }, { "data-k": "stop-here" }))),
+  token ? sampleBlock(view) : null, view.notes?.map((n) => hint(n)), view.pages.map(pageView),
+  el("h3", {}, "看下来是本什么样的书"), facts(["原书名", t.source || "没有看到"], ["作者", t.author || "没有看到"]), el("h4", {}, "难在哪里"), noted(first.hard.troubles),
+  first.hard.examples.length ? [el("h4", {}, "实际遇到的"), list(first.hard.examples.map((x) => `第 ${x.page} 页：${readable(x.issue)}${x.quote ? `（“${x.quote}”）` : ""} → ${readable(x.result)}`))] : null,
+  first.hard.notes.length ? fold("notes-shared", "分开读时要共同知道的", noted(first.hard.notes)) : null, first.hard.unknown.length ? [el("h4", {}, "哪些还不知道"), list(first.hard.unknown)] : null,
+  t.opinion ? p(`对你给的书名“${t.chinese}”有一点意见，只提这一次，由你定：${t.opinion}`) : null,
+  el("h3", { class: "decide", tabindex: "-1" }, "往下怎样办"), draft.node,
+  el("div", { class: "form" }, token ? field("书名", title) : null, field("办哪些页", pages), token ? field("出版事务（版权页一类）", front) : null, token ? field("有没抄出来或没译成的地方", gaps, "没对校或没校完，仍会问。") : null, model ? field("型号", model) : null, second ? field("复看拿不准时，换哪个再看一次", second) : null),
+  token ? el("div", { class: "opts" }, el("div", {}, notes.row, more.notes), el("div", {}, guide.row, more.guide), hint("原注始终保留。两样共用一次复审，所以两个“多用”不能相加。")) : null,
+  first.model_advice ? hint(first.model_advice) : null, parts, sends, out, room ? el("div", {}, el("h4", {}, "能不能办完"), able) : null, plan ? fold("deal-plan", "换服务或型号", plan.rows) : null,
+  book ? stepsTable("deal-steps", book.steps) : null, algorithmFold("deal-how", book?.split, first.money_notes), historyFold(first.history), slow ? fold("slow", "演示选项", slow.row) : null, guard.node, token ? keys.node : null, trouble,
+  el("div", { class: "tos" }, cards.map((c) => c.node))];
+};
+
+/* --- 名字：报价单上和开译以后的“译名”用同一块。done 是改完以后做什么 --- */
+const nameRows = (got, done) => {
+  const titles = got.toc || got.titles, by = (who) => cell("tag", who === "读者" ? "你定的" : "定名拟的");
+  const title = el("input", { type: "text", value: got.book_title.text, maxlength: 200, "data-k": "name-title" });
+  const author = el("input", { type: "text", value: got.author.text, maxlength: 200, "data-k": "name-author" });
+  const toc = titles.map((t) => [t, el("input", { type: "text", value: t.text, "aria-label": `${t.source || t.text} 的译法` })]);
+  /* 段首兼着的题名只有那几个字，译法记在译名里：目录里照样列出来，在译名表里改 */
+  const names = got.names.map((n) => [n, el("input", { type: "text", value: n.translation, "aria-label": `${n.source} 的译法` })]);
+  const more = [el("input", { type: "text", placeholder: "原名", "aria-label": "新加的原名" }), el("input", { type: "text", placeholder: "译法", "aria-label": "新加的译法" })];
+  const rename = async () => {
+    const ask = { action: "rename", ...here(), title: title.value.trim() !== got.book_title.text ? title.value : "", author: author.value.trim() !== got.author.text ? author.value : "",
+      titles: Object.fromEntries(toc.filter(([t, x]) => t.whole !== false && x.value.trim() !== t.text).map(([t, x]) => [t.segment_id, x.value])),
+      names: names.filter(([n, x]) => x.value.trim() !== n.translation).map(([n, x]) => ({ source: n.source, scope: n.scope, translation: x.value })) };
+    if (more[0].value.trim()) ask.names.push({ source: more[0].value, translation: more[1].value, scope: null });
+    const told = await talk("/do", ask);
+    if (document.activeElement) document.activeElement.blur();
+    await done(told.changed);
+  };
+  return [
+    el("div", { class: "form" }, field(`中文书名（${got.book_title.by === "读者" ? "你定的" : "定名拟的"}）`, title), field(`作者（${got.author.by === "读者" ? "你定的" : "定名拟的"}）`, author)),
+    fold("toc", `中文目录（${titles.length} 条）`, titles.length ? table(["原题名", "译法", "在哪里", "谁定的"], toc.map(([t, x]) => [
+      el("span", { class: `level-${Math.min(4, (t.level || 0) + 1)}` }, t.source), t.whole === false ? [t.text, hint("和正文同在一段，在译名表里改。")] : x, cell("tag", t.page ? `第 ${t.page} 页${t.aside ? "，收在书末" : ""}` : ""), by(t.by)])) : p("这本书没有题名。")),
+    fold("names", `译名表（${got.names.length} 条）`, table(["原名", "译法", "适用范围", "谁定的"], [...names.map(([n, x]) => [n.source, x, cell("tag", n.scope), by(n.by)]),
+      [more[0], more[1], cell("tag", "另加一条"), ""]]), got.style ? hint(`全书文风：${got.style}`) : null),
+    acts(button("存下改的名字", rename, { "data-k": "rename" }))];
+};
+/* 开译以后的译名表：要看了才取；出过阅读版的，改名走“改书” */
+export const namesPanel = () => {
+  const box = el("div", {}, p("正在取……")), turn = at.turn;
+  const load = async () => {
+    const got = await look("names");
+    if (!still(turn)) return;
+    box.replaceChildren(...flat(got.may_change ? [hint("改了以后，译文里还用着旧译法的地方，下一轮会各复看一次；指明的题名当场照写。正在办的时候存不进去，先点“暂停发送”，存好再继续办理。"),
+      nameRows(got, async (changed) => { tell(changed ? "存好了，标明是你定的，以后一律照用。" : "和原来的一样，没有动。"); await load(); })]
+      : [p(`${got.why_not}。`), table(["原名", "译法", "适用范围"], got.names.map((n) => [n.source, n.translation, n.scope]))]));
+  };
+  return section("names", "译名", el("details", { class: "fold", "data-k": "names-panel", ontoggle: (e) => { if (e.currentTarget.open) load().catch((x) => box.replaceChildren(p(x.message))); } }, el("summary", {}, "看中文目录、译名，改译名"), box));
+};
+
+/* --- 正式报价 --- */
+/* 挂账：在哪一页、是哪一类、照这样办会少什么。出过阅读版以前只会有前两类 */
+const HUNG = { "没抄出来": ["整页没有抄出来", "成品里这几页没有译文，写明缺哪几页，能看原页"], "没对校": ["抄出来了，没有核过", "可能有抄错、漏行没被发现"] };
+const hungTable = (held) => {
+  const rows = Object.entries(HUNG).flatMap(([k, [what, loss]]) => (held[k] || []).filter((n) => k === "没抄出来" || !held["没抄出来"].includes(n)).map((n) => [button(`第 ${n} 页`, () => hooks.showPage(n), { class: "small" }), `${k}：${what}`, loss]));
+  return rows.length ? table(["在哪一页", "哪一类", "照这样办会少什么"], rows, { "aria-label": "挂账" }) : null;
+};
+const quoteSheet = async (b) => {
+  const token = unitOf(b) === "Token", unit = unitOf(b), draft = await openDraft("quote", here(), `${bookOf(b)}的正式报价`), got_ = token ? await look("deal") : sampleQuote(await talk("/sheet", here()));
+  const checked = sound("quote", got_), first = checked.x;
+  if (!first.cap) return [el("h3", {}, "这张报价读不出来"), checked.words.map((w) => p(w, { class: "bad" })), acts(button("再取一次", () => hooks.reload()))];
+  const got = first.plan ? await lookAll("connections") : null;
+  let planAsked = null, now = null, asked = {}, odd = [], fine = false;
+  const cap = el("input", { type: "text", "data-k": "sheet-cap", placeholder: `不写就还是 ${fullText(first.cap.granted, unit)}` });
+  const plan = first.plan ? planFields(got, first.plan, () => { planAsked = plan.value(); changed(); }) : null;
+  const parts_ = first.parts.map((x) => [x, tick(`${x.name}（${x.use}，第 ${spans(x.pages)} 页）${x.translate ? "" : "　不译的收在书末，放原文，能看原页"}`, { checked: x.translate, "data-k": `part-${x.first}` })]);
+  const ways = first.ways.filter((w) => w.gaps).map((w) => [w.gaps, tick(w.words, { type: "radio", name: "gaps", value: w.gaps, checked: first.gaps === w.gaps, "data-k": `gaps-${w.gaps}` })]);
+  const opt = (k, name, words) => ({ k, words, cost: el("span", { class: "cost" }), ...tick(el("b", {}, name), { checked: first.chosen[k], "data-k": `opt-${k}` }) });
+  const extra = [opt("notes", "AI 注", "给难懂的地方写注，成品里标明是 AI 写的。不要也照样通读全书找译文的毛病。"), opt("guide", "导读", "书前写一篇导读，标明是 AI 写的，可以跳过。")];
+  const keep = tick("交书前有没抄出来、没译成的地方，照实标出来就行，不再问我（没对校、没校完的仍然先问）", { checked: first.chosen.keep_missing, "data-k": "keep" });
+  const collect = () => ({ ...(cap.value.trim() ? { cap: capRead(cap.value, unit) } : {}), ...(planAsked ? { plan: planAsked } : {}), gaps: (ways.find(([, x]) => x.box.checked) || [""])[0],
+    choices: Object.fromEntries(parts_.map(([x, t]) => [x.first, t.box.checked])), ...guard.ask(), notes: extra[0].box.checked, guide: extra[1].box.checked, keep_missing: keep.box.checked });
+  const slow = b.real ? null : slowPicker(), numbers = el("div", { "aria-live": "polite" }), sends = el("div", { class: "sends" }), said = el("p", { class: "bad", "aria-live": "polite" }), trouble = el("div", { "aria-live": "polite" }), out = el("div");
+  const yes = button("按这张报价开译", async () => {
+    if (await draft.sign(async (more) => await guard.agree() && (token ? doHere("sign", { sheet: "quote", token: now.token, ...asked, ...more }) : doHere("accept_quote", { token: now.token, ...asked, slow: slow ? slow.value() : 0 })))) window.scrollTo(0, 0);
+  }, { class: "pay", disabled: true, "data-k": "accept-quote" });
+  const names_ = el("div", {}, ...flat(nameRows(first, async (did) => { tell(did ? "存好了，标明是你定的，以后一律照用。报价跟着重算。" : "和原来的一样，没有动。"); await draft.settle(); leaveDeal(); at.last = ""; await hooks.refresh(true); })));
+  const title = $('[data-k="name-title"]', names_), unsavedName = () => (title.value.trim() !== first.book_title.text ? `书名改了还没存下：点“存下改的名字”，或者改回“${first.book_title.text}”。` : "");
+  const keys = keyGate({ changed: () => gate() });
+  const gate = () => { const why = [draft.why(), guard.why(), token ? keys.why() : "", unsavedName()].filter(Boolean)[0] || ""; yes.disabled = !fine || Boolean(why); trouble.replaceChildren(...[...odd, why].filter(Boolean).map((w) => p(w, { class: "bad" }))); };
+  const lay = (given) => {
+    const { x, words: ill, stop } = sound("quote", given);
+    odd = [...ill, ...(x.why_not || []).map((w) => `${w}。`)];
+    now = x;
+    if (stop) { fine = false; gate(); return; }
+    guard.lay(token ? x.money : undefined);
+    if (token) keys.lay(planAsked || x.plan);
+    out.replaceChildren(...flat([goesOut(x.goes_out)]));
+    const c = x.cap, top = c.will_be, open = x.ways.length && !x.gaps;
+    numbers.replaceChildren(...flat([facts(["往下预计再用", costCell(x.cost, unit)], ["已经占用", fullText(c.spent, unit)], ["累计约到", span(x.expected_total, unit)], ["现在已准", fullText(c.granted, unit)], ["上限会是", el("b", {}, fullText(top, unit))], token ? ["金额保护", guardWords(x.money)] : null, guardTotal(x.money)),
+      lackWords([x.cost]), exampleFold("example-quote", [["往下全部", x.cost]]), x.estimate_words.map((w) => hint(`${w}。`)), adoptField(c.suggest && c.suggest !== top ? c.suggest : null, unit, cap, "已占用加往下的预计，留了余量")]));
+    for (const t of extra) t.cost.replaceChildren(x.options[t.k]?.words ? `预计${x.options[t.k].money?.complete ? `多用${x.options[t.k].money.words}，${x.options[t.k].words.replace(/^多用 /, "")}` : x.options[t.k].words}` : x.options[t.k] ? `预计多用 ${span([x.options[t.k].low, x.options[t.k].high], unit)}` : "");
+    sends.replaceChildren(el("h4", {}, "接下来会自动发送到"), x.sends_to.length ? sendsList(sendsOn(got, planAsked || x.plan, x.sends_to)) : p(b.real ? `连接 ${b.connector}，型号 ${b.model}` : "模拟连接，不发到外面。"));
+    yes.textContent = x.gaps === "重读" ? "只重读这些页并补定名" : "按这张报价开译";
+    fine = x.can_sign !== false && !open && top > c.spent;
+    said.textContent = open ? "没抄出来的页怎么办，先在上面选一样。" : top <= c.spent ? "上限比已经占用的还少，一件也发不出去。" : top < x.expected_total[1] ? "按高的那一头算会不够用；用到上限就停下问你，不会自己多用。" : "";
+    const on = (k) => (extra.find((t) => t.k === k).box.checked ? "要" : "不要");
+    draft.compare([["办哪些页", spans(x.numbers)], ["译哪些部分", parts_.filter(([, t]) => t.box.checked).map(([y]) => y.name).join("、") || "都不译"], ["AI 注", on("notes")], ["导读", on("guide")], ["有缺口的地方", keep.box.checked ? "照实标出，不再问" : "交书前问我"],
+      ["没抄出来的页", x.gaps || (x.ways.length ? "还没选" : "没有")], ["服务和型号", planWords(planAsked || x.plan)], ["往下预计再用", spanCost(x.cost) || span([x.cost.low, x.cost.high], unit)], ["预计累计", span(x.expected_total, unit)], ["Token 上限", fullText(top, unit)], ...(token ? [["金额保护", guardWords(x.money)]] : [])]);
+    gate();
+  };
+  const again = asker(async () => { const want = collect(), x = token ? await look("deal", want) : sampleQuote(await talk("/sheet", { ...want, ...here() })); asked = want; return x; }, lay, (w) => { fine = false; said.textContent = w; gate(); });
+  const changed = () => { draft.note(); again(); }, guard = guardForm("quote", changed);
+  changed.quiet = () => gate();
+  listen([cap, ...parts_.map(([, t]) => t.box), ...ways.map(([, t]) => t.box), ...extra.map((t) => t.box), keep.box], changed);
+  for (const e of ["input", "carried"]) title.addEventListener(e, () => { draft.note(); gate(); });
+  const refill = draft.bind([...(token ? [{ k: "plan", name: "服务和型号", on: () => planAsked !== null, raw: () => planAsked, put: (v) => { planAsked = v ?? null; plan.put(v ?? first.plan); } }] : []), box_("title", "中文书名", title),
+    { k: "choices", name: "译哪些部分", raw: () => Object.fromEntries(parts_.map(([x, t]) => [x.first, t.box.checked])), put: (v) => { for (const [x, t] of parts_) t.box.checked = v?.[x.first] ?? x.translate; }, say: (v) => parts_.filter(([x]) => v[x.first]).map(([x]) => x.name).join("、") || "都不译" },
+    ...(ways.length ? [{ k: "gaps", name: "没抄出来的页怎么办", raw: () => (ways.find(([, x]) => x.box.checked) || [""])[0], put: (v) => { for (const [g, x] of ways) x.box.checked = g === v; } }] : []),
+    ...extra.map((t) => tick_(t.k, t.k === "notes" ? "AI 注" : "导读", t.box)), tick_("keep_missing", "缺口照实标出", keep.box), box_("cap", "累计上限", cap), ...guard.fields], { changed: again, ready: gate });
+  if (refill) guard.lay(token ? first.money : undefined); else lay(got_);
+  /* 先前签的是办到成书的，头一张只为说明为什么停下；要签的照格子里这几样重问一次，码和要交的才是同一套 */
+  if (refill || first.through) again();
+  const jump = (k) => () => { const x = $(`details[data-k="${k}"]`, main); x.open = true; x.scrollIntoView({ block: "start" }); $("input", x)?.focus({ preventScroll: true }); };
+  const hung = hungTable(first.held), left = [first.not_asked.length ? `没有委托办的页：第 ${spans(first.not_asked)} 页，成品里照实写明。` : "",
+    first.held["没对校的页界"].length ? `没对校的页界：${first.held["没对校的页界"].map(([x, y]) => `第 ${x} 页与第 ${y} 页之间`).join("、")}。` : ""].filter(Boolean), loose = first.held["还没着落"];
+  return [el("h3", {}, "正式报价"), p(`全书读完了，名字也定了。原书第 ${spans(first.numbers)} 页。这张报价会原样存着，随时能展开看；你同意了才开译。`),
+    first.through?.why?.length ? el("div", { class: "tellme" }, p(el("b", {}, "先前签的是办到成书，为什么停在这里：")), list(first.through.why)) : null,
+    acts(button("看中文目录", jump("toc"), { class: "small" }), button("看译名", jump("names"), { class: "small" }), button("改这一项", () => $('[data-k="name-title"]', main).focus(), { class: "small", "aria-label": "改书名、作者" })),
+    el("h4", {}, "名字：你改过的一律照用"), names_,
+    first.lock_conflicts?.length ? [el("h4", {}, "你定的名字之间有冲突"), list(first.lock_conflicts.map((x) => (typeof x === "string" ? x : x.words)))] : null,
+    el("h4", {}, "译哪些部分"), parts_.map(([, t]) => t.row), left.length ? list(left) : null,
+    loose.length ? fold("open", `原文里还没有着落的 ${loose.length} 处`, hint("照现在的样子往下译，做好阅读版以后可以自己改。"), list(loose.map((q) => `第 ${q.pages.join("、")} 页：${q.what}（${q.why}）`))) : null,
+    hung ? [el("h4", {}, "挂着没办成的"), hung, ways.map(([, t]) => t.row), ways.length ? acts(button("先停在这里", () => { tell("停在这里了，没有发新请求。想好了再回来。"); go("home"); }, { class: "small" })) : null] : null,
+    el("h4", {}, "要不要注和导读"), el("div", { class: "opts" }, extra.map((x) => el("div", {}, x.row, x.cost, el("small", {}, x.words)))), hint("原注始终保留。两样共用一次复审，所以两个“多用”不能相加。"), keep.row,
+    el("h3", { class: "decide", tabindex: "-1" }, "这张报价"), draft.node, numbers, sends, out, stepsTable("quote-steps", first.steps), algorithmFold("quote-how", first.split, first.money_notes), historyFold(first.history),
+    plan ? fold("replan-in-quote", "换服务或型号", plan.rows) : null, field("累计上限改到", cap, "到了上限就停下问你，不会自己多用。"), guard.node, token ? keys.node : null, said, trouble, slow ? slow.row : null, acts(yes)];
+};

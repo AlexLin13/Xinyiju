@@ -1,0 +1,178 @@
+{
+  "group": "戊",
+  "answer_note": "照录由几个模型分别抄写、比对后定下，没有逐字人工核过。source 写这一块怎样定的：两份抄写一致，或者由另一个模型裁定",
+  "pages": [
+    {
+      "page_id": "戊_p01",
+      "blocks": [
+        {
+          "role": "略过",
+          "text": "82",
+          "pos": "页眉",
+          "note_no": "",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "略过",
+          "text": "THE DECLINE AND FALL",
+          "pos": "页眉",
+          "note_no": "",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "正文",
+          "text": "navigation of the Red Sea. In the markets of Saana and Merab, in the harbors of Oman and Aden, the camels of the Koreishites were laden with a precious cargo of aromatics; a supply of corn and manufactures was purchased in the fairs of Bostra and Damascus; the lucrative exchange diffused plenty and riches in the streets of Mecca; and the noblest of her sons united the love of arms with the profession of merchandise.20",
+          "pos": "上部",
+          "note_no": "",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "正文",
+          "text": "The perpetual independence of the Arabs has been the theme of praise among strangers and natives; and the arts of controversy transform this singular event into a prophecy and a miracle, in favor of the posterity of Ismael.21 Some exceptions, that can neither be dismissed nor eluded, render this mode of reasoning as indiscreet as it is superfluous; the kingdom of Yemen has been successively subdued by the Abyssinians, the Persians, the sultans of Egypt,22 and the Turks;23 the holy cities of Mecca and Medina have repeatedly bowed under a Scythian tyrant; and the Roman province of Arabia24 embraced the peculiar wilderness in which",
+          "pos": "中部",
+          "note_no": "",
+          "belongs_to": "",
+          "source": "模型裁定"
+        },
+        {
+          "role": "原注",
+          "text": "Mirum dict【此处识别不清晰】 ex innumeris populis pars æqua in commerciis aut in latrociniis degit, (Plin. Hist. Nat. vi. 32.) See Sale’s Koran, Sura. cvi. p. 50【此处识别不清晰】. Pocock, Specimen, p. 2. D’Herbelot, Bibliot. Orient. p. 361. Prideaux’s Life of Mahomet, p. 5. Gagnier, Vie de Mahomet, tom. i. p. 72, 120, 126, &c.",
+          "pos": "下部",
+          "note_no": "20",
+          "belongs_to": "",
+          "source": "模型裁定"
+        },
+        {
+          "role": "原注",
+          "text": "A nameless doctor (Universal Hist. vol. xx. octavo edition) has formally demonstrated the truth of Christianity by the independence of the Arabs. A critic, besides the exceptions of fact, might dispute the meaning of the text, (Gen. xvi. 12,) the extent of the application, and the foundation of the pedigree.*",
+          "pos": "下部",
+          "note_no": "21",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "原注",
+          "text": "It was subdued, A. D. 1173, by a brother of the great Saladin, who founded a dynasty of Curds or A【此处识别不清晰】bites, (Guignes, Hist. des Huns, tom. i. p. 425. D’Herbelot, p. 477.)",
+          "pos": "下部",
+          "note_no": "22",
+          "belongs_to": "",
+          "source": "模型裁定"
+        },
+        {
+          "role": "原注",
+          "text": "By the lieutenant of Soliman I. (A. D. 153【此处识别不清晰】) and Selim II., (1568.) See Cantemir’s Hist. of the Othman Empire, p. 201, 221. The pacha, who resided at Saana, commanded twenty-one beys; but no revenue was ever remitted to the Porte, (Marsigli, Stato Militare dell Imperio Ottomanno, p. 124,) and the Turks were expelled about the year 1630, (Niebuhr, p. 167, 168.)",
+          "pos": "下部",
+          "note_no": "23",
+          "belongs_to": "",
+          "source": "模型裁定"
+        },
+        {
+          "role": "原注",
+          "text": "Of the Roman province, under the name of Arabia and the third Palestine, the principal cities were Bostra and Petra, which dated their æra from the year 105, when they were subdued by Palma, a lieutenant of Trajan, (Dion. Cassius, l. lxviii.) Petra was the capital of the Nabathæans; whose name is derived from the eldest of the sons of Ismael, (Gen. xxv. 12, &c., with the Commentaries of Jerom,",
+          "pos": "下部",
+          "note_no": "24",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "原注",
+          "text": "See note 3 to chap. xlvi. The latter point is probably the least contestable of the three. — M.",
+          "pos": "下部",
+          "note_no": "*",
+          "belongs_to": "",
+          "source": "模型裁定"
+        }
+      ]
+    },
+    {
+      "page_id": "戊_p02",
+      "blocks": [
+        {
+          "role": "略过",
+          "text": "OF THE ROMAN EMPIRE.",
+          "pos": "页眉",
+          "note_no": "",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "略过",
+          "text": "83",
+          "pos": "页眉",
+          "note_no": "",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "正文",
+          "text": "Ismael and his sons must have pitched their tents in the face of their brethren. Yet these exceptions are temporary or local; the body of the nation has escaped the yoke of the most powerful monarchies: the arms of Sesostris and Cyrus, of Pompey and Trajan, could never achieve the conquest of Arabia; the present sovereign of the Turks 25 may exercise a shadow of jurisdiction, but his pride is reduced to solicit the friendship of a people, whom it is dangerous to provoke, and fruitless to attack. The obvious causes of their freedom are inscribed on the character and country of the Arabs. Many ages before Mahomet,26 their intrepid valor had been severely felt by their neighbors in offensive and defensive war. The patient and active virtues of a soldier are insensibly nursed in the habits and discipline of a pastoral life. The care of the sheep and camels is abandoned to the women of the tribe; but the martial youth, under the banner of the emir, is ever on horseback, and in the field, to practise the exercise of the bow, the javelin, and the cimeter. The long memory of their independence is the firmest pledge of its perpetuity, and succeeding generations are animated to prove their descent, and to maintain their inheritance. Their domestic feuds are suspended on the approach of a common enemy; and in their last hostilities against the Turks, the caravan of Mecca was attacked and pillaged by fourscore thousand of the confederates. When they advance to battle, the hope of victory is in the front; in the rear, the assurance of a retreat. Their",
+          "pos": "上部",
+          "note_no": "",
+          "belongs_to": "",
+          "source": "模型裁定"
+        },
+        {
+          "role": "原注",
+          "text": "Le Clerc, and Calmet.)* Justinian relinquished a palm country of ten days’ journey to the south of Ælah, (Procop. de Bell. Persic. l. i. c. 19,) and the Romans maintained a centurion and a custom-house, (Arrian in Periplo Maris Erythræi, p. 11, in Hudson, tom. i.,) at a place (【此处识别不清晰】 κώμη, Pagus Albus, Hawara) in the territory of Medina, (D’Anville, Mémoire sur l’Egypte, p. 243.) These real possessions, and some naval inroads of Trajan, (Peripl. p. 14, 15,) are magnified by history and medals into the Roman conquest of Arabia.",
+          "pos": "下部",
+          "note_no": "",
+          "belongs_to": "",
+          "source": "模型裁定"
+        },
+        {
+          "role": "原注",
+          "text": "Niebuhr (Description de l’Arabie, p. 302, 303, 329—331) affords the most recent and authentic intelligence of the Turkish empire in Arabia.†",
+          "pos": "下部",
+          "note_no": "25",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "原注",
+          "text": "Diodorus Siculus (tom. ii. l. xix. p. 390—393, edit. Wesseling) has clearly exposed the freedom of the Nabathæan Arabs, who resisted the arms of Antigonus and his son.",
+          "pos": "下部",
+          "note_no": "26",
+          "belongs_to": "",
+          "source": "两份一致"
+        },
+        {
+          "role": "原注",
+          "text": "On the ruins of Petra, see the travels of Messrs. Irby and Mangles, and of Leon de Laborde. — M.",
+          "pos": "下部",
+          "note_no": "*",
+          "belongs_to": "",
+          "source": "模型裁定"
+        },
+        {
+          "role": "原注",
+          "text": "Niebuhr’s, notwithstanding the multitude of later travellers, maintains its ground, as the classical work on Arabia. — M.",
+          "pos": "下部",
+          "note_no": "†",
+          "belongs_to": "",
+          "source": "模型裁定"
+        }
+      ]
+    }
+  ],
+  "seams": [
+    {
+      "prev_page_id": "戊_p01",
+      "prev_block_index": 4,
+      "next_page_id": "戊_p02",
+      "next_block_index": 3,
+      "join_mode": "加一个空格接",
+      "source": "两份一致"
+    },
+    {
+      "prev_page_id": "戊_p01",
+      "prev_block_index": 9,
+      "next_page_id": "戊_p02",
+      "next_block_index": 4,
+      "join_mode": "加一个空格接",
+      "source": "两份一致"
+    }
+  ]
+}

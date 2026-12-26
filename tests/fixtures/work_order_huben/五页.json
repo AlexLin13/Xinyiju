@@ -1,0 +1,787 @@
+{
+ "说明": "五页样书分阶段办的模拟回件。页照页号取，段照原文的校验值取（“原文”一栏，注号和缺口号不计），疑问照引的话取。由 xinyiju/fake_answers.py 读。",
+ "名称": "薄线五页",
+ "PDF": {
+  "名称": "薄线_五页.pdf",
+  "路径": "../work_order_c/originals/薄线_五页.pdf",
+  "sha256": "c5e01ba8fa4d1716151ef2409ca7c078e986ba721d4a128a1c90ae518957bfc9"
+ },
+ "文件": {
+  "观察_p1_p2": {
+   "路径": "../work_order_c/good/seam_observe_p1_p2.json",
+   "sha256": "edeac8639212ba917547555fdf0d99af04d0a83886e2e9391a5d4f579cee2ff7"
+  },
+  "观察_p2_p3": {
+   "路径": "../work_order_c/good/seam_observe_p2_p3.json",
+   "sha256": "8936fb9af4375abaa798288aa763c08fddd5818f1d3c2c831dd19b1ad2775c50"
+  },
+  "观察_p3_p4": {
+   "路径": "../work_order_c/good/seam_observe_p3_p4.json",
+   "sha256": "d88810ae12415e6c68ec5db851eec5b0106ace462b4790ff7e4da1ff64a8a20e"
+  },
+  "观察_p4_p5": {
+   "路径": "../work_order_c/good/seam_observe_p4_p5.json",
+   "sha256": "8936fb9af4375abaa798288aa763c08fddd5818f1d3c2c831dd19b1ad2775c50"
+  },
+  "照录_p1": {
+   "路径": "../work_order_c/good/transcribe_p1.json",
+   "sha256": "c0dde98f66fdb4666ce3a974ba2c2662432b42a3bab58a2c183f95252475b3b3"
+  },
+  "照录_p2": {
+   "路径": "../work_order_c/good/transcribe_p2_planted_typo.json",
+   "sha256": "a0fb51038005e102c4b1c900c7cbb250b7bf5c473a85d63770dbd94b4933ec89"
+  },
+  "照录_p3": {
+   "路径": "../work_order_c/good/transcribe_p3.json",
+   "sha256": "2b5b0afe829b1cd4c88cb67b427bca94dc5660f1b50781d7de1ea5e0e532851d"
+  },
+  "照录_p4": {
+   "路径": "../work_order_c/good/transcribe_p4.json",
+   "sha256": "be782a715f5a2462d5fbe88382f88fa80ab1e7155376d2156b5e26df27604447"
+  },
+  "照录_p5": {
+   "路径": "../work_order_c/good/transcribe_p5.json",
+   "sha256": "363b72e523358433251be51434c037081ad7740068a28eb14a2e45f08a6d4483"
+  },
+  "五页译文": {
+   "路径": "../work_order_e/five_pages/translations.json",
+   "sha256": "a14bd619785606d15ae12daa1b0a28ae7bb882c233d0c13753076f7447e0e231"
+  }
+ },
+ "识书": {
+  "要翻": [
+   "p3",
+   "p5"
+  ],
+  "交": {
+   "title": "",
+   "author": "",
+   "title_page": "",
+   "title_opinion": "这几页选自三本不同的书，单用其中一本的名字容易误会；可以叫“薄线五页”。",
+   "notes": [
+    {
+     "pages": [
+      "p1"
+     ],
+     "text": "第 1 页是一篇文章当中的一页，不是开头。页眉印篇名，页脚或页角印页码，正文只分自然段。"
+    },
+    {
+     "pages": [
+      "p3"
+     ],
+     "text": "第 3 页的页底注分两层：上层是作者的数字注，横线下是另一位编者的星号注，末尾写 M.。"
+    },
+    {
+     "pages": [
+      "p5"
+     ],
+     "text": "第 5 页有一幅图夹在一句话中间，图下有说明。"
+    }
+   ],
+   "troubles": [
+    {
+     "pages": [
+      "p1"
+     ],
+     "text": "页末的词会被页界切成两半，要看后一页才接得上。"
+    },
+    {
+     "pages": [
+      "p3"
+     ],
+     "text": "页底长注接到后一页，要绕过横线下的星号注去接；注的字小，有几处印得发虚，可能认不出。"
+    }
+   ],
+   "blank_pages": [],
+   "try_pages": [
+    {
+     "page_id": "p3",
+     "why": "页底注分两层，还接到后一页，最容易接错"
+    },
+    {
+     "page_id": "p5",
+     "why": "有图"
+    }
+   ]
+  }
+ },
+ "观察": {
+  "p1_p2": {
+   "取": [
+    "观察_p1_p2"
+   ]
+  },
+  "p2_p3": {
+   "取": [
+    "观察_p2_p3"
+   ]
+  },
+  "p3_p4": {
+   "取": [
+    "观察_p3_p4"
+   ]
+  },
+  "p4_p5": {
+   "取": [
+    "观察_p4_p5"
+   ]
+  }
+ },
+ "照录": {
+  "p1": {
+   "取": [
+    "照录_p1"
+   ]
+  },
+  "p2": {
+   "取": [
+    "照录_p2"
+   ]
+  },
+  "p3": {
+   "取": [
+    "照录_p3"
+   ]
+  },
+  "p4": {
+   "取": [
+    "照录_p4"
+   ]
+  },
+  "p5": {
+   "取": [
+    "照录_p5"
+   ]
+  }
+ },
+ "通书": {
+  "parts": [
+   {
+    "pages": [
+     "p1",
+     "p2"
+    ],
+    "use": "阅读内容",
+    "name": "梭罗文章选页"
+   },
+   {
+    "pages": [
+     "p3",
+     "p4"
+    ],
+    "use": "阅读内容",
+    "name": "吉本《罗马帝国衰亡史》选页"
+   },
+   {
+    "pages": [
+     "p5"
+    ],
+    "use": "阅读内容",
+    "name": "华莱士《马来群岛》选页"
+   }
+  ],
+  "chapters": [],
+  "links": [],
+  "notes": [
+   {
+    "pages": [
+     "p3",
+     "p4"
+    ],
+    "text": "两页的星号注各有各的编号，都从 * 起，不能照符号跨页去配。"
+   }
+  ],
+  "doubts": []
+ },
+ "对校": [
+  {
+   "page_id": "p1",
+   "quote": "like a good Mussulman and fatelist",
+   "position": "这段之内",
+   "issue": "底本把 fatalist 抄错成了 fatelist",
+   "evidence": "后一页（第 2 页）上部第 1 行印作 fatalist"
+  },
+  {
+   "page_id": "p2",
+   "quote": "like a good Mussulman and fatelist",
+   "position": "这段之内",
+   "issue": "底本中 fatelist 与原页不符，应为 fatalist",
+   "evidence": "本页（第 2 页）首段第 1 行明确印作 fatalist"
+  }
+ ],
+ "读页复看": [
+  {
+   "quote含": "fatelist",
+   "action": "改字",
+   "填": {
+    "quote": "like a good Mussulman and fatelist",
+    "replacement": "like a good Mussulman and fatalist",
+    "reason": "原页印作 fatalist"
+   }
+  },
+  {
+   "quote含": "[[缺:",
+   "action": "仍拿不准",
+   "填": {
+    "reason": "放大后仍看不清"
+   }
+  }
+ ],
+ "定名": {
+  "book_title": "薄线五页选读",
+  "author": "",
+  "style": "叙述平实，议论处保留原文的长句气势；注文从简。",
+  "titles": {},
+  "names": [
+   {
+    "source": "Saana",
+    "translation": "萨那",
+    "scope": ""
+   },
+   {
+    "source": "Merab",
+    "translation": "梅拉布",
+    "scope": ""
+   },
+   {
+    "source": "Petra",
+    "translation": "佩特拉",
+    "scope": "古城"
+   },
+   {
+    "source": "Niebuhr",
+    "translation": "尼布尔",
+    "scope": "旅行家"
+   },
+   {
+    "source": "Orang-Utan",
+    "translation": "猩猩",
+    "scope": ""
+   }
+  ]
+ },
+ "译文": [
+  {
+   "开头": "If others pay the tax wh",
+   "原文": "0beef208ea146bbb5aab0e37ddc609decc3d1e640c4a63c171f203f8efe74791",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0001"
+    ]
+   }
+  },
+  {
+   "开头": "This, then, is my positi",
+   "原文": "28c85e37f340d5d99d298bd909c66128ea2b16744b2f15dda38a952421c77e89",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0002"
+    ]
+   }
+  },
+  {
+   "开头": "I think sometimes, Why, ",
+   "原文": "112ffecf838586575c809c97b72dae7be82bc5d710bf6b73a71d9f24c9ffbeb6",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0003"
+    ]
+   }
+  },
+  {
+   "开头": "I do not wish to quarrel",
+   "原文": "afa3e75a30b03950996771a16abfba33a30510af560b8115f0f05cc4d82b840a",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0004"
+    ]
+   }
+  },
+  {
+   "开头": "However, the government ",
+   "原文": "6c82a3bebd39a79ed21e04a73984838bf8316f83bc74a0359615ed72c909a0e5",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0005"
+    ]
+   }
+  },
+  {
+   "开头": "I know that most men thi",
+   "原文": "f46dfa8241bb68961da4101409ae907f4e8a4f1e753dac0e0ca2761a974765b4",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0006"
+    ]
+   }
+  },
+  {
+   "开头": "navigation of the Red Se",
+   "原文": "6a03a622f17ad745491435c48f3e188ad61eadd4e01ca5d66ed0315de39ca1b8",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0007"
+    ]
+   },
+   "注": [
+    "U0009"
+   ]
+  },
+  {
+   "开头": "The perpetual independen",
+   "原文": "a305018fe7a82245e56d6edb98cc345557cdbc2deeeb981c54f3cb77781a008c",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0008"
+    ]
+   },
+   "注": [
+    "U0010",
+    "U0011",
+    "U0012",
+    "U0013",
+    "U0015",
+    "U0016"
+   ]
+  },
+  {
+   "开头": "Mirum dict[[缺:G0001]] ex",
+   "原文": "80850c28513d15c3ff58faf2d57dc74d74f0a601dfab889767cc40b7c5fade7f",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0009"
+    ]
+   },
+   "缺": [
+    "G0001",
+    "G0002"
+   ]
+  },
+  {
+   "开头": "A nameless doctor (Unive",
+   "原文": "17b8831f4e5d8f08192e023ce35161321361532a586a59eb52984bf30665052f",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0010"
+    ]
+   },
+   "注": [
+    "U0014"
+   ]
+  },
+  {
+   "开头": "It was subdued, A. D. 11",
+   "原文": "9d4307f7f0251777e994ecbe18dc2a8425e8cd0d0d7eeb453f618aeb8765bc7c",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0011"
+    ]
+   },
+   "缺": [
+    "G0003"
+   ]
+  },
+  {
+   "开头": "By the lieutenant of Sol",
+   "原文": "feba6c153e395acfebfa5de85c3e2c67ac109532ecd3df96c96c538e905ad6ae",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0012"
+    ]
+   },
+   "缺": [
+    "G0004"
+   ]
+  },
+  {
+   "开头": "Of the Roman province, u",
+   "原文": "d635f70676e08a82dc1cdef0d7c92bf106fd8826603e4068bbbd165b50afcccc",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0013"
+    ]
+   },
+   "注": [
+    "U0017"
+   ],
+   "缺": [
+    "G0005"
+   ]
+  },
+  {
+   "开头": "See note 3 to chap. xlvi",
+   "原文": "cf1fff8f3aeb803e8b991feaf088b0010884f96e7622f97b9df99948709ebd46",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0014"
+    ]
+   }
+  },
+  {
+   "开头": "Niebuhr (Description de ",
+   "原文": "916b01829a1d68abd8af195f10c109987a92821d8ce0676251492608358731d3",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0015"
+    ]
+   },
+   "注": [
+    "U0018"
+   ]
+  },
+  {
+   "开头": "Diodorus Siculus (tom. i",
+   "原文": "1803f389714ebff1cdb7e20cc495a7b1cc06d288b12a07b9fce7d26662c7b226",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0016"
+    ]
+   }
+  },
+  {
+   "开头": "On the ruins of Petra, s",
+   "原文": "04ef0cad362a16fca7645462e3ab0fda7383521ce685deafba766572139a95ed",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0017"
+    ]
+   }
+  },
+  {
+   "开头": "Niebuhr’s, notwithstandi",
+   "原文": "3dea75318f34b99dffc80d79b092e1ef0d85ae64aad40017761789da9e238e4e",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0018"
+    ]
+   }
+  },
+  {
+   "开头": "toward its mouth notwith",
+   "原文": "b048e3eef35baae3cefdbbc8efcb11efe51af98ab9793880187b4de4b3640a1e",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0019"
+    ]
+   }
+  },
+  {
+   "开头": "On May 2 I again found o",
+   "原文": "2fd224f55c037ed3b33b66924d3a6c8a420dfc6f3b28611bd0f5ca992bf4bda7",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0020"
+    ]
+   }
+  },
+  {
+   "开头": "Female Orang-Utan. (From",
+   "原文": "72b85c25b2471921ccb5c49512845d3db8d5a0b07cb5ee9f08ef5bfccf5b028f",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0021"
+    ]
+   }
+  },
+  {
+   "开头": "On the 12th of May I fou",
+   "原文": "ac1b669d27b42c0b5142a42eba12a69a0c06395aaec8643f8675998cb900224f",
+   "译文": {
+    "取": [
+     "五页译文",
+     "initial",
+     "U0022"
+    ]
+   }
+  },
+  {
+   "开头": "I think sometimes, Why, ",
+   "原文": "c3eeee9c6bbdc79de8b841908e830112895963fd340ff6990a173bb960ca2900",
+   "译文": "〔假译·半段〕我有时想，这些人用意是好的，只是无知；要是懂得该怎么做，他们会做得更好。（这一段接到下一页，下一页没有委托办。）"
+  },
+  {
+   "开头": "tations of what they and",
+   "原文": "90d2677474e7ac9e2eda2fe0fb0f89888334f0fbc33a32d874c83cf8bd7326de",
+   "译文": "〔假译·半段〕（这一段从上一页接来，上一页没有委托办。）……像一个虔诚的穆斯林和宿命论者那样，满足于事情现在的样子，说这是上帝的意旨。"
+  },
+  {
+   "开头": "The perpetual independen",
+   "原文": "9b411b4f797e324995cbbb4575b4056e425c52e16031b36a20d39c17fb279aff",
+   "译文": "〔假译·半段〕阿拉伯人世世代代保持独立，一直是外人和本地人称颂的话题。[[注:21]][[注:22]][[注:23]][[注:24]]（这一段接到下一页，下一页没有委托办。）",
+   "注": [
+    "21",
+    "22",
+    "23",
+    "24"
+   ]
+  },
+  {
+   "开头": "Ismael and his sons must",
+   "原文": "2e07d69ce5b9ad80c56e1631e46aaed8506ef8d9605e77021721440f43780c44",
+   "译文": "〔假译·半段〕（这一段从上一页接来，上一页没有委托办。）以实玛利和他的子孙必定早就在同胞面前搭起了帐篷。[[注:25]][[注:26]]",
+   "注": [
+    "25",
+    "26"
+   ]
+  },
+  {
+   "开头": "Of the Roman province, u",
+   "原文": "550e919dc8a82fb2b2fbf86bade5e9c8e16d5bb8a0f5c0abe55ececfbe4f6418",
+   "译文": "〔假译·半段〕在称为阿拉比亚和第三巴勒斯坦的罗马行省中，主要城市是布斯拉和佩特拉。（这条注接到下一页，下一页没有委托办。）"
+  },
+  {
+   "开头": "Le Clerc, and Calmet.)[[",
+   "原文": "8c91709d933fef2f56025b63a93d292a8e8caf62bc146ff2e75d6b7c362d8f0e",
+   "译文": "〔假译·半段〕（这条注从上一页接来，上一页没有委托办。）查士丁尼放弃了一片出产棕榈的地方。[[注:*]][[缺:G1]]",
+   "注": [
+    "*"
+   ],
+   "缺": [
+    "G1"
+   ]
+  }
+ ],
+ "重译": [
+  {
+   "开头": "On May 2 I again found o",
+   "原文": "2fd224f55c037ed3b33b66924d3a6c8a420dfc6f3b28611bd0f5ca992bf4bda7",
+   "译文": {
+    "取": [
+     "五页译文",
+     "u0020",
+     "retranslation"
+    ]
+   }
+  }
+ ],
+ "校对": [
+  {
+   "取": [
+    "五页译文",
+    "u0001",
+    "doubt"
+   ]
+  },
+  {
+   "取": [
+    "五页译文",
+    "u0003",
+    "doubt"
+   ]
+  },
+  {
+   "取": [
+    "五页译文",
+    "u0020",
+    "doubt"
+   ]
+  },
+  {
+   "取": [
+    "五页译文",
+    "u0020",
+    "recheck_doubt"
+   ]
+  }
+ ],
+ "译文复看": [
+  {
+   "quote": {
+    "取": [
+     "五页译文",
+     "u0001",
+     "fix",
+     "quote"
+    ]
+   },
+   "action": "改字",
+   "replacement": {
+    "取": [
+     "五页译文",
+     "u0001",
+     "fix",
+     "replacement"
+    ]
+   }
+  },
+  {
+   "quote": {
+    "取": [
+     "五页译文",
+     "u0003",
+     "doubt",
+     "quote"
+    ]
+   },
+   "action": "维持"
+  },
+  {
+   "quote": {
+    "取": [
+     "五页译文",
+     "u0020",
+     "doubt",
+     "quote"
+    ]
+   },
+   "action": "整段重译"
+  },
+  {
+   "quote": {
+    "取": [
+     "五页译文",
+     "u0020",
+     "fix",
+     "quote"
+    ]
+   },
+   "action": "改字",
+   "replacement": {
+    "取": [
+     "五页译文",
+     "u0020",
+     "fix",
+     "replacement"
+    ]
+   }
+  }
+ ],
+ "归并": [],
+ "改名复看": [],
+ "通读": {
+  "doubts": []
+ },
+ "注释候选": [
+  {
+   "段": "If others pay the tax wh",
+   "quote": "替我缴纳向我征收的税款",
+   "stuck": "不知道是哪一种税",
+   "misread": "",
+   "covered": ""
+  },
+  {
+   "段": "I think sometimes, Why, ",
+   "quote": "一个虔诚的穆斯林和宿命论者那样",
+   "stuck": "不知道作者为什么忽然说到这个",
+   "misread": "会以为作者信这个教",
+   "covered": ""
+  },
+  {
+   "段": "navigation of the Red Se",
+   "quote": "古莱什人的骆驼",
+   "stuck": "不知道古莱什人是什么人",
+   "misread": "",
+   "covered": ""
+  }
+ ],
+ "统筹": {
+  "题目": [
+   {
+    "候选含": [
+     "替我缴纳向我征收的税款"
+    ],
+    "段": "If others pay the tax wh",
+    "quote": "替我缴纳向我征收的税款",
+    "question": "说的是哪一种税？",
+    "misread": "",
+    "avoid": "",
+    "needs段": []
+   },
+   {
+    "候选含": [
+     "一个虔诚的穆斯林和宿命论者那样"
+    ],
+    "段": "I think sometimes, Why, ",
+    "quote": "一个虔诚的穆斯林和宿命论者那样",
+    "question": "这句是作者说自己的信仰吗？",
+    "misread": "会以为作者信这个教",
+    "avoid": "",
+    "needs段": []
+   },
+   {
+    "候选含": [
+     "古莱什人的骆驼"
+    ],
+    "段": "navigation of the Red Se",
+    "quote": "古莱什人",
+    "question": "古莱什人是什么人？",
+    "misread": "",
+    "avoid": "",
+    "needs段": []
+   }
+  ],
+  "不注": [],
+  "其余": "样书只替备好的几处写了注，这一处没有备题目"
+ },
+ "写注": [
+  {
+   "question": "说的是哪一种税？",
+   "text": "",
+   "why_not": "这一页没有前文，我拿不准是哪一种税"
+  },
+  {
+   "question": "这句是作者说自己的信仰吗？",
+   "text": "这是打比方，说的是认命 & 不抗争的人；作者紧接着就说自己<不>能这样。",
+   "why_not": ""
+  },
+  {
+   "question": "古莱什人是什么人？",
+   "text": "住在麦加、以经商为业的一族人。",
+   "why_not": ""
+  }
+ ],
+ "导读": {
+  "paragraphs": [],
+  "why_not": "这五页选自三本不同的书，合起来写一篇会误导读者"
+ },
+ "复审": {
+  "删": [
+   {
+    "text含": "以经商为业的一族人",
+    "why": "下文自己就讲明白了，删掉没有损失"
+   }
+  ]
+ }
+}

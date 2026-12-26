@@ -1,0 +1,78 @@
+{
+  "blocks": [
+    {
+      "label": "b1",
+      "role": "略过",
+      "text": "52",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b2",
+      "role": "略过",
+      "text": "Borneo—The Orang-Utan.",
+      "pos": "页眉",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b3",
+      "role": "正文",
+      "text": "toward its mouth notwithstanding all their efforts, so that they were again obliged to leave go, or they would have been seriously bitten. It now began climbing up the tree again, and, to avoid trouble, I shot it through the heart.",
+      "pos": "上部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b4",
+      "role": "正文",
+      "text": "On May 2 I again found one on a very high tree, when I had only a small 80-bore gun with me. However, I fired at it, and on seeing me it began howling in a strange voice like a cough, and seemed in a great rage, breaking off branches with its hands and throwing them down, and then soon made off over the tree-tops. I did not care to follow it, as it was swampy, and in parts dangerous, and I might easily have lost myself in the eagerness of pursuit.",
+      "pos": "中部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    },
+    {
+      "label": "b5",
+      "role": "图",
+      "text": "Female Orang-Utan. (From a Photograph.)",
+      "pos": "中部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": [
+        0.21,
+        0.32,
+        0.87,
+        0.67
+      ]
+    },
+    {
+      "label": "b6",
+      "role": "正文",
+      "text": "On the 12th of May I found another, which behaved in a very similiar manner, howling and hooting with rage, and throwing down branches. I shot at it five times, and it remained dead on the top of the tree, supported in a fork in such a manner that it would evidently not fall. I therefore returned home, and luckily found some Dyaks, who came back with me, and climbed up the tree for the animal. This was",
+      "pos": "下部",
+      "note_no": "",
+      "head_stamp": "",
+      "tail_stamp": "",
+      "belongs_to": [],
+      "box": null
+    }
+  ],
+  "blank": false,
+  "zoom_request": null,
+  "seam_doubts": []
+}

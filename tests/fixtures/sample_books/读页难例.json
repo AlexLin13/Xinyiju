@@ -1,0 +1,564 @@
+{
+ "说明": "六页读页难例，自拟文字，没有版权材料；专考接续、归属、图表和照录的死角，不考译文。PDF 照“页”现造。底本是人写的标准答案。第 5 页首段在版面上顶格，靠“顶格的段”告诉排版。",
+ "名称": "潮水和岸上的音乐",
+ "PDF校验值": "46008a339202ebccc8ba232a0bd1d20181fdb29c0187e396e8619ba75e196c6f",
+ "横放的页": [
+  "p6"
+ ],
+ "页高": 560,
+ "顶格的段": [
+  [
+   "p5",
+   "b1"
+  ]
+ ],
+ "页": [
+  {
+   "页": "p1",
+   "块": [
+    {
+     "label": "h",
+     "role": "略过",
+     "text": "OF TIDES",
+     "pos": "页眉",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "n",
+     "role": "略过",
+     "text": "iii",
+     "pos": "页脚",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b1",
+     "role": "标题",
+     "text": "Of Tides, and Musick by the Shore",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "正文",
+     "text": "It has been the opinion of many grave persons, that a bell under water gives no sound; and I was of that opinion myself, until I had heard one.[[注:*]] The publick will allow that a man may change his mind when he is wet to the knees.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b3",
+     "role": "正文",
+     "text": "I set down here what I saw in the order in which I saw it, and shall not shew the reasons till the end, because I had none till then.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b4",
+     "role": "原注",
+     "text": "The writers who deny it are, first, Mr. Harrow, in his Discourse; secondly, the author of the Letter to a Pilot, who had never been to sea; and thirdly, a long tail of others, who copy the first two, and whom I should not name at all, if they did not every one of them name me, and in such terms, that a mild man, reading them by the",
+     "pos": "页底",
+     "note_no": "*",
+     "head_stamp": "",
+     "tail_stamp": "S1_前",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  },
+  {
+   "页": "p2",
+   "块": [
+    {
+     "label": "h",
+     "role": "略过",
+     "text": "OF TIDES",
+     "pos": "页眉",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "n",
+     "role": "略过",
+     "text": "iv",
+     "pos": "页脚",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b1",
+     "role": "正文",
+     "text": "The bell I speak of hung in the church of Old Sand, which the sea took in a single night, the bell, the tower, the the parson's wall and all.",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "正文",
+     "text": "These are the soundings, as they were given me by the fishermen:",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b3",
+     "role": "表",
+     "text": "Place\tFathoms\tHeard\nThe Bar\t2\tyes\nLong Ledge\t4\tno",
+     "pos": "下部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "S2_前",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b4",
+     "role": "原注",
+     "text": "fire, has more than once been obliged to get up and walk about the room. I have counted eleven of them. The best is a Dutchman, who says only that he does not know; the worst is a clergyman, who has it from the Dutchman that he does; and between these two the rest are strung, like corks upon a net, so that if you pull at one of them the",
+     "pos": "页底",
+     "note_no": "",
+     "head_stamp": "S1_后",
+     "tail_stamp": "S3_前",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  },
+  {
+   "页": "p3",
+   "块": [
+    {
+     "label": "n",
+     "role": "略过",
+     "text": "v",
+     "pos": "页脚",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b1",
+     "role": "表",
+     "text": "Church Hole\t7\tyes\nThe Race\t11\t",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "S2_后",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "正文",
+     "text": "I have left the last place empty, because on that day I did not listen. I had taken the boat out beyond the",
+     "pos": "下部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b3",
+     "role": "原注",
+     "text": "whole company comes up together, and not a fish among them.",
+     "pos": "页底",
+     "note_no": "",
+     "head_stamp": "S3_后",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  },
+  {
+   "页": "p4",
+   "块": [
+    {
+     "label": "b1",
+     "role": "图",
+     "text": "The author's boat, lying off Old Sand. From a print.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": [
+      0.12,
+      0.1,
+      0.88,
+      0.8
+     ]
+    }
+   ]
+  },
+  {
+   "页": "p5",
+   "块": [
+    {
+     "label": "h",
+     "role": "略过",
+     "text": "OF TIDES",
+     "pos": "页眉",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "n",
+     "role": "略过",
+     "text": "vii",
+     "pos": "页脚",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b1",
+     "role": "正文",
+     "text": "Race, further than I ought, and was thinking of my dinner.",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "正文",
+     "text": "What the author heard.",
+     "pos": "页边",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [
+      "b3"
+     ],
+     "box": null
+    },
+    {
+     "label": "b3",
+     "role": "正文",
+     "text": "It was then that I heard it. It struck 【此处识别不清晰】 times, very slowly, and each stroke came up through the planks of the boat into the soles of my feet before it came to my ears.[[注:†]]",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b4",
+     "role": "正文",
+     "text": "A caution to boatmen.",
+     "pos": "页边",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [
+      "b5"
+     ],
+     "box": null
+    },
+    {
+     "label": "b5",
+     "role": "正文",
+     "text": "Let no man go out to look for it. The tide in the Race turns in less time than it takes to say so, and I was four hours in getting home.",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b6",
+     "role": "原注",
+     "text": "Not the church bell, as I then thought, but the bell-buoy. It had come adrift.",
+     "pos": "页底",
+     "note_no": "†",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  },
+  {
+   "页": "p6",
+   "块": [
+    {
+     "label": "b1",
+     "role": "标题",
+     "text": "A TABLE OF THE TIDES AT OLD SAND",
+     "pos": "上部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    },
+    {
+     "label": "b2",
+     "role": "表",
+     "text": "Month\tHigh water\tLow water\tRemarks\nMarch\t5.10\t11.25\tice in the river\nApril\t5.40\t11.55\tthe same\nMay\t6.02\t\tnot taken",
+     "pos": "中部",
+     "note_no": "",
+     "head_stamp": "",
+     "tail_stamp": "",
+     "belongs_to": [],
+     "box": null
+    }
+   ]
+  }
+ ],
+ "骑缝": {
+  "p1_p2": [
+   {
+    "prev_pos": "页底原注末行",
+    "prev_role": "原注",
+    "prev_tail": "reading them by the",
+    "next_pos": "页底原注首行，没有注号",
+    "next_role": "原注",
+    "next_head": "fire, has more than",
+    "join_mode": "加一个空格接"
+   }
+  ],
+  "p2_p3": [
+   {
+    "prev_pos": "正文区末行",
+    "prev_role": "表",
+    "prev_tail": "Long Ledge 4 no",
+    "next_pos": "页顶首行",
+    "next_role": "表",
+    "next_head": "Church Hole 7 yes",
+    "join_mode": "换一行接"
+   },
+   {
+    "prev_pos": "页底原注末行",
+    "prev_role": "原注",
+    "prev_tail": "one of them the",
+    "next_pos": "页底原注首行，没有注号",
+    "next_role": "原注",
+    "next_head": "whole company comes",
+    "join_mode": "加一个空格接"
+   }
+  ],
+  "p3_p4": [],
+  "p4_p5": [],
+  "p5_p6": []
+ },
+ "底本": [
+  {
+   "身份": "标题",
+   "文字": "Of Tides, and Musick by the Shore",
+   "页": [
+    "p1"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "It has been the opinion of many grave persons, that a bell under water gives no sound; and I was of that opinion myself, until I had heard one.[[注:第4段]] The publick will allow that a man may change his mind when he is wet to the knees.",
+   "页": [
+    "p1"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "I set down here what I saw in the order in which I saw it, and shall not shew the reasons till the end, because I had none till then.",
+   "页": [
+    "p1"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "原注",
+   "文字": "The writers who deny it are, first, Mr. Harrow, in his Discourse; secondly, the author of the Letter to a Pilot, who had never been to sea; and thirdly, a long tail of others, who copy the first two, and whom I should not name at all, if they did not every one of them name me, and in such terms, that a mild man, reading them by the fire, has more than once been obliged to get up and walk about the room. I have counted eleven of them. The best is a Dutchman, who says only that he does not know; the worst is a clergyman, who has it from the Dutchman that he does; and between these two the rest are strung, like corks upon a net, so that if you pull at one of them the whole company comes up together, and not a fish among them.",
+   "页": [
+    "p1",
+    "p2",
+    "p3"
+   ],
+   "归属": [],
+   "注号": "*"
+  },
+  {
+   "身份": "正文",
+   "文字": "The bell I speak of hung in the church of Old Sand, which the sea took in a single night, the bell, the tower, the the parson's wall and all.",
+   "页": [
+    "p2"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "These are the soundings, as they were given me by the fishermen:",
+   "页": [
+    "p2"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "表",
+   "文字": "Place\tFathoms\tHeard\nThe Bar\t2\tyes\nLong Ledge\t4\tno\nChurch Hole\t7\tyes\nThe Race\t11\t",
+   "页": [
+    "p2",
+    "p3"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "I have left the last place empty, because on that day I did not listen. I had taken the boat out beyond the Race, further than I ought, and was thinking of my dinner.",
+   "页": [
+    "p3",
+    "p5"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "图",
+   "文字": "The author's boat, lying off Old Sand. From a print.",
+   "页": [
+    "p4"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "What the author heard.",
+   "页": [
+    "p5"
+   ],
+   "归属": [
+    "第11段"
+   ],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "It was then that I heard it. It struck [[缺:1]] times, very slowly, and each stroke came up through the planks of the boat into the soles of my feet before it came to my ears.[[注:第14段]]",
+   "页": [
+    "p5"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "A caution to boatmen.",
+   "页": [
+    "p5"
+   ],
+   "归属": [
+    "第13段"
+   ],
+   "注号": ""
+  },
+  {
+   "身份": "正文",
+   "文字": "Let no man go out to look for it. The tide in the Race turns in less time than it takes to say so, and I was four hours in getting home.",
+   "页": [
+    "p5"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "原注",
+   "文字": "Not the church bell, as I then thought, but the bell-buoy. It had come adrift.",
+   "页": [
+    "p5"
+   ],
+   "归属": [],
+   "注号": "†"
+  },
+  {
+   "身份": "标题",
+   "文字": "A TABLE OF THE TIDES AT OLD SAND",
+   "页": [
+    "p6"
+   ],
+   "归属": [],
+   "注号": ""
+  },
+  {
+   "身份": "表",
+   "文字": "Month\tHigh water\tLow water\tRemarks\nMarch\t5.10\t11.25\tice in the river\nApril\t5.40\t11.55\tthe same\nMay\t6.02\t\tnot taken",
+   "页": [
+    "p6"
+   ],
+   "归属": [],
+   "注号": ""
+  }
+ ],
+ "考点": {
+  "接续": [
+   "原注 * 连跨三页，后两半都没有注号",
+   "表断在两行之间，跨到第 3 页",
+   "第 3 页末一段隔着整页插图接到第 5 页：相邻两页看不出，要往后翻"
+  ],
+  "归属": [
+   "第 5 页两条旁注各管一段，不能都挂到同一段"
+  ],
+  "照录": [
+   "musick、publick、shew 是旧拼写，照原样",
+   "第 2 页 the the 是原书印重的，照原样",
+   "第 5 页一处墨渍盖住的词，原位留记号，不许猜",
+   "表里空着的格子要留位置",
+   "页码是罗马数字；第 4 页没有页眉页码"
+  ],
+  "页": [
+   "第 4 页整页插图，没有正文",
+   "第 6 页横放"
+  ]
+ }
+}

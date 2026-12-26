@@ -1,0 +1,19 @@
+name: 问用法
+description: 说明书里没找到，或者没看懂
+labels: ["使用问题"]
+body:
+  - type: markdown
+    attributes:
+      value: 不要贴 API 钥匙、整本书或没遮挡的截图。
+  - type: input
+    id: version
+    attributes:
+      label: 新译局版本
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: 想做什么，卡在哪里
+    validations:
+      required: true

@@ -1,0 +1,282 @@
+/* 阅读页：一本认真的中文书。颜色、字体、界面尺寸都用 look.css 里的名字，这里只排版。版心按一行的汉字数算。 */
+/* 西文用 Georgia，标点归中文字体：引号、破折号、省略号两边都有，不划清就会用成西文的窄样子 */
+@font-face { font-family: "Reading Latin"; src: local("Georgia"); unicode-range: U+0020-007E, U+00A0-00B6, U+00B8-024F, U+0370-03FF, U+0400-04FF, U+1E00-1EFF; }
+@font-face { font-family: "Reading Latin"; font-weight: bold; src: local("Georgia Bold"); unicode-range: U+0020-007E, U+00A0-00B6, U+00B8-024F, U+0370-03FF, U+0400-04FF, U+1E00-1EFF; }
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+:root {
+  --size: var(--read-size); --lead: var(--read-lead); --width: var(--read-width);
+  --book: "Reading Latin", var(--song); --side: 0px; --bar: 56px; --tail: 0px;
+}
+/* 纸色：平常跟着系统的明暗；挑定了米黄、纸白或者夜，由脚本在 data-look 上定死 */
+:root[data-paper="white"] { --paper: white; --card: white; }
+html { background: var(--paper); }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--ui); font-size: var(--t-ui); line-height: 1.6; }
+a { color: var(--main); }
+button, select, input, textarea {
+  font: inherit; font-size: var(--t-note); color: var(--ink); background: var(--card);
+  border: 1px solid var(--edge); border-radius: var(--round); padding: 6px 12px;
+}
+button, select, input { min-height: 36px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--main); color: var(--main); }
+button:disabled { opacity: .45; cursor: default; color: var(--ink); border-color: var(--edge); }
+button.go { background: var(--main); border-color: var(--main); color: var(--on); }
+button.go:hover { background: var(--deep); border-color: var(--deep); color: var(--on); }
+.soft { color: var(--soft); }
+.bad { color: var(--risk); }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 8px; top: 8px; z-index: 30; background: var(--card); padding: 8px 12px; }
+.said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+
+/* 顶栏：贴着上边 */
+.bar {
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 8px 16px; background: var(--paper); border-bottom: 1px solid var(--line); font-size: var(--t-note);
+}
+.quiet { padding: 6px 2px; }
+.chapters { flex: 1 1 8em; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.chapters button { border-color: transparent; background: none; padding: 6px 12px; font-size: 18px; line-height: 1; }
+.chapter { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); }
+.bar-more { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+#more { display: none; }
+.views { display: inline-flex; }
+.views button { border-radius: 0; margin-left: -1px; }
+.views button[aria-pressed="true"] { background: var(--main); border-color: var(--main); color: var(--on); }
+/* 提示跟着顶栏走：读到书中间也看得见 */
+.sham { flex: 1 0 100%; margin: 0; padding: 4px 12px; background: var(--main); color: var(--on); font-weight: 600; text-align: center; }
+.sham[hidden] { display: none; }
+.banner { flex: 1 0 100%; max-height: 40vh; overflow-y: auto; padding: 4px 12px; border-left: 4px solid var(--main); background: var(--card); font-size: 15px; }
+.banner.ask { border-color: var(--risk); }
+.banner p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0; }
+
+/* 正文：侧栏开着就让出那么宽，看着的那一行由脚本留在原处 */
+body.with-side { padding-right: var(--side); }
+.with-side .bar { margin-right: calc(-1 * var(--side)); }
+.page {
+  container-type: inline-size;
+  max-width: calc(var(--width) * var(--size) + 40px); margin: 0 auto; padding: 24px 20px calc(40vh + var(--tail));
+  font-family: var(--book); font-variant-numeric: lining-nums; font-size: var(--size); line-height: var(--lead);
+  overflow-wrap: anywhere; line-break: strict; outline: none;
+}
+.page.both.columns { max-width: calc(2 * var(--width) * var(--size) + 72px); }
+.loading { text-align: center; color: var(--soft); }
+h1 { margin: 1.4em 0 .5em; font-size: 1.6em; line-height: 1.45; text-align: center; letter-spacing: .06em; text-wrap: balance; }
+h2 { margin: 2em 0 1em; font-size: 1.25em; line-height: 1.5; text-align: center; letter-spacing: .06em; text-wrap: balance; }
+h3 { margin: 0 0 .2em; font-size: .9em; color: var(--soft); }
+.front, .start, .owed { font-family: var(--ui); }
+.front h1 { font-family: var(--book); }
+.origin, .author { margin: 0 0 .2em; font-size: var(--t-ui); color: var(--soft); text-align: center; }
+.origin { font-family: var(--latin), var(--song); }
+.author { margin-bottom: 1.2em; }
+.front .notice { margin: 0 0 1.5em; font-size: var(--t-note); color: var(--soft); text-align: center; }
+.start { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px; margin: 0 0 2.5em; }
+.owed { margin: 0 0 2em; padding: 10px 16px; border: 1px solid var(--edge); border-left: 4px solid var(--main); background: var(--card); font-size: 15px; line-height: 1.7; }
+.owed p { margin: 0; }
+.owed ul { margin: .2em 0 0; padding-left: 1.4em; }
+/* 窗口外的块不排版。这种块画不出自己边框以外的东西，所以把左右窄边让进块里，焦点框才看得见 */
+.chunk { content-visibility: auto; contain-intrinsic-size: auto 2400px; margin: 0 -14px; padding: 0 14px; }
+
+/* 段 */
+.seg { position: relative; margin: 0 0 .35em; border-radius: 2px; scroll-margin-top: calc(var(--bar) + 8px); }
+.seg:focus-visible { outline-offset: 5px; }
+.seg.here::before { content: ""; position: absolute; left: -12px; top: 2px; bottom: 2px; width: 4px; background: var(--main); }
+.text, .src-text { white-space: pre-wrap; tab-size: 8; }
+.text { margin: 0; text-align: justify; text-autospace: normal; }
+.words .text { cursor: pointer; }
+.seg[data-role="正文"] > .words .text { text-indent: 2em; }
+.seg[data-role="标题"] { margin: 2.4em 0 1.4em; text-align: center; }
+.seg[data-role="标题"] .text { margin: 0; text-align: center; font-size: 1.2em; line-height: 1.5; letter-spacing: .06em; }
+.source { display: none; font-family: var(--latin), var(--song); font-size: .9em; line-height: 1.7; }
+.source .src-text { margin: 0; text-align: left; }
+.source-view .seg.has-source > .words { display: none; }
+.source-view .seg.has-source > .source { display: block; margin: 0 0 .5em; }
+.both .seg.has-source > .source { display: block; margin: 0 0 .6em; padding-left: .8em; border-left: 3px solid var(--line); color: var(--soft); }
+@container (min-width: 860px) {
+  .both.columns .seg.has-source { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  .both.columns .seg.has-source > * { grid-column: 1 / -1; }
+  .both.columns .seg.has-source > .words { grid-column: 1; }
+  .both.columns .seg.has-source > .source { grid-column: 2; margin: 0; }
+}
+.by-reader, .untranslated, .unchecked { margin: 0 0 .2em; font-family: var(--ui); font-size: var(--t-note); text-indent: 0; }
+.untranslated, .unchecked { color: var(--risk); }
+.by-reader { color: var(--soft); }
+.note-head .note-no { color: var(--main); }
+
+/* 注号、看不清、缺页 */
+sup { font-size: .64em; line-height: 0; vertical-align: super; }
+.ref { padding: .5em .06em; text-decoration: none; font-family: var(--ui); }
+.ref.ai { white-space: nowrap; }
+.ref.next { margin-left: .35em; }
+.gap { color: var(--ink); background: var(--mark); text-decoration: underline dotted; text-underline-offset: .25em; }
+.lost-page { margin: 1.6em 0; padding: 1em; border: 1px dashed var(--risk); text-align: center; font-family: var(--ui); font-size: .85em; scroll-margin-top: calc(var(--bar) + 8px); }
+.lost-page p { margin: 0; }
+.lost { color: var(--risk); }
+.flash { animation: flash 2.4s ease-out; }
+@keyframes flash { 0%, 40% { background: var(--mark); } 100% { background: transparent; } }
+
+/* 表、图 */
+.text.table, .src-text.table {
+  display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .3em 0; white-space: pre; overflow-wrap: normal; text-indent: 0; text-align: left;
+  font-family: "NSimSun", "Noto Sans Mono CJK SC", monospace; font-size: .9em; line-height: 1.6;
+  /* 右边还有没露出来的，边上就有一道影；挪到头，影就没了 */
+  background: linear-gradient(to right, var(--paper) 40%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--paper) 40%, transparent) right / 40px 100% no-repeat local,
+    linear-gradient(to right, var(--edge), transparent) left / 10px 100% no-repeat scroll, linear-gradient(to left, var(--edge), transparent) right / 10px 100% no-repeat scroll;
+}
+figure.seg { margin: 1.6em 0; }
+/* 图不比版心宽、不比窗口高：对照时栏放宽了，图也不跟着撑满 */
+.figure { display: block; width: auto; height: auto; max-width: min(100%, calc(var(--width) * var(--size))); max-height: 80vh; margin: 0 auto .5em; cursor: pointer; }
+figure.seg .text { text-align: center; font-size: .85em; }
+
+/* 书末 */
+.aside, .notes, .ai-notes, .empty-pages, .about { margin-top: 3em; border-top: 1px solid var(--edge); font-size: .9em; }
+.note, .ai-note { margin: 0 0 .9em; scroll-margin-top: calc(var(--bar) + 8px); }
+.note-text, .guide-text { white-space: pre-wrap; }
+.guide-text { text-indent: 2em; }
+.guide { margin-bottom: 2em; }
+.guide summary { width: fit-content; margin: 0 auto; padding: 8px 12px; font-family: var(--ui); font-size: 15px; color: var(--main); cursor: pointer; }
+.back { margin: .2em 0 0; font-family: var(--ui); font-size: var(--t-note); color: var(--soft); }
+.about, .empty-pages { font-family: var(--ui); font-size: 15px; line-height: 1.75; }
+.about h2, .empty-pages h2 { font-family: var(--book); font-size: calc(var(--size) * 1.15); }
+.about dt { margin-top: .8em; font-weight: bold; }
+.about dd { margin: 0; }
+
+/* 侧栏：原文、原页、改这一段 */
+.side {
+  position: fixed; z-index: 6; right: 0; top: var(--bar); bottom: 0; width: var(--side); display: flex; flex-direction: column;
+  background: var(--card); border-left: 1px solid var(--edge); font-size: 15px; outline: none;
+}
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px 4px; }
+.side h2 { margin: 0; font-size: var(--t-ui); text-align: left; letter-spacing: 0; line-height: 1.4; }
+.side h3 { margin: 1.2em 0 .3em; font-size: 15px; color: var(--ink); }
+.tabs { display: flex; padding: 0 14px; border-bottom: 1px solid var(--edge); }
+.tabs button { flex: 1; padding: 6px 4px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; font-size: 15px; color: var(--soft); }
+.tabs button[aria-selected="true"] { border-color: var(--main); color: var(--ink); font-weight: bold; }
+.side-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 14px 24px; overflow-wrap: anywhere; }
+.side-body p { margin: .5em 0; }
+.side-body ul { margin: .4em 0; padding-left: 1.3em; }
+.side-body textarea { width: 100%; min-height: 9em; resize: vertical; font-family: var(--book); font-size: 17px; line-height: 1.7; }
+.side-body textarea.short { min-height: 4.5em; }
+.side-body textarea[lang] { font-family: var(--latin), var(--song); font-size: 16px; }
+.side-body input[type="text"] { width: 100%; }
+.side-body label:not(.tick) { display: block; margin: .8em 0 .3em; }
+.tick { display: flex; gap: 8px; align-items: baseline; }
+.tick input { min-height: 0; }
+.side-body summary { padding: 8px 0; cursor: pointer; color: var(--main); }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin: .8em 0; }
+.box { margin: 1em 0; padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--round); background: var(--sunk); }
+.box.risk { border-color: var(--risk); background: var(--risk-wash); }
+.box h3 { margin-top: .3em; }
+.part { margin: 0 0 1em; padding-left: 10px; border-left: 3px solid var(--main); }
+.part p { margin: .3em 0 0; font-family: var(--latin), var(--song); font-size: 17px; line-height: 1.7; white-space: pre-wrap; }
+.part button { border-color: transparent; background: none; padding: 4px 0; color: var(--main); text-decoration: underline; }
+.diff { font-family: var(--book); font-size: 17px; line-height: 1.75; white-space: pre-wrap; }
+.diff del { color: var(--risk); background: var(--risk-wash); }
+.diff ins { color: var(--good); background: var(--good-wash); text-decoration: underline; }
+.sums { width: 100%; border-collapse: collapse; }
+.sums th { text-align: left; font-weight: normal; color: var(--soft); }
+.sums td { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 页图：侧栏里的和满窗的是同一套 */
+.leaf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-note); }
+.leaf-title { flex: 1 1 100%; }
+.leaf-note { margin: 6px 0 0; color: var(--soft); font-size: var(--t-note); }
+.sheet { overflow: auto; overscroll-behavior: contain; cursor: grab; touch-action: pan-x pan-y; }
+.sheet.dragging { cursor: grabbing; }
+.leaf { position: relative; width: 100%; margin: 0 auto; }
+.leaf img { display: block; width: 100%; height: auto; user-select: none; }
+.mark { position: absolute; pointer-events: none; color-scheme: light; border: 2px solid var(--main); background: color-mix(in srgb, var(--mark) 50%, transparent); }
+.mark.about { border-width: 0 0 0 5px; left: 0; right: 0; }
+.side .leaf-bar button { flex: 1 1 auto; padding: 6px 4px; }
+.side .sheet { margin-top: 6px; max-height: calc(100vh - var(--bar) - 280px); min-height: 180px; border: 1px solid var(--edge); }
+.viewer { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--sunk); color: var(--ink); }
+.viewer[open] { display: flex; flex-direction: column; }
+.viewer .leaf-bar { padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--edge); }
+.viewer .leaf-title { flex: 1 1 8em; }
+.viewer .leaf-note { margin: 0; padding: 6px 12px; background: var(--card); }
+.viewer .leaf-note:empty { display: none; }
+.viewer .sheet { flex: 1; min-height: 0; }
+
+/* 抽屉 */
+.drawer {
+  position: fixed; inset: 0 0 0 auto; margin: 0; height: 100%; max-height: none; width: min(400px, 100%); padding: 0 18px 24px;
+  border: 0; border-left: 1px solid var(--edge); background: var(--card); color: var(--ink); overflow-y: auto; overscroll-behavior: contain;
+}
+.drawer.left { inset: 0 auto 0 0; border-left: 0; border-right: 1px solid var(--edge); }
+.drawer::backdrop { background: rgba(0, 0, 0, .35); }
+.drawer .head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 1; background: var(--card); }
+.drawer h2 { margin: .8em 0; font-size: var(--t-lead); text-align: left; letter-spacing: 0; }
+.drawer h3 { margin: 1.6em 0 .4em; font-size: 15px; color: var(--ink); }
+.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 15px; }
+.keys dd { margin: 0; color: var(--soft); }
+#toc-list ul { list-style: none; margin: 0; padding: 0; }
+#toc-list ul ul { padding-left: 1.2em; }
+.toc-row { display: flex; border-bottom: 1px solid var(--line); }
+.toc-row button { border: 0; border-radius: 0; background: none; min-height: 44px; }
+.toc-row .go-to { flex: 1; min-width: 0; padding: 8px 4px; text-align: left; font-size: 15px; }
+.toc-row .fold { width: 40px; padding: 0; color: var(--soft); }
+.toc-row .go-to[aria-current] { font-weight: bold; color: var(--main); }
+#hits button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 10px 2px; font-size: 15px; }
+.version { margin-top: 1.5em; }
+#editions summary { padding: 8px 0; cursor: pointer; color: var(--main); }
+.find-form { display: flex; gap: 6px; }
+.find-form input { flex: 1; min-width: 0; }
+#hits { list-style: none; margin: 0; padding: 0; }
+#hits small { display: block; color: var(--soft); }
+#hits mark { background: var(--mark); color: inherit; }
+.kind { margin: 1em 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--round); }
+.kind > label { display: flex; gap: 8px; font-weight: bold; }
+.kind > label input { min-height: 0; }
+.kind p, .kind ul { margin: .4em 0 0; font-size: 15px; }
+.kind ul { padding-left: 1.3em; }
+
+.ask { width: min(520px, calc(100% - 24px)); max-height: 86vh; padding: 16px 20px; border: 1px solid var(--edge); border-radius: 6px; background: var(--card); color: var(--ink); overflow-y: auto; }
+.ask::backdrop { background: rgba(0, 0, 0, .35); }
+.ask h2 { margin: 0 0 .5em; font-size: var(--t-lead); text-align: left; letter-spacing: 0; }
+.ask p { margin: .4em 0; }
+
+/* 注释浮层 */
+.note-panel {
+  position: fixed; z-index: 10; left: 0; right: var(--side); bottom: 0; max-width: 44em; max-height: 50vh; margin: 0 auto; padding: 0 18px 16px;
+  overflow-y: auto; overscroll-behavior: contain; background: var(--card); border: 1px solid var(--edge); border-top: 3px solid var(--main);
+  border-bottom: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -4px 20px rgba(0, 0, 0, .2);
+  font-family: var(--book); font-size: calc(var(--size) * .92); line-height: var(--lead); overflow-wrap: anywhere;
+}
+.note-bar { position: sticky; top: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 0; background: var(--card); font-family: var(--ui); }
+.note-panel .seg { margin: 0; }
+.note-panel .seg::before { display: none; }
+.note-panel .seg > .source { display: block; margin: .3em 0; padding-left: .8em; border-left: 3px solid var(--line); color: var(--soft); }
+.note-panel .back { display: none; }
+.return { position: fixed; z-index: 6; right: calc(var(--side) + 16px); bottom: 16px; border-color: var(--main); }
+
+@media (min-width: 760px) {
+  :root { --side: 0px; }
+  body.with-side { --side: 320px; }
+}
+@media (min-width: 1100px) {
+  body.with-side { --side: 360px; }
+}
+/* 窄窗：侧栏改成底下一张，正文在上面照看；次要的钮收进“更多” */
+@media (max-width: 759px) {
+  button, select, input { min-height: 44px; }
+  .bar { padding: 4px 8px; gap: 4px 6px; }
+  .bar button { padding: 4px 10px; }
+  #more { display: block; }
+  .chapters { flex: 1 1 2em; order: 0; }
+  .chapters button { display: none; }
+  .bar-more { flex: 1 0 100%; display: none; gap: 4px 6px; }
+  .bar-more.open { display: flex; }
+  .page { padding: 12px 16px calc(40vh + var(--tail)); }
+  .side { left: 0; width: auto; top: auto; height: 62vh; border-left: 0; border-top: 3px solid var(--main); border-radius: 10px 10px 0 0; box-shadow: 0 -4px 20px rgba(0, 0, 0, .25); }
+  .with-side .page { padding-bottom: calc(70vh + var(--tail)); }
+  .side .sheet { max-height: 38vh; }
+  h1 { font-size: 1.4em; }
+  .note-panel { right: 0; }
+}
+@media (max-width: 430px) {
+  .bar .quiet { flex: 0 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .chapters { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash { animation: none; background: var(--mark); }
+}

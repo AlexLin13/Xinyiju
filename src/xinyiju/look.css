@@ -1,0 +1,50 @@
+/* 工作台和阅读页共用的色、字、尺寸。两边只用这里的名字，不另写颜色。
+   靛（main）只给能点的和主动作；朱（risk）只标待决定和风险，旁边一定另有字。
+   明暗跟着系统走；要在页内定死，给 <html> 加 data-look="light" 或 "dark"。每个颜色一处写明、暗两个数。 */
+:root {
+  color-scheme: light dark;
+
+  /* 底、面、字 */
+  --paper: light-dark(#FAF7F0, #1C2229);      /* 整窗的底，也是读书的纸 */
+  --card: light-dark(#FFFDF8, #252D36);       /* 浮在纸上的面：输入格、底张、对话框 */
+  --sunk: light-dark(#F0EBDF, #2B343E);       /* 凹下去的块：算式、说明 */
+  --ink: light-dark(#252822, #E8E4DD);
+  --soft: light-dark(#5C5F56, #B3B5B1);       /* 次要的字，照样过 4.5:1 */
+  --line: light-dark(#DDD6C6, #3B4550);       /* 只作分隔，不当控件的边 */
+  --edge: light-dark(#85826F, #84909B);       /* 控件的边，过 3:1 */
+
+  /* 靛：主动作、链接、焦点、选中 */
+  --main: light-dark(#294764, #A9CFF4);
+  --deep: light-dark(#1B324A, #C6E0FA);       /* 主按钮按上去 */
+  --on: light-dark(#FFFFFF, #17212B);         /* 主按钮上的字 */
+  --wash: light-dark(#E4EAEE, #2A3B4C);       /* 选中项的底 */
+
+  /* 朱：待决定、风险 */
+  --risk: light-dark(#963D2F, #FFB19F);
+  --risk-wash: light-dark(#F8E9E3, #3B2B2A);
+  --good: light-dark(#2C5F49, #9BD0B4);
+  --good-wash: light-dark(#E2EDE4, #24382F);
+  --mark: light-dark(#F1DD9C, #5E4F1D);       /* 查找命中、正在看的那一处 */
+
+  /* 字体：只用这台电脑上有的，没有就往后退，不下载 */
+  --ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;  /* 中文黑体要点名：只写 system-ui，粗体的中文会退到宋体去 */
+  --song: "Noto Serif SC", "Source Han Serif SC", "思源宋体", "Songti SC", "SimSun", "宋体", serif;
+  --latin: Georgia, "Times New Roman", serif;
+
+  /* 尺寸 */
+  --t-ui: 16px;        /* 界面 */
+  --t-note: 14px;      /* 次文，最小 */
+  --t-lead: 18px;      /* 小节名 */
+  --t-book: 21px;      /* 书名、关键数 */
+  --t-page: 28px;      /* 一屏一个的题目 */
+  --read-size: 20px;   /* 正文起步 */
+  --read-lead: 1.85;
+  --read-width: 34;    /* 一行几个汉字 */
+  --tap: 44px;         /* 可点区 */
+  --round: 4px;
+}
+:root[data-look="light"] { color-scheme: light; }
+:root[data-look="dark"] { color-scheme: dark; }
+
+/* 焦点一处定样：两页一样看得见 */
+:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }

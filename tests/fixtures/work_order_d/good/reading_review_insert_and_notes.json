@@ -1,0 +1,22 @@
+{
+  "decisions": [
+    {
+      "doubt_ids": ["Q1"],
+      "action": "改字",
+      "target_unit_id": "U0003",
+      "quote": "harbor note [[注:U0009]] old",
+      "replacement": "harbor note [[注:U0009]] fixed [[注:3]]",
+      "reason": "保留原有段号注号并补入印刷注号 3"
+    },
+    {
+      "doubt_ids": ["Q2"],
+      "action": "插入",
+      "insert_after_unit_id": "U0003",
+      "insert_page": "后一页",
+      "insert_role": "正文",
+      "insert_text": "Inserted harbor line with mark [[注:*]].",
+      "insert_belongs_to": [],
+      "reason": "补回印在后一页的漏段"
+    }
+  ]
+}

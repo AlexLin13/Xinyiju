@@ -1,0 +1,11 @@
+Microsoft WebView2 SDK 1.0.4402.50 的三个文件和它的许可、声明，原样未改。
+取自 NuGet 包 Microsoft.Web.WebView2 1.0.4402.50：
+https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
+包的 SHA-256：ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b
+包里的位置和各件的 SHA-256：
+lib/net462/Microsoft.Web.WebView2.Core.dll
+  e0d7ce1a7cd11f5ba3ca15986eef8fee405b40b72aa69d0fa98030baa910b9e7
+lib/net462/Microsoft.Web.WebView2.WinForms.dll
+  8427511721a4cb7ada8d0e4466a46ef34106a20f9dfdf51f3ff0b12d969ec494
+runtimes/win-x64/native/WebView2Loader.dll
+  aab9cedc175f7c4173a864e4d8b5708ccde7a2bd5fd07ea7365e85944e6aaff3

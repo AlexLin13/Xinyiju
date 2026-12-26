@@ -1,0 +1,110 @@
+{
+  "来历": "手写预期，不从程序跑出来",
+  "segments": [
+    {"segment_id": "U0001", "role": "标题", "source_text": "Of the River", "source_blocks": ["p2 b2"], "pages": [2], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0002", "role": "正文", "source_text": "The river runs east.", "source_blocks": ["p2 b3"], "pages": [2], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0003", "role": "正文", "source_text": "The bank is high.", "source_blocks": ["p2 b4"], "pages": [2], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0004", "role": "正文", "source_text": "Both lines concern the water.", "source_blocks": ["p2 b5"], "pages": [2], "belongs_to": ["U0002", "U0003"], "note_no": ""},
+    {"segment_id": "U0005", "role": "正文", "source_text": "The prices were these.", "source_blocks": ["p3 b1"], "pages": [3], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0006", "role": "表", "source_text": "Corn\t2\nRye\t3", "source_blocks": ["p3 b2"], "pages": [3], "belongs_to": ["U0005"], "note_no": ""},
+    {"segment_id": "U0007", "role": "正文", "source_text": "He wrote <b>north</b> & left.", "source_blocks": ["p3 b3"], "pages": [3], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0008", "role": "正文", "source_text": "The old road turns south [[注:U0010]] by the mill.", "source_blocks": ["p3 b4", "p4 b1"], "pages": [3, 4], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0009", "role": "正文", "source_text": "The mill is old [[注:U0010]].", "source_blocks": ["p4 b2"], "pages": [4], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0010", "role": "原注", "source_text": "Built in spring.", "source_blocks": ["p4 b3"], "pages": [4], "belongs_to": [], "note_no": "a"},
+    {"segment_id": "U0011", "role": "正文", "source_text": "The ford is deep [[注:7]].", "source_blocks": ["p6 b1"], "pages": [6], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0012", "role": "图", "source_text": "", "source_blocks": ["p6 b2"], "pages": [6], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0013", "role": "正文", "source_text": "The ferry is slow.", "source_blocks": ["p6 b3"], "pages": [6], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0014", "role": "图", "source_text": "A view of the ferry.", "source_blocks": ["p6 b4"], "pages": [6], "belongs_to": ["U0013"], "note_no": ""},
+    {"segment_id": "U0015", "role": "原注", "source_text": "Some tell it otherwise.", "source_blocks": ["p6 b5"], "pages": [6], "belongs_to": [], "note_no": "b"},
+    {"segment_id": "U0016", "role": "正文", "source_text": "The inn stands here.", "source_blocks": ["p9 b1"], "pages": [9], "belongs_to": [], "note_no": ""},
+    {"segment_id": "U0017", "role": "原注", "source_text": "Compare the next note [[注:U0018]].", "source_blocks": ["p9 b2"], "pages": [9], "belongs_to": [], "note_no": "*"},
+    {"segment_id": "U0018", "role": "原注", "source_text": "Compare the former note [[注:U0017]].", "source_blocks": ["p9 b3"], "pages": [9], "belongs_to": [], "note_no": "†"}
+  ],
+  "pending_pages": [1, 7, 8],
+  "blank_pages": [5],
+  "unpaired_notes": [{"segment": "U0011", "printed": "7"}],
+  "unchecked_boundaries": [[1, 2], [6, 7], [7, 8], [8, 9]],
+  "skipped_count": 1,
+  "batches_2": {
+    "batch_size": 2,
+    "sheets": [
+      {"lead": "U0001", "kind": "正文批", "segments": ["U0001", "U0002", "U0003", "U0004", "U0005", "U0006", "U0007", "U0008", "U0010"], "prev_context": [], "next_context": ["U0009"]},
+      {"lead": "U0009", "kind": "正文批", "segments": ["U0009"], "prev_context": ["U0008"], "next_context": ["U0011"]},
+      {"lead": "U0011", "kind": "正文批", "segments": ["U0011", "U0013", "U0014"], "prev_context": ["U0009"], "next_context": []},
+      {"lead": "U0016", "kind": "正文批", "segments": ["U0016"], "prev_context": [], "next_context": []},
+      {"lead": "U0015", "kind": "单独派", "segments": ["U0015"], "prev_context": ["U0013"], "next_context": []},
+      {"lead": "U0017", "kind": "单独派", "segments": ["U0017", "U0018"], "prev_context": ["U0016"], "next_context": []}
+    ],
+    "not_dispatched": ["U0012"]
+  },
+  "batches_4": {
+    "batch_size": 4,
+    "sheets": [
+      {"lead": "U0001", "kind": "正文批", "segments": ["U0001", "U0002", "U0003", "U0004", "U0005", "U0006", "U0007", "U0008", "U0009", "U0010"], "prev_context": [], "next_context": ["U0011"]},
+      {"lead": "U0011", "kind": "正文批", "segments": ["U0011", "U0013", "U0014"], "prev_context": ["U0009"], "next_context": []},
+      {"lead": "U0016", "kind": "正文批", "segments": ["U0016"], "prev_context": [], "next_context": []},
+      {"lead": "U0015", "kind": "单独派", "segments": ["U0015"], "prev_context": ["U0013"], "next_context": []},
+      {"lead": "U0017", "kind": "单独派", "segments": ["U0017", "U0018"], "prev_context": ["U0016"], "next_context": []}
+    ],
+    "not_dispatched": ["U0012"]
+  },
+  "batches_1": {
+    "batch_size": 1,
+    "sheets": [
+      {"lead": "U0001", "kind": "正文批", "segments": ["U0001", "U0002", "U0003", "U0004"], "prev_context": [], "next_context": ["U0005"]},
+      {"lead": "U0005", "kind": "正文批", "segments": ["U0005", "U0006", "U0007", "U0008", "U0010"], "prev_context": ["U0004"], "next_context": ["U0009"]},
+      {"lead": "U0009", "kind": "正文批", "segments": ["U0009"], "prev_context": ["U0008"], "next_context": ["U0011"]},
+      {"lead": "U0011", "kind": "正文批", "segments": ["U0011", "U0013", "U0014"], "prev_context": ["U0009"], "next_context": []},
+      {"lead": "U0016", "kind": "正文批", "segments": ["U0016"], "prev_context": [], "next_context": []},
+      {"lead": "U0015", "kind": "单独派", "segments": ["U0015"], "prev_context": ["U0013"], "next_context": []},
+      {"lead": "U0017", "kind": "单独派", "segments": ["U0017", "U0018"], "prev_context": ["U0016"], "next_context": []}
+    ],
+    "not_dispatched": ["U0012"]
+  },
+  "web": {
+    "前提": "各段译文合格，校对都没有疑问；不带确认参数时应当停下，带参数才出正式版",
+    "body": [
+      {"type": "占位", "page": 1, "text": "原书第 1 页没有抄出来"},
+      {"type": "标题", "segment": "U0001", "in_toc": true},
+      {"type": "正文", "segment": "U0002"},
+      {"type": "正文", "segment": "U0003"},
+      {"type": "正文", "segment": "U0004"},
+      {"type": "正文", "segment": "U0005"},
+      {"type": "表", "segment": "U0006", "rows": 2, "columns": 2},
+      {"type": "正文", "segment": "U0007"},
+      {"type": "正文", "segment": "U0008"},
+      {"type": "正文", "segment": "U0009"},
+      {"type": "正文", "segment": "U0011"},
+      {"type": "图", "segment": "U0012", "caption": false},
+      {"type": "正文", "segment": "U0013"},
+      {"type": "图", "segment": "U0014", "caption": true},
+      {"type": "占位", "page": 7, "text": "原书第 7 页没有抄出来"},
+      {"type": "占位", "page": 8, "text": "原书第 8 页没有抄出来"},
+      {"type": "正文", "segment": "U0016"}
+    ],
+    "endnotes": [
+      {"segment": "U0010", "label": "原注", "printed": "a", "back_to": ["U0008", "U0009"]},
+      {"segment": "U0015", "label": "原注", "printed": "b", "back_to": []},
+      {"segment": "U0017", "label": "原注", "printed": "*", "back_to": ["U0018"]},
+      {"segment": "U0018", "label": "原注", "printed": "†", "back_to": ["U0017"]}
+    ],
+    "dead_note_refs": [{"segment": "U0011", "shown": "7", "link": false}],
+    "page_buttons": {
+      "U0001": [2], "U0002": [2], "U0003": [2], "U0004": [2], "U0005": [3], "U0006": [3], "U0007": [3], "U0008": [3, 4],
+      "U0009": [4], "U0010": [4], "U0011": [6], "U0013": [6], "U0014": [6], "U0015": [6], "U0016": [9], "U0017": [9], "U0018": [9]
+    },
+    "page_button_count": 18,
+    "page_image_count": 9,
+    "about": {
+      "原件": "9 页",
+      "没抄出来": "第 1、7、8 页",
+      "没对校": "第 1、7、8 页；页界第 1–2、6–7、7–8、8–9 页没有查",
+      "没译成": "没有",
+      "没校完": "没有",
+      "看不清的": "没有",
+      "空白页": "第 5 页",
+      "略过的内容": "1 处，在第 2 页",
+      "其他": "没有做通读，没有 AI 注，没有导读"
+    }
+  }
+}

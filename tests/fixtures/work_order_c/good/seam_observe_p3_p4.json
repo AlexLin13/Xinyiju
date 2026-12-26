@@ -1,0 +1,22 @@
+{
+  "seams": [
+    {
+      "prev_pos": "页底正文末行",
+      "prev_role": "正文",
+      "prev_tail": "in which",
+      "next_pos": "页顶正文首行",
+      "next_role": "正文",
+      "next_head": "Ismael and his sons",
+      "join_mode": "加一个空格接"
+    },
+    {
+      "prev_pos": "页底原注末行",
+      "prev_role": "原注",
+      "prev_tail": "Commentaries of Jerom,",
+      "next_pos": "页顶原注首行",
+      "next_role": "原注",
+      "next_head": "Le Clerc, and Calnet.)*",
+      "join_mode": "加一个空格接"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"decisions":[{"doubt_ids":["Q6"],"action":"改字","target_unit_id":"U0010","quote":"minuts apart, like","replacement":"minutes apart, like","reason":"第2页放大图（图4）正文末行印作“minutes apart, like”，底本漏字母 e。"},{"doubt_ids":["Q7"],"action":"维持","reason":"第2页页眉“THE CLOCK AT MARROW POINT”与页脚页码属于页面版式信息，已经在 skipped_blocks 中记录（第2页页眉与页脚），底本正文不重复插入页眉，维持原处理。"}]}
