@@ -1,9 +1,9 @@
 /* 要读者点头的两处：看过试读以后的那一张单子，和读完全书的正式报价。
    数、条件、码都照后台交回的摆；改了哪一项就带着新值再问一次，问回来以前按不下去。看过哪一张就交哪一张的码。 */
-import { $, acts, amtText, at, button, capRead, capText, cell, choose, doHere, el, facts, fail, field, flat, fold, fullText, go, hint, hooks, here, list, look, lookAll, main,
+import { $, acts, adviceTable, amtText, at, button, capRead, capText, cell, choose, doHere, el, facts, fail, field, flat, fold, fullText, go, hint, hooks, here, list, look, lookAll, main,
   named, p, scan, section, short, spans, still, sure, table, talk, tell, tick, unitOf } from "./workbench_base.js";
 import { leaveDraft, openDraft, planWords } from "./workbench_draft.js";
-import { fitView, goesOut, guardForm, guardTotal, guardWords, sound } from "./workbench_money.js";
+import { cash, fitView, goesOut, guardForm, guardTotal, guardWords, nano, sound } from "./workbench_money.js";
 import { algorithmFold, costCell, exampleFold, heldForm, keyGate, lackWords, planFields, sendsList, sendsOn, slowPicker, stepsTable } from "./workbench_open.js";
 import { acrossMarks, looseSeams, sampleBlock, segmentText } from "./workbench_trial.js";
 import { adoptField } from "./workbench_work.js";
@@ -48,6 +48,89 @@ const box_ = (k, name, x) => ({ k, name, raw: () => x.value, put: (v) => { x.val
 const tick_ = (k, name, x, say) => ({ k, name, raw: () => x.checked, put: (v) => { x.checked = Boolean(v); }, say });
 const moneyToo = (x) => (x?.money?.complete ? `${x.money.words}，` : "");  // 填了价的，钱在前、Token 跟着
 const listen = (inputs, changed) => { for (const x of inputs.filter(Boolean)) for (const e of ["input", "carried"]) x.addEventListener(e, changed); };
+
+/* --- 各道工序用哪个模型、用不用缓存：首次付费前、看完试读、正式报价三处共用。
+   只摆后台现算的建议和估计，不替读者改选；读者点了，由挂它的页面写进派单重算 --- */
+/* 重摆一格里的东西：展开的折叠照旧展开，焦点留在原来那一处 */
+export const refill = (box, ...kids) => {
+  const on = box.contains(document.activeElement) ? document.activeElement.dataset.k : "", open = new Set(Array.from(box.querySelectorAll("details[open]"), (x) => x.dataset.k));
+  box.replaceChildren(...flat(kids));
+  for (const x of box.querySelectorAll("[data-k]")) { if (open.has(x.dataset.k)) x.open = true; if (on && x.dataset.k === on) x.focus({ preventScroll: true }); }
+};
+const TRIAL_STEPS = ["scout", "seam_observe", "transcribe", "proofread", "reading_review"];  // 首次付费只办到试读，先摆这几道
+const pagesSaid = (numbers) => `第 ${spans(numbers).replace(/,/g, "、")} 页`;
+const between_ = (low, high, sign) => (low === high ? cash(low, sign) : `${cash(low, sign)}–${cash(high, sign)}`);
+const bare = (text) => text.replace(/^-/, "");
+const lackSaid = (name, cost) => (cost?.lacking?.length ? `${name}缺少${cost.lacking.join("、")}费率` : "");
+/* 换过去比现在多花、少花多少；比不出的说为什么，不当成零 */
+const gapSaid = (against, now, then) => {
+  if (!against || nano(against.low) === null || nano(against.high) === null)
+    return `无法比较：${[lackSaid("建议的模型", then), lackSaid("当前选择", now)].filter(Boolean).join("；") || (now?.currency && then?.currency && now.currency !== then.currency ? `币种不同（${now.currency} 和 ${then.currency}）` : "没有足够的费用资料")}`;
+  const [a, z] = [against.low, against.high].sort((x, y) => (nano(x) < nano(y) ? -1 : nano(x) > nano(y) ? 1 : 0)), sign = against.currency;
+  if (nano(a) === 0n && nano(z) === 0n) return "费用相同";
+  if (nano(z) <= 0n) return `约少 ${between_(bare(z), bare(a), sign)}`;
+  return nano(a) >= 0n ? `约多 ${between_(a, z, sign)}` : `少 ${cash(bare(a), sign)} 到多 ${cash(z, sign)}`;
+};
+const ownCost = (cost) => (cost && nano(cost.low) !== null && nano(cost.high) !== null ? `约 ${between_(cost.low, cost.high, cost.currency)}` : `费用未知${cost?.lacking?.length ? `，缺少${cost.lacking.join("、")}费率` : ""}`);
+/* offer.advice 空着交回空。models 是 modelList(got) 那种；pick(工序名, 型号引用) 由挂它的页面写进派单 */
+export const advicePanel = (offer, { models = [], pick, key = "advice" }) => {
+  const a = offer?.advice;
+  if (!a?.rows) return null;
+  const changed = new Map((a.changed || []).map((x) => [x.process, x])), hard = a.traits?.groups?.["难"] || [], unsure = a.traits?.groups?.["说不准"] || [];
+  const nameOf = (ref) => { const m = models.find((x) => x.ref === ref); return m ? `${m.conn.label}：${m.name}` : named(ref); };
+  const other = (r) => (r.alternatives || []).find((x) => x.model === r.suggest);
+  const chooser = (r) => {
+    const fits = models.filter((m) => !r.images || m.sees_images !== false), out = new Map((r.ruled_out || []).map((x) => [x.model, x.why]));
+    const rows = fits.map((m) => [m.ref, `${nameOf(m.ref)}${out.has(m.ref) ? `（可能办不了：${out.get(m.ref)}）` : ""}`, { selected: m.ref === r.current }]);
+    if (!fits.some((m) => m.ref === r.current)) rows.unshift([r.current, `${named(r.current)}${models.some((m) => m.ref === r.current) ? "（不能看图）" : ""}`, { selected: true }]);
+    return choose(rows, { "aria-label": `${r.label}使用的模型`, "data-k": `${key}-${r.process}`, onchange: (e) => pick(r.process, e.currentTarget.value) });
+  };
+  const moves = (r) => { const to = other(r); return to && to.host !== r.host ? `${r.sends || "内容"}将改发给 ${to.host}` : ""; };
+  const suggestion = (r) => !r.suggest ? [r.advice === "blocked" ? "现有的模型都办不了这一道" : r.confidence === "高" ? "保持当前选择" : "资料不足，保持当前选择"]
+    : [`${nameOf(r.suggest)} `, button("采用", (me) => { const box = me.closest("tr").querySelector("select"); if (Array.from(box.options).some((o) => o.value === r.suggest)) box.value = r.suggest; pick(r.process, r.suggest); }, { class: "small", "data-k": `${key}-take-${r.process}`, "aria-label": `${r.label}采用${nameOf(r.suggest)}` })];
+  const before = (r) => { const was = changed.get(r.process)?.before; return was ? hint(`试读前的建议：${was.suggest ? nameOf(was.suggest) : was.advice === "blocked" ? "没有能办的" : "保持当前选择"}，把握${was.confidence || "未知"}`) : null; };
+  const doubts = (r) => { const to = r.suggest ? other(r) : null, risk = to?.risk || []; return [`把握${r.confidence || "未知"}`, to?.evidence && !risk.some((w) => w.startsWith(to.evidence)) ? to.evidence : "", ...risk].filter(Boolean).join("；"); };
+  const more = (r) => { const rest = (r.alternatives || []).filter((x) => x.model !== r.suggest), out = r.ruled_out || []; return rest.length + out.length ? fold(`${key}-more-${r.process}`, `其他模型 ${rest.length + out.length} 个`, list([...rest.map((x) => `${nameOf(x.model)}：${x.evidence}；${gapSaid(x.against, r.cost, x.cost)}${x.host !== r.host ? `；${r.sends || "内容"}会改发给 ${x.host}` : ""}`), ...out.map((x) => `${nameOf(x.model)}：办不了，${x.why}`)])) : null; };
+  const basis = (r) => [r.advice === "blocked" || (r.suggest && r.words) ? p(named(r.words)) : null, (r.basis || []).join("；"), more(r)];
+  const cost = (r) => (r.in_sheet === false ? "这张单子还用不到这一道，没有费用" : r.suggest ? gapSaid(other(r)?.against, r.cost, other(r)?.cost) : `不换。这一道${ownCost(r.cost)}`);
+  const plainRow = (r) => [r.label, chooser(r), [suggestion(r), moves(r) ? p(moves(r), { class: "bad" }) : null], basis(r), doubts(r), cost(r)];
+  const HEADS = ["工序", "当前选择", "建议", "依据与限制", "不确定之处", "费用差"];
+  const trialled = a.traits?.trial !== null && a.traits?.trial !== undefined, inSheet = a.rows.filter((r) => r.in_sheet !== false);
+  const moved = a.rows.filter((r) => changed.has(r.process)), first = offer.kind === "opening" ? inSheet.filter((r) => TRIAL_STEPS.includes(r.process) || (r.process === "translate" && offer.try_translate?.on) || r.advice !== "keep") : a.rows.filter((r) => r.advice !== "keep");
+  const shown = first.filter((r) => !changed.has(r.process)), rest = a.rows.filter((r) => !changed.has(r.process) && !shown.includes(r));
+  return el("div", { class: "advise", "data-k": `${key}-panel` }, el("h4", {}, moved.length ? `试读后，${moved.length} 道工序的建议有变化` : "各道工序使用的模型"),
+    p(`${trialled ? "建议只依据已有的试读结果" : "建议只依据本机已有的页面特征和模型资料"}，没有为此发送内容。没有点“采用”就保持原来的选择，不采纳也可以继续。`),
+    hard.length ? p(`难页：${pagesSaid(hard)}。`) : null, unsure.length ? p(`说不准难不难的页：${pagesSaid(unsure)}。`) : null, !hard.length && !unsure.length && a.traits?.words ? p(a.traits.words) : null,
+    moved.length ? adviceTable(["工序", "当前选择", "建议改为", "试读中的新证据", "不确定之处", "剩余费用影响", "外发变化"],
+      moved.map((r) => [r.label, chooser(r), [suggestion(r), before(r)], [(changed.get(r.process).why || []).join("；"), more(r)], doubts(r), cost(r), moves(r) || "接收方不变"]), "试读后建议有变化的工序") : trialled ? p("试读前后，各道工序的建议没有变化。") : null,
+    shown.length ? adviceTable(HEADS, shown.map(plainRow)) : moved.length ? null : p("各道工序都建议保持当前选择。"),
+    rest.length ? fold(`${key}-rest`, `其余 ${rest.length} 道工序，建议保持当前选择`, adviceTable(HEADS, rest.map(plainRow), "其余工序使用的模型")) : null,
+    a.second?.words ? hint(`复看拿不准时另换的模型：${named(a.second.words)}。`) : null,
+    fold(`${key}-limits`, "这些建议不知道什么", list([...(a.limits || []), ...(a.traits?.unknown || [])])));
+};
+/* 缓存：默认没选。now 是 "on"、"off" 或 null；没动过就照原来的，null 不带进派单。数目两头都摆，都是估的 */
+const savedSaid = (text, sign) => (nano(text) === null ? "费用未知" : nano(text) < 0n ? `约多花 ${cash(bare(text), sign)}` : nano(text) === 0n ? "费用不变" : `约少花 ${cash(text, sign)}`);
+export const cachePick = (offer, { now = null, changed = () => {}, key = "cache" } = {}) => {
+  let was = now, touched = false;
+  const use = tick("使用缓存（默认不用）", { checked: now === "on", "data-k": `${key}-on` }), body = el("div", { "aria-live": "polite" }), state = el("span", { class: "state" }), node = el("div", { class: "cachebox", hidden: true }, el("h4", {}, "缓存（估计）", state), use.row, body);
+  const value = () => (touched ? (use.box.checked ? "on" : "off") : was);
+  const steps = (c) => (c.steps?.length ? fold(`${key}-steps`, "逐步的估计", table(["哪一步", "#几件", "一次也没读到", "顺着办"], c.steps.map((s) => [s.step, cell("n", s.count?.[0] === s.count?.[1] ? String(s.count?.[0] ?? "未知") : `${s.count[0]}–${s.count[1]}`), ...(s.able ? [savedSaid(s.worst, s.currency), savedSaid(s.best, s.currency)] : [`用不上：${named(s.why)}`, ""])]))) : null);
+  const lay = (x) => {
+    const c = x?.cache;
+    node.hidden = !c;
+    if (!c) return;
+    if (!touched) { was ??= c.choice ?? null; use.box.checked = was === "on"; }
+    use.box.disabled = !c.can && !use.box.checked;  // 用不了的点不上；先前选了的还能去掉
+    state.textContent = c.on ? "这张单子会用" : "这张单子不用";
+    const lost = [...new Set((c.off || []).map((o) => o.why).filter((w) => w && !["你还没有选用", "你选了不用"].includes(w)))];
+    refill(body, c.can ? [(c.saving || []).length ? facts(["一次也没读到", c.saving.map((s) => savedSaid(s.worst, s.currency)).join("；")], ["顺着办", c.saving.map((s) => savedSaid(s.best, s.currency)).join("；")]) : p("省多少、多花多少：未知。"),
+      p("两头都是估计，只在下面几条都成立时才作数，没有在真服务上验过："), list(c.assume || []), hint("缓存只影响费用，不减少 Token 上限的占用，也没有算进上面的预计费用。")] : p(use.box.checked ? "选了也用不上，这张单子不会带缓存。" : "现在用不了缓存。", { class: use.box.checked ? "bad" : null }),
+    lost.length ? [p(c.can ? "其中这些用不上：" : "原因："), list(lost.map(named))] : null, c.can ? steps(c) : null);
+  };
+  for (const e of ["change", "carried"]) use.box.addEventListener(e, () => { touched = true; changed(); });
+  lay(offer);
+  return { node, value, lay, put: (v) => { touched = false; was = v ?? null; use.box.checked = v === "on"; } };
+};
 
 /* --- 离线样书的单子，只有“办到定名”一条路 --- */
 const plainCost = (est, per) => ({ low: est["预计"] / per, high: est["最高"] / per, words: "" });
