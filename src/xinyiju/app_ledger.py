@@ -304,7 +304,7 @@ def decide(app: Any, args: argparse.Namespace) -> int:
     except ValueError as exc:
         raise book_app.Halt(book_app.REFUSED, f"{exc}。什么都没有动。") from exc
     said = f"记下了：只补发“{item['label']}”这一件，只这一次。" if again else f"“{item['label']}”这一件不补发，记没办成；先前占着的照最高的记着。"
-    app.say(said + ("正在办的那个窗口会接着办。" if run["working"] else f"接着办请敲：\n{book_app._command('继续', args.folder)}"))
+    app.say(said + ("正在办的那个窗口会接着办。" if run["working"] and run["run_state"] == "running" else f"接着办请敲：\n{book_app._command('继续', args.folder)}"))
     return book_app.OK
 
 
@@ -433,15 +433,19 @@ def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, A
         others = sum(going["counts"].values()) - any(x["attempt"] == attempt for x in going["reissue"])
     except (OSError, ValueError, sqlite3.Error, book_app.Halt):
         pass
+    if not again:
+        return {**said, "started": False, "words": "记下了，正在办的那个窗口会接着办。" if run["working"] else "这一件不补发，记没办成。要接着办别的，点“查看继续清单”。"}
     beside = "；同时会发的还有哪几件，现在取不出来，请看清单" if others is None else f"；原来就在等着的另外 {others} 件也会接着发" if others else ""
     halt = f"。不过办到半路会停下：{said['going']['blocked']}" if said["going"] and said["going"]["blocked"] else ""
-    if run["working"]:
-        return {**said, "started": False, "words": "记下了，正在办的那个窗口会接着办。"}
-    if not again:
-        return {**said, "started": False, "words": "这一件不补发，记没办成。要接着办别的，点“查看继续清单”。"}
-    if (run["stop_reason"] or "").startswith(("user_stop", "user_pause")):  # 读者自己叫停的书，不因为点了一件就整本开起来
-        return {**said, "started": False, "words": "记下了，现在没有发。书还停着，点“查看继续清单”以后才发这一件" + beside + halt + "。"}
-    return {**said, **desk._start(ask["book"], "继续", [str(folder)]), "started": True, "words": "记下了，整本书正在接着办：先补发这一件" + beside + "，再照委托往下办" + halt + "。没有回音又没有准许的，一件也不补发。"}
+    # 准许只记准许：哪怕书没有停，也不替他把整本开起来。书正在办的，那个窗口自己会领走这一件，话里要说在前头
+    if run["run_state"] == "running" and (run["working"] or _sending(desk, ask.get("book"))):
+        return {**said, "started": False, "sends": "now", "words": "记下了。书正在办，那个窗口会随即补发这一件，只补发这一次。"}
+    return {**said, "started": False, "sends": "on_go_on", "words": "记下了，现在没有发。点“查看继续清单”，看过再确认，才发这一件" + beside + halt + "。"}
+
+
+def _sending(desk: Any, name: Any) -> bool:
+    """工作台刚起、书锁还没拿到手的命令也算在办；停止和出网页不发件。"""
+    return any(j.running and j.action not in ("停止", "网页") for j in desk.jobs.get(name, []))
 
 
 def keep_waiting(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:

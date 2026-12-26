@@ -37,6 +37,8 @@ EXHAUSTED, BLOCKED = "money_exhausted", "money_guard:"  # 停下的两种原因�
 NOTE = "按所填费率控制发送：发每一件以前先照最坏的价占住，占不下就不发。它不是平台账单的硬上限，实际扣费看供应商"
 _CAP = re.compile(r"[0-9]{1,9}(\.[0-9]{1,9})?")
 OFF = "不用"
+# 开不成、签不成的每一条是哪一种，和在哪里能就地修好；没有写的就是没有办法就地修，照实说
+FIXES = {"unsupported": "model", "missing_price": "price", "expired_price": "price", "tiered": "price", "currency": "price"}
 
 
 class TooBig(ValueError):
@@ -97,8 +99,26 @@ def tiered(rates: dict[str, Any] | None) -> bool:
     return bool((rates or {}).get("tiers"))
 
 
+def _gaps(rates: dict[str, Any] | None) -> list[str]:
+    return [k for k in PRICES if not cells((rates or {}).get(k))]
+
+
 def lacking(rates: dict[str, Any] | None) -> list[str]:
-    return [PRICE_WORDS[k] for k in PRICES if not cells((rates or {}).get(k))]
+    return [PRICE_WORDS[k] for k in _gaps(rates)]
+
+
+def block(kind: str, words: str, model: str | None = None, lacks: list[str] | None = None) -> dict[str, Any]:
+    """一条阻碍：哪一种、哪个型号、缺哪几档、整句话、去哪里修。整句话和单子上 why_not 里的是同一句，两样都从这里出。"""
+    fix = FIXES.get(kind) if kind != "past" else "price" if model else None
+    return {"kind": kind, "model": model, "lacking": lacks or [], "words": words, "fix": fix}
+
+
+def _said(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """同一句话只留头一条。"""
+    seen: dict[str, dict[str, Any]] = {}
+    for one in blocks:
+        seen.setdefault(one["words"], one)
+    return list(seen.values())
 
 
 def currency_of(rates: dict[str, Any] | None) -> str:
@@ -391,6 +411,24 @@ class Verdict:
     detail: dict[str, Any] = field(default_factory=dict)
 
 
+def outdated(guard: dict[str, Any], model: str, connector: Any) -> str:
+    """签过的保护还管不管得住这个型号：没签过它的价、服务不支持、现在填的价变了或者分了档，说为什么；管得住是空的。"""
+    price = guard["rates"].get(model)
+    if price is None:
+        return f"金额保护里没有签过 {model} 的价，算不出这一件最多花多少。请重新看过金额保护再签，或者解除它"
+    if words := supported(connector.service(model)):
+        return f"{words}。请换回支持的服务，或者解除金额保护"
+    try:
+        filled = connector.rates(model)
+    except ValueError as exc:  # 连接表读不出来：不知道价变没变，当成变了
+        return f"现在填的价读不出来，没有再发：{exc}"
+    if tiered(filled):
+        return f"{model} 现在填的价分档，证明不了最多花多少，没有再发。请核对所填的价，或者解除金额保护"
+    if not same_price(price, filled):
+        return f"{model} 现在填的价和你签金额保护时的不一样了。发过的件照当时的价记着；往下要照新价，请重新看过再签"
+    return ""
+
+
 def gate(store: Any, model: str, connector: Any, bound: Any) -> Verdict:
     """这一件照签定的保护准不准发。没开保护的直接过。看到的就是这一刻的账；bound 是连接照真材料算的输入、输出上界。
 
@@ -399,19 +437,11 @@ def gate(store: Any, model: str, connector: Any, bound: Any) -> Verdict:
     version, guard = signed(store)
     if guard is None or not guard["on"]:
         return Verdict()
-    price = guard["rates"].get(model)
-    if bound is None or price is None:
-        return Verdict(why=f"金额保护里没有签过 {model} 的价，算不出这一件最多花多少。请重新看过金额保护再签，或者解除它")
-    if words := supported(connector.service(model)):
-        return Verdict(why=f"{words}。请换回支持的服务，或者解除金额保护")
-    try:
-        filled = connector.rates(model)
-    except ValueError as exc:  # 连接表读不出来：不知道价变没变，当成变了
-        return Verdict(why=f"现在填的价读不出来，没有再发：{exc}")
-    if tiered(filled):
-        return Verdict(why=f"{model} 现在填的价分档，证明不了最多花多少，没有再发。请核对所填的价，或者解除金额保护")
-    if not same_price(price, filled):
-        return Verdict(why=f"{model} 现在填的价和你签金额保护时的不一样了。发过的件照当时的价记着；往下要照新价，请重新看过再签")
+    if words := outdated(guard, model, connector):
+        return Verdict(why=words)
+    if bound is None:
+        return Verdict(why=f"算不出 {model} 这一件最多花多少，没有再发。请重新看过金额保护，或者解除它")
+    price = guard["rates"][model]
     try:
         hold = worst(price, bound.input_tokens, bound.output_tokens)
         found = tally(ledger(store), guard["accounts"], guard["currency"])
@@ -451,12 +481,13 @@ def stray(store: Any, attempt_id: str, bound: Any) -> str:
 # --- 能不能开 ---
 
 
-def _backfill(items: list[Item], had: list[dict[str, Any]], rates: Callable[[str], dict[str, Any] | None], currency: str) -> tuple[list[dict[str, Any]], list[Item], list[str]]:
+def _backfill(items: list[Item], had: list[dict[str, Any]], rates: Callable[[str], dict[str, Any] | None], currency: str) -> tuple[list[dict[str, Any]], list[Item], list[dict[str, Any]]]:
     """既往件里没有锁定价、也没有记全价的，照现在所填的价补算。交回（凭据，这次新补的几件，补不了的为什么）。先前签过的凭据照旧。"""
     accounts, known = [dict(x) for x in had], _basis(had)
     fresh: list[Item] = []
-    why: dict[str, int] = {}
+    why: dict[str, list[Any]] = {}  # 为什么 → [几件, 填好哪个型号的价就行, 缺哪几档]
     for item in items:
+        model, lacks = None, []
         if item.released or item.lock or item.attempt in known:
             continue
         words = supported(item.fact) or ("；".join(item.odd) and f"有一件的{'；'.join(item.odd)}，计费方式和标准的不一样")
@@ -466,58 +497,68 @@ def _backfill(items: list[Item], had: list[dict[str, Any]], rates: Callable[[str
                 continue
         price = rates(item.model)
         if not words and not full(price):
-            words = f"发过的件用过 {item.model}，没有填齐它的{'、'.join(lacking(price))}价，补不出已花多少"
+            words, model, lacks = f"发过的件用过 {item.model}，没有填齐它的{'、'.join(lacking(price))}价，补不出已花多少", item.model, _gaps(price)
         if not words and currency_of(price) != currency:
-            words = f"{item.model} 填的是 {currency_of(price)}，和 {currency} 不是一种币"
+            words, model = f"{item.model} 填的是 {currency_of(price)}，和 {currency} 不是一种币", item.model
         if words:
-            why[words] = why.get(words, 0) + 1
+            why.setdefault(words, [0, model, lacks])[0] += 1
         else:
             fresh.append(item)
     for ref in dict.fromkeys(x.model for x in fresh):
         accounts.append({"model": ref, "rates": locked(rates(ref)), "attempts": [x.attempt for x in fresh if x.model == ref]})
-    return accounts, fresh, [f"{words}（{n} 件）" for words, n in why.items()]
+    return accounts, fresh, [block("past", f"既往的件算不出可靠的钱数：{words}（{n} 件）", model, lacks) for words, (n, model, lacks) in why.items()]
 
 
 def eligible(plan: dict[str, Any] | None, store: Any = None, *, rates: Callable[[str], dict[str, Any] | None] | None = None,
              items: list[Item] | None = None) -> dict[str, Any]:
-    """照这份派单和已经发生的账，能不能开。交回 {"can","why_not","currency"}，另带开起来要锁的价、补算凭据和已花。"""
+    """照这份派单和已经发生的账，能不能开。交回 {"can","why_not","blocks","currency"}，另带开起来要锁的价、补算凭据和已花。
+
+    blocks 是逐条的阻碍，见 block；why_not 就是它们的整句话，一条对一条。
+    """
+    rates = rates or connections.rates
+    made: dict[str, Any] = {"can": False, "currency": None, "rates": {}, "accounts": [], "fresh": [], "sum": None}
+    why: list[dict[str, Any]] = []
+    _weigh(made, why, plan, store, rates, items)
+    why = _said(why)
+    return {**made, "can": not why, "blocks": why, "why_not": [b["words"] for b in why]}
+
+
+def _weigh(made: dict[str, Any], why: list[dict[str, Any]], plan: dict[str, Any] | None, store: Any, rates: Callable[[str], dict[str, Any] | None],
+           items: list[Item] | None) -> None:
+    """eligible 的正身：阻碍一条条添进 why，别的几样填进 made。"""
     from . import deepseek
 
-    rates = rates or connections.rates
-    why: list[str] = []
-    made: dict[str, Any] = {"can": False, "why_not": why, "currency": None, "rates": {}, "accounts": [], "fresh": [], "sum": None}
     if not plan or not plan.get("services"):
-        why.append("这本书还没有选用自己的服务和型号，或者是不花真钱的样书，用不上金额保护")
-        return made
+        why.append(block("no_service", "这本书还没有选用自己的服务和型号，或者是不花真钱的样书，用不上金额保护"))
+        return
     prices = {ref: rates(ref) for ref in sorted(plan["services"])}
-    why += list(dict.fromkeys(w for f in plan["services"].values() if (w := supported(f))))
-    why += [f"{ref} 还没有填齐：缺{'、'.join(lacking(p))}价（五档都要，缓存写分五分钟和一小时）" for ref, p in prices.items() if not supported(plan["services"][ref]) and not full(p)]
-    why += [f"{ref} 填的是分档的阶梯价，占额还不会按档取上界，暂不支持金额保护" for ref, p in prices.items() if tiered(p)]
-    why += [f"{ref} 的价只管到 {p['expires']}，已经过期，请重新核过价" for ref, p in prices.items() if connections.expired(p)]
+    why += [block("unsupported", w, ref) for ref, f in plan["services"].items() if (w := supported(f))]
+    why += [block("missing_price", f"{ref} 还没有填齐：缺{'、'.join(lacking(p))}价（五档都要，缓存写分五分钟和一小时）", ref, _gaps(p))
+            for ref, p in prices.items() if not supported(plan["services"][ref]) and not full(p)]
+    why += [block("tiered", f"{ref} 填的是分档的阶梯价，占额还不会按档取上界，暂不支持金额保护", ref) for ref, p in prices.items() if tiered(p)]
+    why += [block("expired_price", f"{ref} 的价只管到 {p['expires']}，已经过期，请重新核过价", ref) for ref, p in prices.items() if connections.expired(p)]
     kinds = {currency_of(p) for p in prices.values() if p}
     if len(kinds) > 1:
-        why.append(f"几个型号填的不是一种币（{'、'.join(sorted(kinds))}），不能相加")
+        why.append(block("currency", f"几个型号填的不是一种币（{'、'.join(sorted(kinds))}），不能相加"))
     if len(kinds) != 1:
-        return made
+        return
     made["currency"] = currency = next(iter(kinds))
     if store is not None:
         if deepseek.broken_ceiling(store, "api"):
-            why.append("先前有一件的用量超过了发出以前算的最高数，算上限的办法靠不住了")
+            why.append(block("ceiling", "先前有一件的用量超过了发出以前算的最高数，算上限的办法靠不住了"))
         items = ledger(store) if items is None else items
         made["accounts"], made["fresh"], cannot = _backfill(items, (signed(store)[1] or {"accounts": []})["accounts"], rates, currency)
-        why += [f"既往的件算不出可靠的钱数：{x}" for x in cannot]
+        why += cannot
         try:
             made["sum"] = found = tally(items, made["accounts"], currency)
         except TooBig as exc:
-            why.append(str(exc))
-            return made
+            why.append(block("too_big", str(exc)))
+            return
         if found.odd and not cannot:
-            why.append(f"有 {len(found.odd)} 件的计费方式和标准的不一样（{'；'.join(found.odd[0].odd)}），证明不了最多花多少")
+            why.append(block("odd", f"有 {len(found.odd)} 件的计费方式和标准的不一样（{'；'.join(found.odd[0].odd)}），证明不了最多花多少"))
         elif found.unknown and not cannot:
-            why.append(f"有 {len(found.unknown)} 件算不出可靠的钱数")
+            why.append(block("past", f"有 {len(found.unknown)} 件算不出可靠的钱数"))
     made["rates"] = {ref: locked(p) for ref, p in prices.items() if full(p)}
-    made["can"] = not why
-    return made
 
 
 # --- 单子上的那一格 ---
@@ -560,6 +601,7 @@ def propose(store: Any, plan: dict[str, Any] | None, ask: Any = None, *, largest
     ask 不带就是照旧：没开的还是没开，开着的还是签的那一份。可是价、型号或者要补算的件和签的时候不一样了，就要重签；
     没有明确带着金额来签的一律不许点，不替读者照新价签。所有单子都从这里过，只有这一条规矩。
     交回 {"view": 给界面的, "record": 点头要写的（不用动是空的）, "basis": 放进码的, "why": 为什么不能照这样点头}；why 也并进 view 的 why_not。
+    view 的 blocks 和 why_not 一条对一条；另有两种不是保护本身的阻碍：amount 是金额没写或者写低了，resign 是要重签。
     """
     want, (version, was) = asked(ask), (None, None) if store is None else signed(store)
     now = was if was and was["on"] else None
@@ -568,13 +610,13 @@ def propose(store: Any, plan: dict[str, Any] | None, ask: Any = None, *, largest
     can = eligible(plan, store, rates=rates, items=items)
     kept = can["accounts"] or (was or {"accounts": []})["accounts"]
     cap = (nano_of(want["cap"]) if want["cap"] else None) if want and on else now["cap_nano"] if on else None  # 要开就要写明多少，空着不替他沿用
-    total, why, record = can["sum"], [], None
+    total, why, record = can["sum"], [], None  # why 是一条条的阻碍，见 block
     if on:
-        why += can["why_not"]
+        why += can["blocks"]
         if cap is None:
-            why.append("先写金额保护的累计金额")
+            why.append(block("amount", "先写金额保护的累计金额"))
         elif total and cap < total.total:
-            why.append(f"金额不能低于已经花掉和占着的 {text(total.total)} {can['currency']}")
+            why.append(block("amount", f"金额不能低于已经花掉和占着的 {text(total.total)} {can['currency']}"))
         if not why:
             record = {"on": True, "cap_nano": cap, "currency": can["currency"], "rates": can["rates"], "accounts": kept, "token": ""}
             if now and _same(now, record):
@@ -583,11 +625,13 @@ def propose(store: Any, plan: dict[str, Any] | None, ask: Any = None, *, largest
         record = {"on": False, "cap_nano": 0, "currency": now["currency"], "rates": {}, "accounts": kept, "token": ""}
     stale = bool(now and want is None and (record or why))
     if stale:
-        why, record = [f"这本书开着金额保护，照现在这样接不下去：{'；'.join(why)}。要么改回来，要么解除保护" if why else
-                       "价、型号或者要补算的件和签金额保护的时候不一样了。要接着办，先把五档价逐档核过，连金额一起重签；或者解除保护"], None
+        first = next((b for b in why if b["fix"]), why[0] if why else block("resign", ""))  # 几条并成一句的，修复入口给头一条修得了的
+        why, record = [{**first, "words": f"这本书开着金额保护，照现在这样接不下去：{'；'.join(b['words'] for b in why)}。要么改回来，要么解除保护" if why else
+                        "价、型号或者要补算的件和签金额保护的时候不一样了。要接着办，先把五档价逐档核过，连金额一起重签；或者解除保护"}], None
     view = _view(now, on, want, cap, can, largest, est)
     view["on"] = on and (bool(now) or not why)  # 开不成的不写成开着
-    view["resign"], view["why_not"] = stale, list(dict.fromkeys([*why, *(() if on else can["why_not"])]))
+    view["resign"], view["blocks"] = stale, _said([*why, *(() if on else can["blocks"])])
+    view["why_not"], why = [b["words"] for b in view["blocks"]], [b["words"] for b in why]
     basis = {} if version is None and not on else {FIELD: {"版": version, "签": record and production_digest(record), "已花": total and [total.spent, total.held]}}
     return {"view": view, "record": record, "basis": basis, "why": why, "spent_nano": total and total.total}
 
@@ -630,7 +674,7 @@ def _view(now: dict[str, Any] | None, on: bool, want: dict[str, Any] | None, cap
         words.append("解除以后只剩 Token 上限管着，花多少钱不再拦")
     if left is not None and one is not None and one > left:
         words.append(f"还能用 {text(left)} {sign}，下一件最多可能占到 {text(one)}，多半一发就停")
-    return {"on": on, "can": can["can"], "why_not": can["why_not"], "currency": can["currency"], "granted": text(now["cap_nano"]) if now else None,
+    return {"on": on, "can": can["can"], "why_not": can["why_not"], "blocks": can["blocks"], "currency": can["currency"], "granted": text(now["cap_nano"]) if now else None,
             "asked": (want["cap"] or None) if want and want["on"] else None, "will_be": text(cap) if on else None,
             "spent": text(total.spent) if known else None, "held": text(total.held) if known else None, "left": text(left), "next": text(one),
             "note": NOTE, "words": "。".join(words) + "。", "now": bool(now), "expected_total": _expected(can, total if known else None, est), "suggest": _suggest(can, total if known else None, one, est),

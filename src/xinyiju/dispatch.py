@@ -585,7 +585,7 @@ class BookDispatcher:
 
     def _same_list(self, listed: str) -> None:
         if self.go_on_list()["token"] != listed:
-            raise commission.StaleConfirmation("接着要发的和你看过的那张清单不一样了：有件办完、定下来、换了型号，或者占额、上限变过。请重新看过再点。一件也没有发")
+            raise unanswered.StaleList("接着要发的和你看过的那张清单不一样了：有件办完、定下来、换了型号，或者占额、上限变过。请重新看过再点。一件也没有发")
 
     def resume_book(self, *, increase_budget_to_micros: int | None = None, listed: str | None = None) -> None:
         """读者点击继续；listed 是他看过的那张清单的码，给了就在同一个事务里先核，对不上不解开：

@@ -8,7 +8,10 @@ from unittest import mock
 
 from tests import f_book_runs as f
 from tests.test_integration import test_api_book as base
-from xinyiju import app_ledger, workbench
+from xinyiju import app_ledger, book_app, workbench
+from xinyiju.storage import BookStore
+
+REAL_JOB = workbench.Job  # 用例里起命令的都是替身；要看真命令怎样报的用这一个
 
 
 class TestDeskAndCommand(base.ApiBookCase):
@@ -61,13 +64,13 @@ class TestDeskAndCommand(base.ApiBookCase):
         before = len(self.started)
         fresh = next(i for i in self.ask("unknown")["items"] if i["attempt"] == second["attempt"])
         told = self.do("reissue", attempt=fresh["attempt"], token=fresh["token"])
-        self.assertEqual((told["started"], len(self.started), told["going"]["counts"]["reissue"]), (False, before, 1))
+        self.assertEqual((told["started"], told["sends"], len(self.started), told["going"]["counts"]["reissue"]), (False, "on_go_on", before, 1))
         going = self.ask("go_on_list")
         self.assertEqual([x["attempt"] for x in going["reissue"]], [second["attempt"]])
         self.assertEqual(len(self.service.received), sent)
 
         # 照清单继续：码传给命令；旧清单不开工
-        self.do("go_on", list=going["token"])
+        self.assertEqual(self.do("go_on", list=going["token"])["job"], self.desk.look("混")["jobs"][-1]["id"])
         self.assertIn("--清单", self.started[-1])
         self.assertIn(going["token"], self.started[-1])
         self.assertIn("不一样了", self.tell("继续", self.book_dir, "--清单", "0" * 12, code=5))
@@ -84,6 +87,53 @@ class TestDeskAndCommand(base.ApiBookCase):
         self.assertEqual(self.ask("attempt", attempt=second["attempt"])["facts"]["kind"], "http_error")
         with self.assertRaises(workbench.Refused):
             self.ask("attempt", attempt="att_没有")
+
+    def state(self, run_state: str) -> None:
+        store = BookStore.open_book(self.book_dir)
+        with store.immediate_transaction() as conn:
+            conn.execute("UPDATE book_meta SET run_state = ?, stop_reason = ?", (run_state, None if run_state == "running" else "user_pause"))
+        store.close(do_checkpoint=False)
+
+    def test_a_yes_never_opens_the_book(self) -> None:
+        """准许一件只记准许：没停、没窗口在办的也不开工，一件不发；书哪种样子都留着“继续”的门。正在办的照实说会随即发。"""
+        sent, items = len(self.service.received), self.ask("unknown")["items"]
+        for run_state, item in zip(("paused", "running", "stopped"), items):
+            self.state(run_state)
+            told = self.do("reissue", attempt=item["attempt"], token=item["token"])
+            self.assertEqual((told["started"], told["sends"], self.started), (False, "on_go_on", []), run_state)
+            self.assertIn("现在没有发", told["words"])
+            seen = self.desk.look("混")
+            self.assertEqual((seen["can"]["go_on"], [c["choice"] for c in seen["unknown"]].count("approved")), (True, items.index(item) + 1))
+            self.assertIn("decline_reissue", next(i for i in seen["unknown"] if i["attempt"] == item["attempt"])["actions"])
+        self.assertEqual(len(self.service.received), sent)
+
+        real = book_app.book_status  # 有准许过、没发的：等不等看单子、停没停，都要能继续；正在办的不用
+        for run_state in ("running", "paused", "stopped"):
+            for waiting, working in ((False, False), (True, False), (True, True)):
+                shown = {"run_state": run_state, "your_turn": waiting, "working": working}
+                with self.subTest(shown), mock.patch.object(book_app, "book_status", lambda *a: {**real(*a), **shown}):
+                    self.assertEqual(self.desk.look("混")["can"]["go_on"], not working)
+
+    def test_a_yes_while_the_book_is_going_says_so(self) -> None:
+        item = self.ask("unknown")["items"][0]
+        self.state("running")
+        self.desk.jobs["混"] = [mock.Mock(action="继续", running=True, facts=lambda: {"action": "继续", "running": True, "code": None, "said": ""})]
+        told = self.do("reissue", attempt=item["attempt"], token=item["token"])
+        self.assertEqual((told["started"], told["sends"], self.started), (False, "now", []))
+        self.assertIn("随即补发", told["words"])
+
+    def test_an_old_list_is_reported_as_a_list(self) -> None:
+        """真起一条命令：清单对不上，报的是 list，不是缺项；上限不动，一件不发。"""
+        self.tell("停止", self.book_dir, code=3)
+        cap = f.rows(self.book_dir, "SELECT budget_limit_micros FROM book_meta")
+        sent = len(self.service.received)
+        job = REAL_JOB("继续", ["继续", str(self.book_dir), "--上限", "4M", "--清单", "0" * 12])
+        job.process.wait(60)
+        seen = job.facts()
+        self.assertEqual((seen["code"], seen["why"]), (5, "list"), seen["said"])
+        self.assertIn("清单", seen["said"])
+        self.assertNotIn(book_app.WHY_LINE, seen["said"])
+        self.assertEqual((f.rows(self.book_dir, "SELECT budget_limit_micros FROM book_meta"), len(self.service.received)), (cap, sent))
 
     def test_what_is_said_after_a_yes(self) -> None:
         """准许记下以后的回话：清单取不出来也说记下了；另外有几件，照清单数。"""

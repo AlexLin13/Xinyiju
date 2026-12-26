@@ -66,6 +66,10 @@ def token(store: Any, attempt_id: str, *, model: str, reserved: int, again: int)
                                 "已占": reserved, "再占": again, **({"资料": note} if note else {}), **({"用过": used} if used else {}), **money_guard.mark(store)})
 
 
+class StaleList(commission.StaleConfirmation):
+    """读者照着点继续的那张清单对不上了：一件都不发。和别的单子对不上分开认，工作台要叫他重新看清单。"""
+
+
 # --- 哪几张单子轮得到发：派工的闸和“继续以前看清单”用同一套筛法 ---
 
 
@@ -400,6 +404,21 @@ def upcoming(store: Any, *, registry: ProcessRegistry = PROCESS_REGISTRY) -> dic
         return None
     return {"order": row["order_id"], "label": registry.get(row["process_name"]).display_name, "model": row["model_name"],
             "input": bound.input_tokens, "output": bound.output_tokens, "total": bound.cost_micros}
+
+
+def changed(store: Any) -> list[dict[str, Any]]:
+    """现在的派单里，哪几个型号签过的资料、价、缓存条件已经不作数，下一件会停。和领活、和继续清单问的是同一套核查。"""
+    from . import plan as plans
+
+    plan, link = plans.current(store), _reckoner(store)
+    if plan is None or link is None:
+        return []
+    guard, out = money_guard.current(store), []
+    for ref in dict.fromkeys(r for r in (plan["default"], *plan["processes"].values(), plan["second"]) if r):
+        words = [w for w in (link.refuses(ref), "" if guard is None else money_guard.outdated(guard, ref, link)) if w]
+        if words:
+            out.append({"model": ref, "words": words})
+    return out
 
 
 def _reckoner(store: Any) -> Any:

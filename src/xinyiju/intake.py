@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -23,10 +24,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-from .intake_docs import CannotTake, Item, docx_items, epub_items, stem_of, text_items
+from .intake_docs import ENCODING_NAMES, GB18030, UTF8, CannotTake, Item, NeedsEncoding, TextLook, docx_items, epub_items, look_text, stem_of, text_items
 from .page_images import PdfRenderError, _render_lock, open_pdf_info
 
-__all__ = ["CannotTake", "RenderFault", "Prepared", "prepare", "renderer", "build_renderer", "natural_order"]
+__all__ = ["CannotTake", "NeedsEncoding", "RenderFault", "Prepared", "prepare", "renderer", "build_renderer", "natural_order"]
+
+ENCODINGS = (UTF8, GB18030)  # 读者能选、命令里能写的两种；开头写明是 UTF-16 的不用选
 
 # 单张图最多多少像素：A3 按 600dpi 扫描约 7000 万。再大，解开和出图要吃几个 G 内存。
 MAX_IMAGE_PIXELS = 80_000_000
@@ -48,6 +51,8 @@ class Prepared:
     origins: list[dict[str, Any]]  # [{"page": n, "from": 说得清的来处}]
     sources: list[tuple[str, bytes]]  # 原件原样
     notes: list[str]
+    encoding: str = ""  # TXT 照哪种编码读的，别的格式没有
+    other_reading: bool = False  # 另一种编码也读得通，读出来不一样
 
 
 class RenderFault(CannotTake):
@@ -403,8 +408,23 @@ def _typeset(items: list[Item], root: Path) -> tuple[bytes, list[dict[str, Any]]
 # ---------- 入口 ----------
 
 
-def prepare(paths: Sequence[str | os.PathLike[str]] | str | os.PathLike[str], workdir: str | os.PathLike[str]) -> Prepared:
-    """paths：一本书的一个文件，或按页序排好的一组图片。workdir：放临时件的夹（用完即清）。办不了抛 CannotTake。"""
+def seal(sources: list[tuple[str, bytes]]) -> list[str]:
+    """原件内容的记号：两次读到的是不是同一份。"""
+    return [hashlib.sha256(data).hexdigest() for _, data in sources]
+
+
+def choice_words(look: TextLook) -> str:
+    """两种读法写给命令行看，和怎样把选的写进命令。"""
+    lines = [f"两种读法有 {look.total} 处{'以上' if look.more else ''}不同，先列 {len(look.pieces)} 处："]
+    for piece in look.pieces:
+        lines += [f"  {ENCODING_NAMES[e]}：{piece.before}【{word}】{piece.after}" for e, word in zip(look.options, piece.readings)]
+    return "\n".join([*lines, f"看准以后照样再敲一遍，末尾加上 {' 或者 '.join(f'--编码 {e}' for e in look.options)}"])
+
+
+def prepare(paths: Sequence[str | os.PathLike[str]] | str | os.PathLike[str], workdir: str | os.PathLike[str], encoding: str = "") -> Prepared:
+    """paths：一本书的一个文件，或按页序排好的一组图片。workdir：放临时件的夹（用完即清）。encoding 是读者给 TXT 选定的编码，空串＝没选。
+
+    办不了抛 CannotTake；TXT 两种编码都读得通、说不准的抛 NeedsEncoding，上面的 seal 是这一份原件的记号。"""
     if isinstance(paths, (str, os.PathLike)):
         paths = [paths]
     files = [Path(p) for p in paths]
@@ -425,7 +445,10 @@ def prepare(paths: Sequence[str | os.PathLike[str]] | str | os.PathLike[str], wo
     Path(workdir).mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="intake-", dir=workdir)).resolve()
     try:
-        return _prepare(sources, work)
+        return _prepare(sources, work, encoding)
+    except NeedsEncoding as exc:
+        exc.seal = seal(sources)  # type: ignore[attr-defined]
+        raise
     finally:
         # 排版子进程退出时，WebView2 可能还短暂持有作业夹里的临时件。
         # 只重试这一轮的目录，持续占用时保留现场，不盖过原来的导入结果。
@@ -442,9 +465,11 @@ def prepare(paths: Sequence[str | os.PathLike[str]] | str | os.PathLike[str], wo
                 continue
 
 
-def _prepare(sources: list[tuple[str, bytes]], work: Path) -> Prepared:
+def _prepare(sources: list[tuple[str, bytes]], work: Path, encoding: str = "") -> Prepared:
     first, data = sources[0]
     suffix = Path(first).suffix.lower().lstrip(".")
+    if encoding and suffix != "txt":
+        raise CannotTake("只有 TXT 才要选编码，这一份不用写。")
     name = stem_of(first)
     kinds = [image_kind(d) for _, d in sources]
     if all(kinds):
@@ -466,8 +491,9 @@ def _prepare(sources: list[tuple[str, bytes]], work: Path) -> Prepared:
         raise CannotTake("能接的是 PDF、图片（PNG、JPEG、WebP、TIFF）、TXT、DOCX 和 EPUB。这个文件不在其中，或内容和扩展名对不上。")
     site = work / "site"
     site.mkdir()
-    make = {"txt": text_items, "docx": docx_items, "epub": epub_items}[suffix]
+    make = {"txt": lambda raw, root: text_items(raw, root, encoding), "docx": docx_items, "epub": epub_items}[suffix]
     try:
+        look = look_text(data, encoding) if suffix == "txt" else None
         items, notes = make(data, site)
     except CannotTake:
         raise
@@ -478,7 +504,7 @@ def _prepare(sources: list[tuple[str, bytes]], work: Path) -> Prepared:
         raise CannotTake(f"这个 {suffix.upper()} 的内部结构不合规矩，读不准。请用原软件打开后另存一份再交来。") from None
     pdf, origins, more = _typeset(items, work)
     notes = ["这种文件本身没有固定页面，页是程序按 A5 纸排的，和你在别的软件里看到的分页不同。"] + notes + more
-    return Prepared(pdf, name, suffix, True, origins, sources, notes)
+    return Prepared(pdf, name, suffix, True, origins, sources, notes, *((look.encoding, look.total > 0) if look else ()))
 
 
 def _pictures(sources: list[tuple[str, bytes]], kinds: list[str], name: str, work: Path) -> Prepared:

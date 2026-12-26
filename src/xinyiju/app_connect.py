@@ -22,6 +22,7 @@ from typing import Any, Callable, Iterable
 from . import book_app, connections, credentials, intake, intake_fault, money_guard, native_windows, place, pricing, tokens
 from . import plan as plans
 from .credentials import KeyProblem
+from .intake_docs import ENCODING_NAMES
 from .page_images import PdfRenderError, open_pdf_info
 
 USAGE: dict[str, str] = {"连接": "连接 [--填钥匙 <连接号> | --换钥匙 <连接号> | --删钥匙 <连接号> | --更新资料 <文件> [--确认 <码>]]",
@@ -114,12 +115,17 @@ def rows() -> list[dict[str, Any]]:
     for c in connections.listed():
         told = credentials.answers(slot_of(c))
         out.append({**{k: c[k] for k in ("id", "label", "protocol", "base", "host", "official")}, **standing(c),
-                    "models": [{"ref": (ref := f"{c['id']}/{m['name']}"), **m, "rates": connections.rates(ref),
+                    "models": [{"ref": (ref := f"{c['id']}/{m['name']}"), **m, "rates": (own := connections.rates(ref)), "price_gaps": price_gaps(m, own),
                                 "last_ok": _when(told[m["name"]]["at"]) if told.get(m["name"], {}).get("verdict") == "ok" else None,
                                 "refused": f"{c['label']}说这把钥匙没有权限用它，或者没有这个型号" if told.get(m["name"], {}).get("verdict") == "no_access" else "",
                                 "missing": [words for k, words in _FACTS.items() if m[k] is None and not (k == "image_tokens" and m["sees_images"] is False)]}
                                for m in c["models"]]})
     return out
+
+
+def price_gaps(model: dict[str, Any], rates: dict[str, Any] | None) -> list[str]:
+    """照这个型号的缓存方式，要算得出一件多少钱还缺哪几档价；对方自己缓存的、不知道会不会的，读写价也要。"""
+    return [money_guard.PRICE_WORDS[k] for k in connections.price_gaps({"cache": model.get("cache"), "rates": rates}, False)]
 
 
 def _words(row: dict[str, Any]) -> list[str]:
@@ -302,20 +308,33 @@ def pick_source(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str
     return _open_window(desk, "images" if many else "source", done)
 
 
-def _take(desk: Any, paths: list[Path]) -> str:
-    """把点选的排成能看图读的样子，记在工作台内存里；交回说给读者的一句话。"""
+def _take(desk: Any, paths: list[Path], encoding: str = "", seal: list[str] | None = None) -> str:
+    """把点选的排成能看图读的样子，记在工作台内存里；交回说给读者的一句话。
+
+    TXT 两种编码都读得通、说不准的，先不排：路径和对照资料留在内存里，等读者选（choose_encoding）。encoding 是他选定的；
+    seal 是他对照着选的那一份原件，读到的不是同一份就不算。
+    """
     try:
         with tempfile.TemporaryDirectory(prefix="xinyiju-") as work:
-            taken = intake.prepare(paths, Path(work))
+            taken = intake.prepare(paths, Path(work), *([encoding] if encoding else []))
         info = open_pdf_info(taken.pdf)
+    except intake.NeedsEncoding as exc:
+        with desk._lock:
+            intake_fault.clear(desk)
+            desk.picked = None
+            desk.unread = {"id": secrets.token_hex(8), "paths": paths, "name": paths[0].name, "look": exc.look, "seal": exc.seal}
+        return "这个 TXT 有两种读法，读出来的字不一样。请在“翻译新书”那一页对照着选一种，选了才往下排。没有发送任何请求。"
     except (intake.CannotTake, PdfRenderError, OSError) as exc:
-        return f"这份原书现在办不了：{intake_fault.note(desk, paths, exc)}没有发送任何请求；这句话和下一步怎么办都留在“翻译新书”那一页上。"
+        return f"这份原书现在办不了：{intake_fault.note(desk, paths, exc, encoding)}没有发送任何请求；这句话和下一步怎么办都留在“翻译新书”那一页上。"
+    if seal is not None and seal != intake.seal(taken.sources):
+        return "点选以后这份原书变了，先前对照的不算。请重新点选一次。"
     with desk._lock:
         intake_fault.clear(desk)
+        desk.unread = None
         desk.picked = {"id": secrets.token_hex(8), "paths": paths, "pdf": taken.pdf, "name": taken.name, "pages": info.page_count, "format": taken.format,
                        "generated": taken.generated, "notes": list(taken.notes), "names": [p.name for p in paths],
                        "lying": [x.page_no for x in info.pages if x.width_pts > x.height_pts],
-                       "seal": [hashlib.sha256(data).hexdigest() for _, data in taken.sources]}
+                       "encoding": taken.encoding or None, "other_reading": taken.other_reading, "seal": intake.seal(taken.sources)}
     return f"选好了：{taken.name}，共 {info.page_count} 页。"
 
 
@@ -326,10 +345,53 @@ def reorder_source(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[
         raise _refused("请先点选一份原书。")
     if not isinstance(order, list) or sorted(x for x in order if type(x) is int) != list(range(len(picked["paths"]))) or len(order) != len(picked["paths"]):
         raise _refused("页序写得不对。", HTTPStatus.BAD_REQUEST)
-    said = _take(desk, [picked["paths"][k] for k in order])
+    said = _take(desk, [picked["paths"][k] for k in order], told_encoding(picked))
     if desk.picked is picked:
         raise _refused(said)
     return {"said": "页序换好了。", "picked": desk.picked["id"]}
+
+
+def told_encoding(picked: dict[str, Any]) -> str:
+    """点选好的这份 TXT 照哪种编码读的，写进命令、另起的进程照它再读一遍；不是 TXT、开头自己写明了的是空串。"""
+    return picked["encoding"] if picked.get("encoding") in intake.ENCODINGS else ""
+
+
+def _read_as(desk: Any, held: dict[str, Any], ask: dict[str, Any]) -> dict[str, Any]:
+    """照读者选的编码把那一份排一次，得一个新号。没排成的，原来那一份和对照都还在。"""
+    if (encoding := ask.get("encoding")) not in intake.ENCODINGS:
+        raise _refused("要选 UTF-8 或者 GB18030。", HTTPStatus.BAD_REQUEST)
+    before = desk.picked
+    said = _take(desk, held["paths"], encoding, held.get("seal"))
+    if desk.picked is before or desk.picked is None:
+        raise _refused(said)
+    return {"said": f"照 {ENCODING_NAMES[encoding]} 读好了，共 {desk.picked['pages']} 页。", "picked": desk.picked["id"]}
+
+
+def choose_encoding(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
+    """两种读法里选一种。只认正摆着的那一份对照。"""
+    held = desk.unread
+    if not held or ask.get("id") != held["id"]:
+        raise _refused("这份对照已经不是最新的了，请照现在的再选，或者重新点选原件。")
+    return _read_as(desk, held, ask)
+
+
+def reread_source(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
+    """读错了，换另一种读法：换一个新号，先前排的页和看过的单子都作废。书建好以后不能再改，要改就重新导入。"""
+    picked = desk.picked
+    if not picked or ask.get("pdf") != picked["id"]:
+        raise _refused("请先点选一份原书。")
+    if not picked.get("other_reading"):
+        raise _refused("这一份没有第二种读法。")
+    return _read_as(desk, picked, ask)
+
+
+def _encoding_view(held: dict[str, Any] | None) -> dict[str, Any] | None:
+    """等读者选读法的那一份：两种读法和不同的地方。不替他先勾一个，也不交路径。"""
+    if held is None:
+        return None
+    look = held["look"]
+    return {"id": held["id"], "name": held["name"], "options": [{"value": e, "label": ENCODING_NAMES[e]} for e in look.options],
+            "pieces": [{"before": p.before, "readings": list(p.readings), "after": p.after} for p in look.pieces], "total": look.total, "more": look.more}
 
 
 def _trial(ask: dict[str, Any]) -> int:
@@ -446,7 +508,7 @@ def look_connections(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dic
     found = rows()
     return {"connections": found, "default_plan": _default_plan(desk, found), "processes": plans.processes(), "window": desk.window and desk.window.facts(),
             "protocols": [{"id": k, "label": v, "base": connections.OFFICIAL[k]["base"]} for k, v in connections.PROTOCOLS.items()],
-            "picked": desk.picked and {k: v for k, v in desk.picked.items() if k not in ("paths", "pdf", "seal")}}
+            "encoding": _encoding_view(desk.unread), "picked": desk.picked and {k: v for k, v in desk.picked.items() if k not in ("paths", "pdf", "seal")}}
 
 
 def look_ledger(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
@@ -471,7 +533,7 @@ def look_ledger(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str
 
 DO: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {
     "check_key": check_key, "fill_key": fill_key, "remove_key": remove_key, "save_connection": save_connection, "remove_connection": remove_connection,
-    "set_rates": set_rates, "pick_source": pick_source, "reorder_source": reorder_source, "accept_replan": accept_replan, "pick_ledger": pick_ledger,
+    "set_rates": set_rates, "pick_source": pick_source, "reorder_source": reorder_source, "choose_encoding": choose_encoding, "reread_source": reread_source, "accept_replan": accept_replan, "pick_ledger": pick_ledger,
     "confirm_place": confirm_place}
 LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {
     "connections": look_connections, "ledger": look_ledger}

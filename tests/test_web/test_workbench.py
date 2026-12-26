@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import http.client
+import io
 import json
 import os
 import re
@@ -290,6 +292,38 @@ class TestTheDesk(WorkbenchCase):
         self.put_book("乙")
         self.desk.do({"action": "go_on", "book": "乙"})  # 别的书不受影响
         self.assertEqual(self.desk.still_working(), ["甲", "乙"])
+
+    def test_each_command_has_its_own_number(self) -> None:
+        """起一条命令交回它的号，进度里也是这个号；“做好就打开”只认它，别的动作做好的不算。"""
+        self.put_book("甲")
+        first = self.desk.do({"action": "new_web", "book": "甲"})["job"]
+        self.assertEqual([(j["id"], j["why"]) for j in self.desk.look("甲")["jobs"]], [(first, "")])
+        self.desk.jobs.clear()
+        self.assertGreater(self.desk.do({"action": "go_on", "book": "甲"})["job"], first)
+
+    def test_why_a_command_stopped_is_told_apart_without_guessing(self) -> None:
+        """清单对不上和有缺项都是退出码 5：命令另写一行说是哪一种，页面拿到的话里没有这一行。读者自己敲的不写。"""
+        def halted(why: str, cause: Exception | None = None) -> tuple[int, str]:
+            def work(*_: object) -> None:
+                raise book_app.Halt(book_app.UNCONFIRMED, "先停下。", why) from cause
+
+            out = io.StringIO()
+            with mock.patch.object(book_app._App, "progress", work):
+                return book_app.main(["进度", str(self.root)], out=out), out.getvalue()
+
+        gaps = book_app.e_publish.NeedsConfirmation({}, "0123456789ab")
+        for why, cause, want in (("list", None, "list"), ("", gaps, "gaps"), ("", ValueError("别的"), "")):
+            with self.subTest(want), mock.patch.dict(os.environ, {book_app.FOR_DESK: "1"}):
+                code, said = halted(why, cause)
+                self.assertEqual((code, workbench._split_why(said)[1], workbench._split_why(said)[0].strip()), (5, want, "先停下。"))
+        self.assertEqual(halted("list"), (5, "先停下。\n"))
+        self.assertEqual(workbench._split_why("书里写着 #停在：list 这几个字。"), ("书里写着 #停在：list 这几个字。", ""))
+
+    def test_amounts_are_typed_the_way_the_page_takes_them(self) -> None:
+        self.assertEqual([book_app._amount(x) for x in ("800K", "2.5M", "1,000,000", "80万", "1.2345万", "2000000")], ["800K", "2.5M", "1000000", "800000", "12345", "2000000"])
+        for bad in ("10,00", "1,0000", "0", "0万", "万", "-5", "1.5元"):
+            with self.subTest(bad), self.assertRaises(argparse.ArgumentTypeError):
+                book_app._amount(bad)
 
     def test_shelf_does_not_follow_directory_links(self) -> None:
         outside = self.put_book("原书")

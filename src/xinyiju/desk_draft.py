@@ -22,7 +22,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from . import app_connect, connections, credentials, front_desk, pricing
+from . import app_connect, connections, credentials, front_desk, pricing, sources
 from . import commission as cm
 from . import d_draft as d
 from .storage import changing_json, read_json
@@ -57,6 +57,7 @@ class _Spot:
     signed: frozenset[str] = frozenset()  # 书里记着的历次委托的码
     now: dict[str, Any] | None = None  # 现在生效的委托
     files: frozenset[str] = frozenset()  # 书里存着的原件
+    encoding: str = ""  # 有两种读法的 TXT，照哪一种读的；别的都是空串
     shelf: Path = field(default_factory=Path)
     folder: Path | None = None
 
@@ -85,7 +86,8 @@ def _spot(desk: Any, folder: Path | None, ask: dict[str, Any]) -> _Spot:
         if not picked or ask.get("pdf") != picked["id"]:
             raise _refused("请先点选一份原书。")
         source = "+".join(picked.get("seal") or [str(p) for p in picked["paths"]])
-        return _Spot(_path(_shelf(shelf), "原件", source), source, pages=picked["pages"], shelf=shelf)
+        encoding = picked["encoding"] if picked.get("other_reading") else ""  # 同一份原件换种读法是另一份草稿；只有一种读法的，键和从前一样
+        return _Spot(_path(_shelf(shelf), "原件", source, *([encoding] if encoding else [])), source, pages=picked["pages"], shelf=shelf, encoding=encoding)
     from . import book_app
 
     with book_app.reading(folder) as store:
@@ -97,7 +99,7 @@ def _spot(desk: Any, folder: Path | None, ask: dict[str, Any]) -> _Spot:
             pages=len(d.adopted(store, "page_manifest") and d.page_ids(store)) or len(c["pages"] if c else ()), by_token=pricing.by_token(store),
             title=front_desk.reader_title(store),
             signed=frozenset(r.content["token"] for r in store.list_artifact_versions(d.BOOK_ID, artifact_kind="commission")),
-            now=_in_force(store, c), files=frozenset(files.values()), shelf=shelf, folder=folder)
+            now=_in_force(store, c), files=frozenset(files.values()), encoding=sources.encoding_of(store), shelf=shelf, folder=folder)
 
 
 def _in_force(store: Any, c: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -303,6 +305,8 @@ def _opened(spot: _Spot, mark: dict[str, Any]) -> bool:
     try:
         with book_app.reading(folder) as store:
             born = store.conn.execute("SELECT created_at FROM book_meta").fetchone()[0]
+            if spot.encoding and sources.encoding_of(store) != spot.encoding:
+                return False
             return born >= mark["at"] and bool(set(spot.source.split("+")) & {o.sha256 for o in store.list_originals()})
     except Exception:  # noqa: BLE001 - 正在建、打不开，都还说不上建成
         return False
@@ -331,7 +335,7 @@ def _carried(spot: _Spot, stage: str, told: dict[str, Any]) -> dict[str, Any] | 
         if spot.folder is None or spot.folder.parent != spot.shelf:
             return None
         before = _load(_waiting(spot.shelf, spot.folder.name))["stages"].get(OPENING)
-        if not before or not set(before["source"].split("+")) & spot.files:
+        if not before or not set(before["source"].split("+")) & spot.files or before.get("encoding", spot.encoding) != spot.encoding:
             return None
         fields, words = {k: x for k, x in before["fields"].items() if k != "folder"}, "先收进书房以前你在第一屏填的"
     else:
@@ -521,7 +525,7 @@ def _leave_for(spot: _Spot, ask: dict[str, Any]) -> None:
     rec = _record(_load(spot.path), OPENING)
     if rec["fields"] is None or not isinstance(ask.get("folder"), str):
         return
-    kept = {"rev": 1, "saved_at": rec["saved_at"], "source": spot.source, "fields": rec["fields"]}
+    kept = {"rev": 1, "saved_at": rec["saved_at"], "source": spot.source, **({"encoding": spot.encoding} if spot.encoding else {}), "fields": rec["fields"]}
     _changing(_Spot(_waiting(spot.shelf, ask["folder"].strip()), spot.source), lambda told: told["stages"].update({OPENING: kept}))
 
 

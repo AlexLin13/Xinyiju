@@ -32,7 +32,7 @@ _REASONS = {"single_send_refused": "对方拒绝回答", "single_send_truncated"
 
 
 USAGE: dict[str, str] = {
-    "先收着": "先收着 <原书> <书文件夹> [--书名 <名>] [--接着的图 <文件> …]；只存原件，不委托，不发任何东西",
+    "先收着": "先收着 <原书> <书文件夹> [--书名 <名>] [--接着的图 <文件> …] [--编码 utf-8|gb18030]；只存原件，不委托，不发任何东西",
     "首次委托": "首次委托 <书文件夹> [--型号 <连接号/型号名>] [--更强型号 <名，或者 不用>] [--工序型号 <工序>=<型号> …] [--范围 <页>] [--试读 <几页> | --试读页 <页>] "
               "[--试译] [--书名 <名>] [--上限 <几个 Token>] [--金额 <累计最多花多少>] [--码 <码>] [--同时 <几件>]；收着的书用，不带码是先看单子",
     "试译": "试译 <书文件夹> [--段 <段号> …] [--上限 <加到多少>] [--金额 <累计最多花多少，或者 不用>] [--码 <码>] [--同时 <几件>]；不带码是先看单子，最多只发一次"}
@@ -42,6 +42,7 @@ def add_arguments(action: str, parser: argparse.ArgumentParser) -> None:
     if action == "先收着":
         parser.add_argument("pdf", type=book_app._folder)
         parser.add_argument("--接着的图", dest="more", type=book_app._folder, nargs="+", default=[])
+        parser.add_argument("--编码", dest="encoding", choices=intake.ENCODINGS, default="")
         parser.add_argument("--当时选的", dest="draft", default="{}")  # 工作台替读者记下第一屏上选过什么，不算准许
     parser.add_argument("folder", type=book_app._folder)
     if action != "先收着":
@@ -120,8 +121,10 @@ def hold(app: Any, args: argparse.Namespace) -> int:
     try:
         draft = json.loads(args.draft)
         with tempfile.TemporaryDirectory(prefix="xinyiju-") as work:
-            taken = intake.prepare([args.pdf, *args.more], Path(work))
+            taken = intake.prepare([args.pdf, *args.more], Path(work), args.encoding)
         count = open_pdf_info(taken.pdf).page_count
+    except intake.NeedsEncoding as exc:
+        raise book_app.Halt(book_app.REFUSED, f"{exc}没有建书。\n{intake.choice_words(exc.look)}") from exc
     except (ValueError, intake.CannotTake, PdfRenderError) as exc:
         raise book_app.Halt(book_app.REFUSED, f"{book_app._plain(exc)}没有建书。") from exc
     held = front_desk.held_commission([f"p{n}" for n in range(1, count + 1)], args.title.strip(), draft)
@@ -268,7 +271,8 @@ def _picked_source(desk: Any, ask: dict[str, Any]) -> dict[str, Any]:
         raise _refused("请先点选一份原书。")
     return {"name": picked["name"], "pages": picked["pages"], "format": picked["format"], "pdf": lambda: picked["pdf"], "is": {
         "点选": picked["id"], "次": desk.opening_epoch, "书库": str(desk.shelf.root.resolve()),
-        "目标": ask.get("folder", ""), "书名": ask.get("title", ""), "原书": picked.get("seal") or [str(p) for p in picked["paths"]]}, "draft": {}}
+        "目标": ask.get("folder", ""), "书名": ask.get("title", ""), "原书": picked.get("seal") or [str(p) for p in picked["paths"]],
+        **({"编码": picked["encoding"]} if picked.get("encoding") else {})}, "draft": {}}  # 原件的记号两种读法一样，照哪种读的要另写；不是 TXT 的码不变
 
 
 def _held_source(store: Any) -> dict[str, Any]:
@@ -376,7 +380,7 @@ def _sign_opening(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[s
     if not app_connect._unchanged(picked):
         raise _refused("点选以后这份原书变了，或者读不到了。请重新点选一次，看过页数和估算再开。")
     book, *more = picked["paths"]
-    pictures = ["--接着的图", *map(str, more)] if more else []
+    pictures = [*(["--编码", encoding] if (encoding := app_connect.told_encoding(picked)) else []), *(["--接着的图", *map(str, more)] if more else [])]
     if _flag(ask, "hold"):
         draft = {k: ask[k] for k in ("pages", "trial", "trial_pages", "try_translate", "plan") if ask.get(k)}
         spot = desk.new_place(ask.get("folder"))
@@ -482,7 +486,7 @@ def _stop_view(offer: dict[str, Any], granted: int) -> dict[str, Any]:
         else ["定完名，出正式报价"]
     return {"token": offer["token"], "money": offer["money"], "can_sign": not offer["why_not"], "why_not": offer["why_not"], "cost": tokens.cost(est, offer["rates"].get), "split": est["分列"], "steps": _steps(offer["plan"], est),
             "expected_total": [low, high], "cap": _cap_view(cap if cap != granted else None, granted, offer["suggest_cap"], spent), "bound": offer["bound"], "warn": warn,
-            "words": f"会自动办到{'成书' if to_book else '定名，开译以前给你看报价'}；累计约到 {tokens.short(low)} 至 {tokens.short(high)}，上限 {tokens.short(cap)}", "will_stop": halts}
+            "words": f"会自动办到{'成书' if to_book else '定名，开译以前给你看报价'}；累计到 {tokens.short(low)} 至 {tokens.short(high)}，上限 {tokens.short(cap)}", "will_stop": halts}
 
 
 def look_deal(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
