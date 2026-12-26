@@ -327,7 +327,7 @@ def _told(rows: list[dict[str, Any]], keeps: str, last: str, high: list[dict[str
         words.append("另外，授权占不住和装不下是两回事：" + "；".join(money) + "。加授权就能接着办。")
     largest = max(rows, key=lambda r: r["need"], default=None)
     return {"ok_until": until, "blocked": blocked, "largest": {} if largest is None else {
-        **largest, "words": f"最大的一件是{largest['what']}（{largest['where']}）：材料约 {tokens.short(largest['input'])}，给回件留 {tokens.short(largest['output'])}，"
+        **largest, "words": f"最大的一件是{largest['what']}（{largest['where']}）：材料 {tokens.short(largest['input'])}，给回件留 {tokens.short(largest['output'])}，"
                             f"型号一次能装 {tokens.short(largest['context'])}。发出以前最多占 {tokens.short(largest['bound'])}"},
         "rows": rows, "risky": risky, "short_of_money": money, "words": "".join(words)}
 

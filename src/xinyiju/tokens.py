@@ -23,7 +23,7 @@ from . import api_protocols, connections, d_draft, deepseek, money_guard, pricin
 from .config import DEFAULT_CONFIG
 from .registry import PROCESS_REGISTRY
 
-UNIT = "Token"
+UNIT, UNKNOWN = "Token", "未知"
 # 型号没写一张图最多几个 Token 时估“预计”用的数：取连接表里官方 Anthropic 型号的那一个。
 # 只用来估；发出以前的占额不许用它，缺这一项连接会拦下。
 IMAGE_TOKENS_GUESS = 4784
@@ -48,26 +48,31 @@ Rates = Callable[[str], "dict[str, Any] | None"]
 # --- 显示 ---
 
 
-def short(n: int | float | Decimal) -> str:
-    """给人看的短写法：不足一千照写，往上 K、M，最多两位小数，四舍五入，去掉尾零。只用于显示，算账不许经过它。
+def short(n: int | float | Decimal | None) -> str:
+    """给人看的短写法，和网页同一套：不足一千照写，往上 K、M，最多两位小数；不是整整好的加“约”，舍入会跨到下一档的写 <1M。
 
-    小数先四舍五入成整个 Token；进位进到 1000K 的写成 1M。
+    空的是未知，不当零。估算里的小数先四舍五入成整个 Token。只用于显示，算账不许经过它。自带“约”，前面不要再写一个。
     """
-    if isinstance(n, bool):
+    if n is None:
+        return UNKNOWN
+    if isinstance(n, bool) or not Decimal(str(n)).is_finite():
         raise ValueError("要给一个数")
-    value = Decimal(str(n))
-    if not value.is_finite():
-        raise ValueError("要给一个数")
-    value = value.quantize(Decimal(1), rounding=ROUND_HALF_UP)
-    sign, value = ("-" if value < 0 else ""), abs(value)
-    if value < 1000:
-        return f"{sign}{value:f}"
-    for size, mark in ((1000, "K"), (1_000_000, "M")):
-        scaled = (value / size).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if scaled < 1000:
-            break
-    text = f"{scaled:f}".rstrip("0").rstrip(".")
-    return f"{sign}{text}{mark}"
+    count = int(Decimal(str(n)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    sign, count = "-" if count < 0 else "", abs(count)
+    if count < 1000:
+        return f"{sign}{count}"
+    unit, mark = (1_000_000, "M") if count >= 1_000_000 else (1000, "K")
+    cents = (count * 100 + unit // 2) // unit
+    if mark == "K" and cents >= 100_000:
+        return "约-1M" if sign else "<1M"
+    tail = f"{cents % 100:02d}".rstrip("0")
+    return f"{'' if cents * unit == count * 100 else '约'}{sign}{cents // 100:,}{tail and '.' + tail}{mark}"
+
+
+def span(low: int | float | Decimal, high: int | float | Decimal) -> str:
+    """低高两头：两头一样只写一个；“约”只在最前面写一次。"""
+    one, two = short(low), short(high)
+    return one if one == two else f"{one}–{two.removeprefix('约') if one.startswith('约') else two}"
 
 
 # --- 估 ---
@@ -312,8 +317,7 @@ def cost(est: dict[str, Any], rates: Rates | None) -> dict[str, Any]:
     """单子上“预计”那一格：几个 Token，照读者填的价约多少钱；没有价的，展开才看的例价。钱只供参考，不进授权。"""
     money = priced(est, rates or (lambda _: None))
     example = priced(est, lambda _: EXAMPLE_RATES)
-    span = short(est["低"]) if est["低"] == est["高"] else f"{short(est['低'])}–{short(est['高'])}"
-    return {"low": est["低"], "high": est["高"], "likely": est["预计"], "words": f"约 {span} Token", "money": money,
+    return {"low": est["低"], "high": est["高"], "likely": est["预计"], "words": f"{span(est['低'], est['高'])} {UNIT}", "money": money,
             "example": {**EXAMPLE_RATES, "words": example["words"], "note": f"按例价算一遍：每百万入 $4、出 $20。{EXAMPLE_NOTE}"}}
 
 
