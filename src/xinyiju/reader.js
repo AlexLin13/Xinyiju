@@ -47,9 +47,11 @@ const el = (tag, props = {}, ...kids) => {
 };
 const p = (words, props = {}) => el("p", { ...props, text: words });
 /* 按一下办一件：办着的时候这一个钮按不动，办不成的话照说 */
+let pressed = null;  // 刚按的那一个：先问一句的，答完焦点还给它
 const button = (words, work, props = {}) => {
   const made = el("button", { type: "button", ...props, text: words });
   made.addEventListener("click", async () => {
+    pressed = made;
     made.disabled = true;
     try { await work(made); } catch (error) { fail(error, made); } finally { made.disabled = false; }
   });
@@ -463,16 +465,23 @@ const drawBanner = () => {
   if (at && topLine() !== line) go(at);  // 顶栏高了矮了，正在读的那一行还在原处
 };
 
-/* 先问一句再办的：列清楚会怎样，点头才办。关掉、按 Esc 都算没点 */
+/* 先问一句再办的：列清楚会怎样，点头才办。关掉、按 Esc 都算取消，焦点回到唤起它的那个钮 */
+let askedAt = 0;
 const sure = (title, lines, yes) => new Promise((done) => {
-  const box = $("ask");
+  const box = $("ask"), from = pressed;
   $("ask-title").textContent = title;
-  $("ask-body").replaceChildren(...lines.map((x) => p(x)));
+  $("ask-body").replaceChildren(...lines.map((x) => (typeof x === "string" ? p(x) : x)));
   $("ask-yes").textContent = yes;
   box.returnValue = "";
-  box.addEventListener("close", () => done(box.returnValue === "yes"), { once: true });
+  box.addEventListener("close", () => {
+    done(box.returnValue === "yes");
+    setTimeout(() => { if (from?.isConnected && (document.activeElement === document.body || box.contains(document.activeElement))) from.focus({ preventScroll: true }); });  // 等那个钮重新按得动
+  }, { once: true });
   box.showModal();
+  askedAt = performance.now();
 });
+/* 连点两下的第二下落在确认钮上，不算答应 */
+$("ask-yes").addEventListener("click", (event) => { if (event.detail && performance.now() - askedAt < 500) event.preventDefault(); });
 
 /* ---------- 这一版的事实：先读还是完整、存了几处没更新、坏没坏 ---------- */
 
@@ -648,8 +657,9 @@ const show = async (wanted, spot = null) => {
 };
 
 const open_ = async () => {
-  if (!name || !bookId) throw new Error("要从书架上打开一本书。");
+  if (!name || !bookId) throw new Error("请从书房打开一本书。");
   $("shelf").href = `/#/book/${encodeURIComponent(name)}`;
+  $("shelf").textContent = "回到这本书";
   state = await look("reading_state");
   $("sham").hidden = !state.sham;  // 先占好顶栏的高，再定位；晚一步出来会把读着的那一行压到栏底
   prefs = state.prefs;
@@ -661,7 +671,7 @@ const open_ = async () => {
   let wanted = asked.get("v") || (spot && spot.v) || state.latest;
   if (!state.versions.includes(wanted)) {
     // 当前这一版的文件不见了：不拿别的旧版顶，让他自己选
-    if (!state.latest) throw new Error("现在这一版的网页文件不见了。回到书架上这本书，点“接着办”可以照原来的依据重做；想看旧版，去“各版网页”里点那一版的“阅读”。");
+    if (!state.latest) throw new Error("现在这一版的网页文件不见了。请回到这本书，在“导出与版本”里修复阅读版，或者打开旧的一版。");
     if (wanted) say(`${wanted} 打不开，换成最新的 ${state.latest}。`);
     wanted = state.latest;
   }
@@ -953,7 +963,58 @@ const differ = (a, b) => {
 const list = (rows) => rows && rows.length ? el("ul", {}, rows.map((x) => el("li", {}, x))) : null;
 const field = (words, control) => { control.id = `f-${fieldNo += 1}`; return [el("label", { for: control.id, text: words }), control]; };
 let fieldNo = 0;
-const amount = (offer, n) => `${(n / offer.per).toLocaleString("zh-CN", { maximumFractionDigits: 4 })} ${offer.currency}`;
+const amount = (offer, n) => (offer.currency === "Token" ? `${short(n)} Token` : `${(n / offer.per).toLocaleString("zh-CN", { maximumFractionDigits: 4 })} ${offer.currency}`);
+
+/* ---------- 数字：和工作台同一套规则，那边的脚本这一页引不进来 ---------- */
+
+const natural = (n) => (Number.isSafeInteger(n) && n >= 0 ? BigInt(n) : null);
+const whole = (n) => (natural(n) === null ? "未知" : String(n).replace(/\B(?=(\d{3})+$)/g, ","));
+/* 最多两位小数，不是整整好的加“约”；舍入会跨到下一档的写 <1M，不写成 1M */
+const short = (n) => {
+  const v = natural(n);
+  if (v === null) return "未知";
+  if (v < 1000n) return String(v);
+  const [unit, sign] = v >= 1000000n ? [1000000n, "M"] : [1000n, "K"], cents = (v * 100n + unit / 2n) / unit;
+  if (sign === "K" && cents >= 100000n) return "<1M";
+  const tail = String(cents % 100n).padStart(2, "0").replace(/0+$/, "");
+  return `${cents * unit === v * 100n ? "" : "约"}${whole(Number(cents / 100n))}${tail && `.${tail}`}${sign}`;
+};
+/* 读者填的上限 → 交给后台的字。不四舍五入，不猜逗号；写错了说哪里不对 */
+const capRead = (text, unit) => {
+  const t = text.replace(/，/g, ",").trim().replace(/\s*Token$/i, "").trim();
+  if (!t) throw new Error("请填写上限");
+  if (unit !== "Token") {
+    if (!/^\d{1,13}(\.\d{1,6})?$/.test(t) || !Number(t)) throw new Error("请填写大于 0 的数，不带逗号");
+    return t;
+  }
+  const m = t.match(/^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*([KkMm万]?)$/);
+  if (!m) throw new Error("格式不对，可填 1000000、1,000,000、800K、1.5M 或 80万");
+  const part = m[2] || "", base = 10n ** BigInt(part.length);
+  const all = BigInt(m[1].replace(/,/g, "") + part) * { "": 1n, k: 1000n, m: 1000000n, "万": 10000n }[m[3].toLowerCase()];
+  if (all % base) throw new Error("换算后不是整数 Token，请直接填写完整数字");
+  if (!all) throw new Error("上限必须大于 0");
+  if (all / base > 10n ** 12n) throw new Error("数值超出可用范围，最多 1,000,000,000,000");
+  return String(all / base);
+};
+
+/* ---------- 发送以前 ---------- */
+
+/* 精确数值：逐项抄不带分隔的整数。浏览器不让写剪贴板的，替他选中 */
+const exactFold = (rows) => el("details", {}, el("summary", { text: "精确数值" }), el("div", { class: "exact" }, rows.map(([words, n]) => {
+  const out = el("span", { text: whole(n) });
+  return [el("span", { text: words }), out, natural(n) === null ? el("span") : button("复制", async () => {
+    try { await navigator.clipboard.writeText(String(n)); tell(`已复制：${n}`); }
+    catch { out.textContent = String(n); getSelection().selectAllChildren(out); tell("浏览器不允许直接复制，已经替你选中，请按 Ctrl+C。"); }
+  }, { "aria-label": `复制${words}的整数` })];
+})));
+/* 花钱的只从这里点出去：件数在最前，哪一样不知道就写“未知” */
+const sureSend = (offer, where) => sure("将发送 1 项：普通 1 项，补发 0 项", [el("dl", { class: "says" }, [
+  ["发哪一项", `复看 · ${where}`], ["接收方", `${offer.connector}，模型 ${offer.model}`], ["内容", (offer.sends || offer.scope || []).join("；") || "未知"],
+  ["新增预留", `最多 ${amount(offer, offer.estimate["最高"])}，出错重试也算在内`],
+  ["费用", !offer.real ? "模拟服务，不扣钱" : offer.money?.next ? `按所填费率估算，每次请求最多 ${offer.money.next} ${offer.money.currency}，以服务商的账单为准` : "未知，没有可以用来估算的费率"],
+  ["授权范围", `只有这一次复看，累计上限 ${amount(offer, offer.cap_micros)}`], ["不会发送", "单子上没有列的内容和别的任务"],
+  ["停止后", "不再开始新的请求。已经开始的请求不能撤回，可能仍会上传、返回并计费。"],
+].map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]))], "确认发送这 1 项");
 
 const drawEdit = async (seg, put, late) => {
   const sid = seg.dataset.seg;
@@ -1072,7 +1133,7 @@ const drawEdit = async (seg, put, late) => {
       p(`第 ${x.no} 版${x.now ? "（现在用的）" : ""}，${x.how}`, { class: "soft" }), p(x.words, { class: "diff" }),
       x.now ? null : button("换回这一版的字", () => preview([{ do: "用旧稿", id: sid, seen: v.seen, no: x.no }]))])),
     el("p", {}, el("a", { class: "wrong", href: `/#/book/${encodeURIComponent(name)}/revise/${sid}?v=${version}&from=read`,
-      text: "拆开、并起来、改挂、挪位置……到改书那一页办" })));
+      text: "拆开、并起来、改挂、挪位置……到“修订”里办" })));
 };
 let lastSaid = "";
 const stepWords = (step) => (step.places || []).map((x) => (segments.has(x.id) ? x.what.replace(x.id, `“${headOf(segments.get(x.id)).slice(0, 8)}……”`) : x.what)).join("、") || step.what;
@@ -1098,26 +1159,29 @@ const askBox = (v, sid, paid, late) => {
     const offer = await look("revise_offer", { look: asking, cap });
     if (late()) return;
     if (offer.outdated) { paid.replaceChildren(p(offer.said, { class: "bad" })); return; }
-    const most = offer.estimate["最高"], short = offer.spent + most > offer.cap_micros, limit = el("input", { type: "text", inputmode: "decimal", value: String(offer.cap_micros / offer.per) });
+    const most = offer.estimate["最高"], over = offer.spent + most > offer.cap_micros, whyNot = offer.can_sign === false ? offer.why_not || [] : null, limit = el("input", { type: "text", inputmode: "decimal", value: String(offer.cap_micros / offer.per) });
     const row = (words, n) => el("tr", {}, el("th", { scope: "row", text: words }), el("td", { text: amount(offer, n) }));
     const impact = offer.impact || [];
     paid.replaceChildren(el("div", { class: "box", id: "offer", tabindex: "-1" }, el("h3", { text: "请复看的单子" }),
-      p("点了头，会把这些送出去："), list(offer.sends || offer.scope), p(`发到 ${offer.connector}，型号 ${offer.model}。`),
-      el("table", { class: "sums" }, el("tbody", {}, row("这一次最多（连同出错重发）", most), row("这一次预计", offer.estimate["预计"]), row("已经用掉和占着", offer.spent), row("累计上限", offer.cap_micros))),
+      p("点了头，会把这些送出去："), list(offer.sends || offer.scope), p(`发到 ${offer.connector}，模型 ${offer.model}。`),
+      el("table", { class: "sums" }, el("tbody", {}, row("这一次最多（连同出错重发）", most), row("这一次预计", offer.estimate["预计"]), row("已用和未结清预留", offer.spent), row("累计上限", offer.cap_micros))),
+      offer.currency === "Token" ? exactFold([["这一次最多", most], ["这一次预计", offer.estimate["预计"]], ["已用和未结清预留", offer.spent], ["累计上限", offer.cap_micros]]) : null,
       p(offer.real ? offer.price_note : `模拟服务，不发到外面，不扣钱。${offer.price_note || ""}`, { class: "soft" }),
       p(`${offer.single ? offer.single.words : ""}`),
       p(impact.length ? `要是照建议改了这一段，可能要跟着看的有 ${impact.length} 处：${impact.slice(0, 5).map((x) => label(x.id)).join("、")}${impact.length > 5 ? "等" : ""}。` : "照建议改了这一段，眼下没有找到要跟着动的地方。"),
       p(offer.may_miss || "", { class: "soft" }),
       p("交回来的只是建议，采不采纳由你。这一次发出去就算钱，再问要另开单子。"),
-      short ? [p("按最多算会超过累计上限，占不下就不发。要问，先把上限写高再算一遍。", { class: "bad" }), field("累计上限", limit),
-        el("div", { class: "acts" }, button("照这个上限重算", () => show_(limit.value.trim())))] : null,
+      whyNot ? el("div", { class: "box risk" }, p("现在不能发送："), list(whyNot), el("p", {}, el("a", { href: `/#/book/${encodeURIComponent(name)}`, text: "回到这本书，在“翻译进度”里处理" }))) : null,
+      over ? [p("按最多算会超过累计上限，占不下就不发。要问，先把上限写高再算一遍。", { class: "bad" }), field("累计上限", limit),
+        el("div", { class: "acts" }, button("照这个上限重算", () => show_(capRead(limit.value, offer.currency))))] : null,
       el("div", { class: "acts" },
-        short ? null : button(`同意${offer.real ? "付费" : ""}，发出这一次`, async () => {
+        over || whyNot ? null : button("发送这一次复看……", async () => {
+          if (!await sureSend(offer, label(sid))) return;
           await act("revise_ask", { look: asking, token: offer.token, cap });
           paid.replaceChildren(p("发出去了，等它回来。可以接着读，回来了列在这里。", { id: "sent" }));
           tell("发出去了，等它回来。");
           waitAdvice(sid, offer.case);
-        }, { class: "go", id: "pay" }),
+        }, { id: "pay" }),
         button("不发了", () => { paid.replaceChildren(); question.focus(); }))));
     paid.firstChild.focus({ preventScroll: true });
     paid.scrollIntoView({ block: "nearest" });
@@ -1189,7 +1253,7 @@ $("return").addEventListener("click", async () => {
   keep();
 });
 
-/* ---------- 带走 ---------- */
+/* ---------- 导出 ---------- */
 
 let takeFigures = [];  // 几乎整页的裁图，读者确认过要带的
 const drawTake = async (kept) => {
@@ -1322,14 +1386,20 @@ const hitRow = (hit) => {
   return el("li", {}, made);
 };
 const searchBook = async (after) => {
+  const mine = found;  // 又找了别的，先前那次晚到的不盖上来
   try {
     const got = await look("search", { words: found.words, version, kinds: KINDS, ...(after ? { after } : {}) });
+    if (mine !== found) return;
     if (!after) $("hits").replaceChildren();
     $("hits").append(...got.hits.map(hitRow));
     $("found").textContent = [`共 ${got.total} 处。`, ...got.notes].join("");
     found.next = got.next;
     $("more-hits").hidden = !got.next;
-  } catch (error) { $("found").textContent = error.message; }
+  } catch (error) {
+    if (mine !== found) return;
+    if (!after) { $("hits").replaceChildren(); $("more-hits").hidden = true; }
+    $("found").textContent = error.message;
+  }
 };
 $("find-form").addEventListener("submit", (event) => {
   event.preventDefault();

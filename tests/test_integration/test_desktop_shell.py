@@ -29,7 +29,7 @@ import build_desktop  # noqa: E402
 
 WM_SYSCOMMAND, SC_CLOSE, BM_CLICK = 0x0112, 0xF060, 0x00F5
 TRAY_MESSAGE, BALLOON_CLICK = 0x0800, 0x0405  # WinForms 的 NotifyIcon 收气泡点击的那一对
-STOP_AND_WAIT, LEAVE_NOW, STAY = "停下这些书，等发出去的收回来再退", "马上退出", "不退了"
+STOP_AND_WAIT, LEAVE_NOW, STAY = "停止发送，等在途的返回后再退出", "停止发送，马上退出", "不退了"
 ASK_AGAIN, UNSURE = "再查一次", "尚未确认停止，后台可能仍在办"
 
 
@@ -345,6 +345,7 @@ class TestDesktopShell(ShellCase):
             post(window, WM_SYSCOMMAND, SC_CLOSE)
             self.said("托盘没有接住，关窗当成退出来问")
             self.assertNotIn("收进托盘", self.log())
+        self.said("在途的请求不能撤回，可能仍会上传、返回并计费")  # 停止管不到已经开始的，按以前就说清
         self.click(window, STAY)
         self.said("不退了")
         self.assertTrue(app.poll() is None and self.shown(window))
@@ -356,7 +357,7 @@ class TestDesktopShell(ShellCase):
         try:
             self.click(window, STOP_AND_WAIT)
             self.said(UNSURE, 60)
-            self.assertNotIn("已停，不再发新请求", self.log())
+            self.assertNotIn("已停止发送，不再开始新的请求", self.log())
             self.assertTrue(app.poll() is None and alive(backend))
         finally:
             freeze(backend, False)
