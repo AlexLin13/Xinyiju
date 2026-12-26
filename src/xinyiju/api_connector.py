@@ -195,6 +195,8 @@ class ApiConnector(ModelConnector):
             good = False
         if not good:
             raise CannotSend(f"这本书里“{ref}”的服务说明对不上（型号、地址或接收域名），没有发送。请给本书换一次型号确认单")
+        if type(made := fact.get("format", 1)) is not int or made > connections.FORMAT:
+            raise CannotSend(f"这本书里“{ref}”的服务说明是更新的程序写的，这一版认不全，没有发送。请用新一点的程序接着办")
         if not connections.intact(fact):
             raise CannotSend(f"这本书里“{ref}”的服务说明和它的校验值对不上，像是被改过，没有发送。请给本书换一次型号确认单")
         if words := protocols.unadapted(fact):
@@ -207,13 +209,23 @@ class ApiConnector(ModelConnector):
 
         try:
             now = self._known(ref)
-        except ValueError as exc:
+            guarded = self._store is not None and money_guard.current(self._store) is not None  # 开着金额保护的，价由它照签过的核
+            was = fact if "rates" in fact else {**fact, "rates": plans.first_release_rates(self._store, ref)}
+            found = connections.changes(was, now, prices=not guarded)
+        except connections.ConnectionProblem as exc:
             raise CannotSend(f"连接表读不出来，核不了资料变没变，没有发送：{exc}") from None
-        guarded = self._store is not None and money_guard.current(self._store) is not None  # 开着金额保护的，价由它照签过的核
-        was = fact if "rates" in fact else {**fact, "rates": plans.first_release_rates(self._store, ref)}
-        if found := connections.changes(was, now, prices=not guarded):
+        except Exception as exc:  # noqa: BLE001 - 比不出来就当成变了，不拿没核过的去发
+            raise CannotSend(f"核不了“{ref}”的资料变没变（{type(exc).__name__}），没有发送") from None
+        if found:
             raise CannotSend(f"{fact['label']}的 {fact['model']} 在你确认以后变了：{'；'.join(x['words'] for x in found)}。新的件没有发，发过的照原来的记着。"
                              "请在“换服务或型号”里看过新的估算再确认")
+
+    def _same_note(self, attempt: str, fact: dict[str, Any]) -> None:
+        """占额时照的是哪一版说明，发的时候还得是它：过了闸又换过单子的，占的数不是照新说明算的。没记下的（没走领活）不核。"""
+        row = None if self._store is None else self._store.conn.execute(
+            "SELECT detail_json FROM order_events WHERE attempt_id = ? AND event_type = 'gate_passed_and_reserved'", (attempt,)).fetchone()
+        if row is not None and (json.loads(row[0]).get("资料版") or {}).get("digest") != fact.get("digest"):
+            raise CannotSend(f"{fact['label']}的 {fact['model']} 过闸占额以后换过单子，这一件没有发，占着的放掉了。再点继续会照新单子重新算")
 
     def _price(self, ref: str, fact: dict[str, Any]) -> dict[str, Any] | None:
         """这一件照哪份价记：签过金额保护的照它，不然照书里那份说明，说明里没有价的照发出时填着的。发以前定下，回件到时不再看表。"""
@@ -383,6 +395,7 @@ class ApiConnector(ModelConnector):
         try:
             fact = self._fact(request.model_name)  # 只取这一次：发和收认同一份
             bound = self._bound(fact, request, expected)
+            self._same_note(attempt, fact)
             if why := money_guard.stray(self._store, attempt, bound):
                 raise CannotSend(why)
             secret = self._secret(fact)

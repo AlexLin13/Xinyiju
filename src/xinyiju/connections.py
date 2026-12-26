@@ -182,11 +182,15 @@ def strict_json(text: str) -> Any:
 
 
 def _upgraded(data: dict[str, Any]) -> dict[str, Any]:
-    """v1.0.0 的表换成现在的样子：只补版次和各项的来处，认不得的项、地址、价、选择原样留着，缺的事实还是缺着。"""
+    """v1.0.0 的表换成现在的样子：只补版次和各项的来处，认不得的项、地址、价、选择原样留着，缺的事实还是缺着。
+
+    读者把预置里有的数清成空的，也是他改的：记在他名下，不拿预置的数填回去。
+    """
     made = {**data, "version": FORMAT, "connections": {}}
     for cid, entry in data["connections"].items():
-        models = [{**m, "from": dict.fromkeys((k for k in _OLD_FACTS if m[k] is not None), "reader") if m["basis"] == "你填的" else {}}
-                  for m in entry["models"]]
+        preset = {m["name"]: m for m in OFFICIAL.get(cid, {}).get("models", ())}
+        models = [{**m, "from": dict.fromkeys((k for k in _OLD_FACTS if m[k] is not None or preset.get(m["name"], {}).get(k) is not None), "reader")
+                   if m["basis"] == "你填的" else {}} for m in entry["models"]]
         made["connections"][cid] = {**entry, "models": models}
     return made
 
@@ -219,7 +223,13 @@ def _read() -> dict[str, Any]:
             names = [m["name"] for m in entry["models"]]
             if twice := sorted({n for n in names if names.count(n) > 1}):
                 raise _Clash(f"连接表“{FILE}”里 {cid} 这条连接有重名的型号：{'、'.join(twice)}。说不清该用哪一份，没有替你合并，也没有动它。请留下对的那一份")
-        return data if data["version"] == FORMAT else _upgraded(data)
+        if data["version"] != FORMAT:
+            return _upgraded(data)
+        for entry in data["connections"].values():
+            for m in entry["models"]:
+                mine, told = m.get("from") or {}, {k: m[k] for k in _NEW_FACTS if k in m}
+                assert isinstance(mine, dict) and set(mine) <= set(FACTS) & set(m) and _more_facts(told, entry["protocol"], m["name"]) == told
+        return data
     except _Clash as exc:
         raise ConnectionProblem(str(exc)) from None
     except Exception:  # noqa: BLE001
@@ -572,8 +582,8 @@ def snapshot(ref: str) -> dict[str, Any] | None:
 
 
 def intact(note: dict[str, Any]) -> bool:
-    """书里那一份和它自己的摘要对不对得上。v1.0.0 的没有摘要，不核。"""
-    return "format" not in note or "digest" not in note or note["digest"] == digest(note)
+    """书里那一份和它自己的摘要对不对得上。v1.0.0 的没有版次也没有摘要，不核；有版次却没了摘要的算对不上。"""
+    return ("format" not in note and "digest" not in note) or note.get("digest") == digest(note)
 
 
 def essence(note: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -621,8 +631,8 @@ def changes(was: dict[str, Any], now: dict[str, Any] | None, *, prices: bool = T
             old = was.get(key) or VERSIONS.get(was["protocol"])
             if old != now[key]:
                 say("receiver", key, old, now[key], f"{words}从 {old} 变成 {now[key]}")
-        if was.get("sees_images") is not False and now["sees_images"] is False:
-            say("facts", "sees_images", was.get("sees_images"), False, "现在写着不能看图")
+        if (seen := was.get("sees_images")) != now["sees_images"] and now["sees_images"] is not True and seen is not False:
+            say("facts", "sees_images", seen, now["sees_images"], "现在写着不能看图" if now["sees_images"] is False else "能不能看图变成不知道")
         for key, words in _FACT_WORDS.items():
             old, new = was.get(key), now[key]
             if old is not None and now["sees_images"] is False and key == "image_tokens":
@@ -644,6 +654,8 @@ def _new_facts_changed(was: dict[str, Any], now: dict[str, Any], say: Any) -> No
         say("facts", "thinking", was["thinking"], now["thinking"], f"思考做法从 {was['thinking'] or '不知道'} 变成 {now['thinking'] or '不知道'}")
     if gone := sorted(set(was["params"]) - set(now["params"])):
         say("facts", "params", was["params"], now["params"], f"不再支持 {'、'.join(gone)}")
+    if gone := sorted(set(was["aliases"]) - set(now["aliases"])):
+        say("facts", "aliases", was["aliases"], now["aliases"], f"不再准许回件报 {'、'.join(gone)} 这个名字")
     for key, words in (("max_count", "一次最多几张图"), ("max_edge", "图的边长上限")):
         old, new = was["images"][key], now["images"][key]
         if new is not None and (old is None or new < old):
@@ -656,6 +668,13 @@ def _new_facts_changed(was: dict[str, Any], now: dict[str, Any], say: Any) -> No
     old, new = was["cache"]["mode"], now["cache"]["mode"]
     if old != new and (old is not None or new == "auto"):
         say("facts", "cache.mode", old, new, f"缓存方式从 {old or '不知道'} 变成 {new or '不知道'}")
+        return
+    for key, words in (("min_tokens", "缓存最短前缀"), ("marks", "缓存断点数")):
+        old, new = was["cache"][key], now["cache"][key]
+        if old is not None and (new is None or (new > old if key == "min_tokens" else new < old)):
+            say("facts", f"cache.{key}", old, new, f"{words}从 {old} 变成 {'不知道' if new is None else new}")
+    if gone := sorted(set(was["cache"]["ttls"] or ()) - set(now["cache"]["ttls"] or ())):
+        say("facts", "cache.ttls", was["cache"]["ttls"], now["cache"]["ttls"], f"缓存不再有 {'、'.join(gone)} 这一档期限")
 
 
 def _price_changed(was: dict[str, Any], now: dict[str, Any], say: Any) -> None:

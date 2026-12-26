@@ -484,7 +484,7 @@ def eligible(plan: dict[str, Any] | None, store: Any = None, *, rates: Callable[
     prices = {ref: rates(ref) for ref in sorted(plan["services"])}
     why += list(dict.fromkeys(w for f in plan["services"].values() if (w := supported(f))))
     why += [f"{ref} 还没有填齐：缺{'、'.join(lacking(p))}价（五档都要，缓存写分五分钟和一小时）" for ref, p in prices.items() if not supported(plan["services"][ref]) and not full(p)]
-    why += [f"{ref} 填的是阶梯价，占额还不会按档取上界，暂不支持金额保护" for ref, p in prices.items() if p and p.get("tiers")]
+    why += [f"{ref} 填的是阶梯价，占额还不会按分档取上界，暂不支持金额保护" for ref, p in prices.items() if p and p.get("tiers")]
     why += [f"{ref} 的价只管到 {p['expires']}，已经过期，请重新核过价" for ref, p in prices.items() if connections.expired(p)]
     kinds = {currency_of(p) for p in prices.values() if p}
     if len(kinds) > 1:

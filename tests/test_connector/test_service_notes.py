@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import unittest
@@ -13,6 +14,7 @@ from unittest import mock
 
 from tests import api_wires as w
 from tests.helpers import make_temp_dir, rmtree_safe
+from tests.test_connector import test_api_connector as sending
 from xinyiju import api_connector, api_protocols as p
 from xinyiju import connections as c
 from xinyiju import tokens
@@ -109,17 +111,82 @@ class NamesDecideNothing(Home):
                 self.assertNotIn("output_config", json.loads(p.encode(fact, "S", ["B"], 10)))
                 self.assertEqual(p.image_bound(fact, (28, 28)), 3000)  # 官方按像素算的公式不借给别处
 
-    def test_an_unknown_protocol_version_sends_nothing(self) -> None:
+    def test_a_note_this_program_cannot_read_sends_nothing(self) -> None:
+        """协议换了版本、说明是更新的程序写的、摘要没了或者对不上：都在碰线以前停下。"""
         ref = self.add("anthropic")
-        fact = {**c.fact(ref), "protocol_version": "2031-01-01"}
         with self.assertRaisesRegex(CannotSend, "2031-01-01"):
-            p.need(fact, False)
-        wire = w.ApiWire()
-        from tests.test_connector.test_api_connector import request
+            p.need({**c.fact(ref), "protocol_version": "2031-01-01"}, False)
+        ask, note = sending.request("anthropic"), w.fact("anthropic")
+        for name, over, words in (("协议版本", {"protocol_version": "2031-01-01"}, "只适配过 2023-06-01"), ("更新的说明", {"format": 3}, "更新的程序"),
+                                  ("没有摘要", {"format": 2}, "校验值对不上"), ("摘要不对", {"format": 2, "digest": "0" * 64}, "校验值对不上")):
+            with self.subTest(name):
+                wire = w.ApiWire()
+                link = w.connector(wire, {ask.model_name: {**note, **over}})
+                link.bind_book(object())  # 看说明这一步不碰书库
+                with self.assertRaisesRegex(CannotSend, words):
+                    link.bound(ask)
+                self.assertEqual((link.send(ask).status, wire.opened, wire.sent), ("connector_unavailable", 0, []))
 
-        ask = request("anthropic")
-        got = w.connector(wire, {ask.model_name: {**w.fact("anthropic"), "protocol_version": "2031-01-01"}}).send(ask)
-        self.assertEqual((got.status, wire.opened, wire.sent), ("connector_unavailable", 0, []))
+
+class WhatCountsAsTighter(Home):
+    def test_one_thing_at_a_time(self) -> None:
+        """一次只动一项：变紧的报出是哪一项，放宽的、只改说明的一声不响。"""
+        was = c.snapshot(self.add("anthropic", aliases=["zq-31-build-9"], images={"max_count": 20, "max_edge": 8000, "formats": ["image/png", "image/jpeg"]},
+                                  cache={"mode": "marker", "min_tokens": 1024, "marks": 4, "ttls": ["5m", "1h"]}))
+        tight = (("base", "https://jia2.example.invalid/v1"), ("protocol_version", "2031-01-01"), ("sees_images", False), ("sees_images", None),
+                 ("context_tokens", 199_999), ("context_tokens", None), ("max_output_tokens", 63_999), ("image_tokens", 3001), ("thinking", "disabled"),
+                 ("aliases", []), ("images.max_count", 19), ("images.max_edge", 7999), ("images.formats", ["image/png"]),
+                 ("cache.mode", None), ("cache.min_tokens", 1025), ("cache.marks", 3), ("cache.ttls", ["5m"]))
+        loose = (("context_tokens", 200_001), ("max_output_tokens", 64_001), ("image_tokens", 2999), ("aliases", ["zq-31-build-9", "zq-31-build-10"]),
+                 ("images.max_count", 21), ("images.max_edge", 8001), ("images.formats", ["image/png", "image/jpeg", "image/webp"]), ("cache.min_tokens", 1023),
+                 ("cache.marks", 5), ("batch.can", True), ("label", "换个叫法"), ("basis", "换个依据"), ("trust", "doc"))
+        for stops, cases in ((True, tight), (False, loose)):
+            for field, value in cases:
+                now = copy.deepcopy(was)
+                box, _, inner = field.partition(".")
+                if inner:
+                    now[box][inner] = value
+                else:
+                    now[box] = value
+                with self.subTest(field, value=value):
+                    self.assertEqual([x["field"] for x in c.changes(was, now)], [field] if stops else [])
+
+
+class PictureLimits(sending.Base):
+    """两张 60×1 的页图：资料写的张数、边长、格式，恰好的发得出去，再严一格就停在碰线以前。"""
+
+    def setUp(self) -> None:
+        home = make_temp_dir("limits_")
+        self.addCleanup(rmtree_safe, home)
+        patch = mock.patch.dict(os.environ, {"XINYIJU_HOME": str(home)})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def linked(self, wire: w.ApiWire, **over: Any) -> Any:
+        note = w.fact("other", images={**dict.fromkeys(c.IMAGE_KEYS), **over})
+        return self.link(wire, {w.ref(note): note})
+
+    def test_full_to_the_brim_and_one_over(self) -> None:
+        ask = sending.picture_request("other")
+        for name, fits, over, words in (("张数", {"max_count": 2}, {"max_count": 1}, "一次最多收 1 张"), ("边长", {"max_edge": 60}, {"max_edge": 59}, "超过 59 像素"),
+                                        ("格式", {"formats": ["image/png"]}, {"formats": ["image/jpeg"]}, "不是能发的图片格式")):
+            with self.subTest(name):
+                wire = w.ApiWire(w.other())
+                self.assertEqual((self.linked(wire, **fits).send(ask).status, len(wire.sent)), ("ok", 1))
+                wire = w.ApiWire()
+                link = self.linked(wire, **over)
+                with self.assertRaisesRegex(CannotSend, words):
+                    link.bound(ask)
+                self.assertEqual((link.send(ask).status, wire.opened), ("connector_unavailable", 0))
+
+    def test_what_cannot_be_compared_is_not_sent(self) -> None:
+        wire = w.ApiWire()
+        link = self.linked(wire)
+        for trouble, words in ((c.ConnectionProblem("表坏了"), "表坏了"), (KeyError("x"), "核不了")):
+            link._known = mock.Mock(side_effect=trouble)
+            with self.subTest(words), self.assertRaisesRegex(CannotSend, words):
+                link.bound(sending.picture_request("other"))
+        self.assertEqual(wire.opened, 0)
 
 
 class Money(Home):
@@ -143,6 +210,14 @@ class Money(Home):
             with self.subTest(protocol):
                 self.assertEqual(self.paid(protocol, usage, RATES)["usd"].rstrip("0"), "0.0028")
                 self.assertEqual(self.paid(protocol, usage, {**RATES, "input": "4"})["usd"].rstrip("0"), "0.0038")
+
+    def test_a_batch_price_is_only_kept_never_used(self) -> None:
+        """单发不套批价；能不能和缓存叠着打折不知道的，照样记成不知道。"""
+        batch = {"input": "1", "output": "2.5", "with_cache": None}
+        self.assertEqual(self.paid("anthropic", self.ANTHROPIC, {**RATES, "batch": batch})["usd"].rstrip("0"), "0.0028")
+        ref = self.add("anthropic")
+        c.set_rates(ref, {**RATES, "batch": batch})
+        self.assertEqual(c.snapshot(ref)["rates"]["batch"], batch)
 
     def test_a_missing_long_write_price_is_not_zero(self) -> None:
         got = self.paid("anthropic", self.ANTHROPIC, {k: v for k, v in RATES.items() if k != "cache_write_1h"})
@@ -195,15 +270,20 @@ class Money(Home):
 
 
 class Capacity(Home):
-    def test_pictures_full_to_the_brim_and_one_over(self) -> None:
-        ref = self.add("anthropic", max_output_tokens=20_000)
-        fact = c.fact(ref)
-        ask = ("seam_observe", [{"unit_id": "p1_p2"}], {})
-        got = api_connector.measure(fact, *ask, images=2)
-        brim = got["occupied"] + got["output"]
-        self.assertGreater(got["occupied"], got["input"])  # 角色记号、分段这些也占地方
-        self.assertEqual(api_connector.measure({**fact, "context_tokens": brim}, *ask, images=2)["kind"], "")
-        self.assertEqual(api_connector.measure({**fact, "context_tokens": brim - 1}, *ask, images=2)["kind"], "总长")
+    def test_full_to_the_brim_and_one_over(self) -> None:
+        """清晰文本、扫描页、图和字都有的：装满那一刻办得了，少一个 Token 就说装不下。"""
+        fact = c.fact(self.add("anthropic", max_output_tokens=20_000))
+        # 留给回件的：翻译 16384＋16384 封到型号上限；看页界 2048＋16384
+        for name, process, unit, images, parts, back in (("文本", "translate", {"unit_id": "U1", "source_text": "One line."}, 0, 1, 20_000),
+                                                         ("扫描", "seam_observe", {"unit_id": "p1_p2"}, 2, 5, 18_432),
+                                                         ("混合", "seam_observe", {"unit_id": "p1_p2", "text": "a" * 900}, 1, 3, 18_432)):
+            with self.subTest(name):
+                ask = (process, [unit], {})
+                got = api_connector.measure(fact, *ask, images=images)
+                self.assertEqual((got["output"], got["occupied"] - got["input"]), (back, 2048 + 64 * parts))  # 角色记号、分段这些也占地方
+                brim = got["occupied"] + back
+                self.assertEqual(api_connector.measure({**fact, "context_tokens": brim}, *ask, images=images)["kind"], "")
+                self.assertEqual(api_connector.measure({**fact, "context_tokens": brim - 1}, *ask, images=images)["kind"], "总长")
 
     def test_unknown_eyes_stop_scans_and_not_text(self) -> None:
         fact = c.fact(self.add("openai", sees_images=None, image_tokens=None))
@@ -307,6 +387,17 @@ class OldTables(Home):
         after = json.loads(self.path.read_text(encoding="utf-8"))["connections"]["openai-3"]
         self.assertEqual((after["颜色"], after["models"][0]["批注"], after["models"][0]["context_tokens"]), ("蓝", "别丢", 2000))
 
+    def test_what_the_reader_cleared_stays_unknown(self) -> None:
+        """他把官方型号的一格清成不知道：换版以后还是不知道，不拿程序带的数填回去。"""
+        old = self.old()
+        old["connections"]["anthropic"]["models"][0].update(context_tokens=500_000, image_tokens=None, basis="你填的")
+        self.put(old)
+        seen = lambda: [c.fact("anthropic/claude-opus-5-6")[k] for k in ("context_tokens", "max_output_tokens", "image_tokens", "thinking", "trust")]  # noqa: E731
+        self.assertEqual(seen(), [500_000, 128_000, None, "effort_low", "reader"])
+        c.set_rates("anthropic/claude-later", RATES)
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["version"], 2)
+        self.assertEqual(seen(), [500_000, 128_000, None, "effort_low", "reader"])
+
     def test_moving_twice_ends_in_the_same_place(self) -> None:
         raw = self.put(self.old())
         c.set_rates("openai-3/vendor/m", {"input": "1.5"})
@@ -329,8 +420,11 @@ class OldTables(Home):
     def test_a_newer_format_a_broken_file_and_clashing_names_are_left_alone(self) -> None:
         old = self.old()
         old["connections"]["openai-3"]["models"] *= 2
+        lost, odd = {**self.old(), "version": 2}, {**self.old(), "version": 2}
+        lost["connections"]["openai-3"]["models"][0]["from"] = {"thinking": "update"}  # 说改过这一项，又没有这一项
+        odd["connections"]["openai-3"]["models"][0].update({"thinking": "level_low", "from": {"thinking": "update"}})  # 别家的做法
         for name, data, words in (("未来", {**self.old(), "version": 3}, "更新的程序"), ("半截", b'{"version": 1, "nex', "读不出来"),
-                                  ("重名", old, "vendor/m"), ("重复键", b'{"version": 1, "version": 1, "next": 1, "connections": {}, "rates": {}}', "读不出来")):
+                                  ("缺项", lost, "读不出来"), ("做法不对", odd, "读不出来"), ("重名", old, "vendor/m"), ("重复键", b'{"version": 1, "version": 1, "next": 1, "connections": {}, "rates": {}}', "读不出来")):
             with self.subTest(name):
                 raw = self.put(data)
                 for act in (c.listed, lambda: c.save("x", "openai", BASES["openai"], []), lambda: c.fact("openai-3/vendor/m")):
