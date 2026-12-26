@@ -106,7 +106,8 @@ def locked(rates: dict[str, Any]) -> dict[str, str]:
 
 def same_price(one: dict[str, Any] | None, other: dict[str, Any] | None) -> bool:
     """价一样不一样照数比：4 和 4.0 是同一个价。"""
-    return full(one) and full(other) and currency_of(one) == currency_of(other) and all(cells(one[k]) == cells(other[k]) for k in PRICES)
+    return (full(one) and full(other) and currency_of(one) == currency_of(other) and all(cells(one[k]) == cells(other[k]) for k in PRICES)
+            and not one.get("tiers") and not other.get("tiers"))  # 有阶梯价的还不会照档取上界，见 eligible
 
 
 def worst(rates: dict[str, Any], sent: int, back: int) -> int:
@@ -118,7 +119,7 @@ def at_most(rates: dict[str, Any], tokens: int) -> int | None:
     """账上看个大概用：照填了的几档里最贵的算；输入、输出都没填的说不出。不进闸。"""
     if cells(rates.get("input")) is None or cells(rates.get("output")) is None:
         return None
-    return cost(tokens, max(c for k in PRICES if (c := cells(rates.get(k))) is not None), WORST)
+    return cost(tokens, max(c for part in (rates, *(rates.get("tiers") or ())) for k in PRICES if (c := cells(part.get(k))) is not None), WORST)
 
 
 def dearest(rates: dict[str, Any], tokens: int) -> int:
@@ -189,19 +190,28 @@ class Item:
 
     def lacks(self, rates: dict[str, Any] | None) -> bool:
         """照这份价，用到的那几档有没有没填的。"""
+        rates = connections.tier(rates, self._sent())
         return any(n and cells((rates or {}).get(k)) is None for k, n in (self.tokens or {}).items())
+
+    def _sent(self) -> int:
+        return sum(n for k, n in (self.tokens or {}).items() if k in INPUTS)
 
     def exact(self, rates: dict[str, Any]) -> int:
         """照实报的分项算。计费方式和标准的不一样的，按能证明的最高数：占过额的不低于占额。"""
-        made = sum(cost(n, cells(rates[k]), WORST if self.odd else self.factor) for k, n in self.tokens.items() if n)
+        rates, times = connections.tier(rates, self._sent()), WORST if self.odd and (self.fact or {}).get("protocol") == "anthropic" else self.factor
+        made = sum(cost(n, cells(rates[k]), times) for k, n in self.tokens.items() if n)
         return max(made, self.lock["hold_nano"]) if self.odd and self.lock else made
 
 
 def hour_writes(raw: Any, write: int, timed: bool) -> int:
     """缓存写里有几个是一小时那一档。Anthropic 分两种期限，没写明、对不上的全按一小时，它不比五分钟便宜；别的服务没有这一说。"""
-    if not timed or not write:
+    if not write:
         return 0
     parts = raw.get("cache_creation") if isinstance(raw, dict) else None
+    if not timed:  # 兼容写法把期限明细放在输入明细里；没有写的没有这一说
+        inner = raw.get("prompt_tokens_details") if isinstance(raw, dict) else None
+        if not isinstance(parts := inner.get("cache_creation") if isinstance(inner, dict) else None, dict):
+            return 0
     told = isinstance(parts, dict) and all(type(v) is int for v in parts.values()) and sum(parts.values()) == write
     return parts.get("ephemeral_1h_input_tokens", 0) if told else write
 
@@ -227,7 +237,7 @@ def _item(row: Any) -> Item:
     own, timed = used.get("费率"), bool(fact) and fact.get("protocol") == "anthropic"
     return Item(row["attempt_id"], row["model_name"], state, charged, fact, _split(used, charged, timed) if state == "settled" and not estimated else None,
                 own if isinstance(own, dict) else None, json.loads(row["money"]) if row["money"] else None,
-                factor(raw, fact), _odd(raw) if timed else [])
+                factor(raw, fact), _odd(raw) if timed else [f"有{api_protocols.EXTRA} {x}" for x in used.get(api_protocols.EXTRA) or ()])
 
 
 def ledger(store: Any, only: list[str] | None = None) -> list[Item]:
@@ -474,6 +484,8 @@ def eligible(plan: dict[str, Any] | None, store: Any = None, *, rates: Callable[
     prices = {ref: rates(ref) for ref in sorted(plan["services"])}
     why += list(dict.fromkeys(w for f in plan["services"].values() if (w := supported(f))))
     why += [f"{ref} 还没有填齐：缺{'、'.join(lacking(p))}价（五档都要，缓存写分五分钟和一小时）" for ref, p in prices.items() if not supported(plan["services"][ref]) and not full(p)]
+    why += [f"{ref} 填的是阶梯价，占额还不会按分档取上界，暂不支持金额保护" for ref, p in prices.items() if p and p.get("tiers")]
+    why += [f"{ref} 的价只管到 {p['expires']}，已经过期，请重新核过价" for ref, p in prices.items() if connections.expired(p)]
     kinds = {currency_of(p) for p in prices.values() if p}
     if len(kinds) > 1:
         why.append(f"几个型号填的不是一种币（{'、'.join(sorted(kinds))}），不能相加")

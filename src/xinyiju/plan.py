@@ -37,6 +37,14 @@ def services(store: Any) -> dict[str, dict[str, Any]]:
     return found
 
 
+def first_release_rates(store: Any, ref: str) -> dict[str, Any] | None:
+    """v1.0.0 的服务说明里没有价。那时签单子的依据里另记着各型号当时填的价，取最近一张有它的。"""
+    if store is None:
+        return None
+    signed = [r.content["basis"].get("价") for r in store.list_artifact_versions(cm.d.BOOK_ID, artifact_kind="commission")]
+    return next((p[ref] for p in reversed(signed) if isinstance(p, dict) and p.get(ref)), None)
+
+
 def model_for(plan: dict[str, Any], process: str) -> str:
     return plan["processes"].get(SAME_MODEL_AS.get(process, process)) or plan["default"]
 
@@ -55,7 +63,7 @@ def make(given: dict[str, Any] | None, store: Any = None) -> dict[str, Any]:
     old = services(store) if store is not None else {}
     facts = {}
     for ref in dict.fromkeys([given["default"], *chosen.values(), *([second] if second else [])]):
-        fact = connections.fact(ref) or old.get(ref)  # 连接表里现在的说明为准；连接已经删了的，用书里存着的
+        fact = connections.snapshot(ref) or old.get(ref)  # 连接表里现在的说明为准，连价一起配成一份；连接已经删了的，用书里存着的
         if fact is None:
             raise ValueError(f"没有“{ref}”这个型号，请先在“服务与钥匙”里添上")
         facts[ref] = fact

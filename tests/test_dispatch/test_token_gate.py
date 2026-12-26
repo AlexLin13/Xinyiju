@@ -174,9 +174,9 @@ class MixedServices(Ledger):
         self.keys[mine, w.THIRD] = w.FAKE_KEY
         ref = f"{mine}/relay-1"
         store = self.book(default=OPENAI, processes={"translate": ANTHROPIC, "copyedit": GEMINI, "translation_review": ref})
-        # 书外的连接表这时改了、删了
+        # 书外的连接表这时改了（放宽了）、删了：书照自己那一份办。改紧了的要停下，在 test_note_changes
         connections.save("改过", "anthropic", connections.OFFICIAL["anthropic"]["base"],
-                         [{"name": "claude-opus-5-6", "sees_images": True, "context_tokens": 10, "max_output_tokens": 10}],
+                         [{"name": "claude-opus-5-6", "sees_images": True, "context_tokens": 9_000_000, "max_output_tokens": 900_000, "image_tokens": 10}],
                          id="anthropic")
         connections.remove(mine)
         wire = w.ApiWire(w.anthropic(GOOD), w.gemini('{"doubts": []}'), w.openai("{}", model="relay-1"))
@@ -208,7 +208,8 @@ class MixedServices(Ledger):
                 store = self.book(name)
                 plan = plans.current(store)
                 fact = plan["services"][OPENAI]
-                plan["services"][OPENAI] = {**fact, "base": base, "host": host or fact["host"]}
+                moved = {**fact, "base": base, "host": host or fact["host"]}
+                plan["services"][OPENAI] = {**moved, "digest": connections.digest(moved)}  # 连校验值一起改过，也还是取不到钥匙
                 self.grant(store, plan)
                 wire = w.ApiWire()
                 disp = self.dispatcher(store, wire)

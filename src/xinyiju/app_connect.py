@@ -24,7 +24,7 @@ from . import plan as plans
 from .credentials import KeyProblem
 from .page_images import PdfRenderError, open_pdf_info
 
-USAGE: dict[str, str] = {"连接": "连接 [--填钥匙 <连接号> | --换钥匙 <连接号> | --删钥匙 <连接号>]",
+USAGE: dict[str, str] = {"连接": "连接 [--填钥匙 <连接号> | --换钥匙 <连接号> | --删钥匙 <连接号> | --更新资料 <文件> [--确认 <码>]]",
                          "认这里": "认这里 <书文件夹>"}
 
 
@@ -35,6 +35,8 @@ def add_arguments(action: str, parser: argparse.ArgumentParser) -> None:
     one = parser.add_mutually_exclusive_group()
     one.add_argument("--填钥匙", "--换钥匙", dest="fill")
     one.add_argument("--删钥匙", dest="remove")
+    one.add_argument("--更新资料", dest="renew", type=Path)
+    parser.add_argument("--确认", dest="token")
     one.add_argument(native_windows.CHILD_FLAG, dest="window", choices=("key", *native_windows.FILES))
     parser.add_argument("--给", dest="who", nargs=2)  # 小窗替哪条连接填：钥匙名、叫法
 
@@ -136,6 +138,8 @@ def show(app: Any, args: argparse.Namespace) -> int:
         sys.stdout.write(json.dumps(native_windows.child(args.window, *(args.who or ()))))
         sys.stdout.flush()
         return book_app.OK
+    if args.renew:
+        return _renew(app, args.renew, args.token)
     try:
         if args.remove:
             app.say("钥匙删掉了。" if credentials.delete(slot_of(_need(args.remove))) else "本来就没有存着钥匙。")
@@ -147,6 +151,32 @@ def show(app: Any, args: argparse.Namespace) -> int:
     except KeyProblem as exc:
         raise book_app.Halt(book_app.REFUSED, f"{exc}。") from None
     app.say("\n".join(["样书的模拟连接：不用钥匙，不花真钱，只办备好了回件的样书", *(x for row in rows() for x in _words(row))]))
+    return book_app.OK
+
+
+def _plainly(value: Any) -> str:
+    return "没有" if value is None else value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def _renew(app: Any, path: Path, token: str | None) -> int:
+    """`连接 --更新资料`：先看一份本地资料文件会改什么，再照码收下。只改这台电脑的连接表，不联网，不碰书。"""
+    try:
+        if path.stat().st_size > 4 * 1024 * 1024:
+            raise book_app.Halt(book_app.REFUSED, "资料文件太大了（超过 4 兆），没有读。")
+        given = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        raise book_app.Halt(book_app.REFUSED, "资料文件读不出来，要是一份 UTF-8 的 JSON。") from None
+    try:
+        seen = connections.apply_update(given, token) if token else connections.preview_update(given)
+    except connections.ConnectionProblem as exc:
+        raise book_app.Halt(book_app.REFUSED, f"{exc}。") from None
+    lines = [f"  {r['ref']}　{r['field']}：{_plainly(r['was'])} → {_plainly(r['now'])}" for r in seen["rows"]]
+    lines += [f"  {r['ref']}　{r['field']}：你填的是 {_plainly(r['was'])}，留着没改（文件里是 {_plainly(r['now'])}；要照文件的，在文件里写 mine 为 true）" for r in seen["kept"]]
+    if token:
+        app.say("\n".join(["资料收下了。" if seen["rows"] else "没有要改的。", *lines, "在办的书照自己存着的那份说明办；变紧了、调了价的，下一件会停下来请你重看单子。"]))
+        return book_app.OK
+    app.say("\n".join([f"来源：{seen['source']}，{seen['checked']} 核，可信程度 {seen['trust']}。", *(lines or ["没有要改的，和现在一样。"]),
+                       *([f"还没有改。照这样收下请再敲一遍，末尾加 --确认 {seen['token']}"] if seen["rows"] else [])]))
     return book_app.OK
 
 

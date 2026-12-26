@@ -76,7 +76,7 @@ class Accounts(Guarded):
         self.assertEqual((len(wire.sent), app_ledger.account(store)["stop"]["kind"]), (2, ""))
 
     def test_two_currencies_and_a_missing_price(self) -> None:
-        connections.set_rates(OPENAI, {"input": "7", "output": "0", "cache_read": "1", "currency": "CNY"})
+        connections.set_rates(OPENAI, {"input": "7", "output": "0", "cache_read": "1", "currency": "CNY", "source": "合成：写明输出不收钱"})
         gemini = "gemini/gemini-3-flash-preview"
         store = self.book(default=ANTHROPIC, processes={"copyedit": OPENAI, "naming": gemini})
         wire = w.ApiWire(ok(), w.openai('{"doubts": []}'), TimeoutError())

@@ -19,7 +19,7 @@ from collections.abc import Callable
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
-from . import d_draft, deepseek, money_guard, pricing
+from . import api_protocols, connections, d_draft, deepseek, money_guard, pricing
 from .config import DEFAULT_CONFIG
 from .registry import PROCESS_REGISTRY
 
@@ -224,10 +224,10 @@ def dollars(rows: list[dict[str, Any]], rates: Rates | None = None) -> dict[str,
             unknown += bool(row["charged"])
             continue
         else:
-            count, own = 1, row["rates"]
+            count, own = 1, connections.tier(row["rates"], row["input"] + row["cache_read"] + row["cache_write"])
             hour = row.get("cache_write_1h") or 0
             tokens = {**{k: row[k] for k in _PARTS}, "cache_write": row["cache_write"] - hour, "cache_write_1h": hour}
-        missing = False
+        missing = bool(row.get("extra"))  # 有认不得的计费项：认得的照算，总数只能说至少
         for key, number in tokens.items():
             if not number:
                 continue
@@ -291,7 +291,11 @@ def priced(est: dict[str, Any], rates: Rates) -> dict[str, Any]:
             if (rate := _rate(own, key)) is None:
                 missing.append(words)
                 continue
-            sums = [s + n * rate / 1_000_000 for s, n in zip(sums, row[key])]
+            top = _rate(own["tiers"][-1], key) if own.get("tiers") else rate  # 有阶梯的，低的一头照头一档，高的照最末一档
+            if top is None:
+                missing.append(f"最高一档的{words}")
+                continue
+            sums = [s + n * r / 1_000_000 for s, n, r in zip(sums, row[key], (rate, max(rate, top)))]
         row |= {"rates": dict(own), "currency": currency, "lacking": missing, "subtotal": None if len(missing) == 2 else [f"{x:f}" for x in sums]}
         if missing:
             lacking.append({"model": ref, "what": missing})
@@ -371,7 +375,7 @@ def _reported(raw: str | None, charged: int) -> dict[str, Any] | None:
     if None in tokens.values() or sum(tokens.values()) != charged:
         return None
     raw = used.get("原始") if isinstance(used.get("原始"), dict) else {}
-    return {**tokens, "reasoning": _count(used.get("reasoning")) or 0, "source": used.get("来源"), "rates": used.get("费率"),
+    return {**tokens, "reasoning": _count(used.get("reasoning")) or 0, "source": used.get("来源"), "rates": used.get("费率"), "extra": used.get(api_protocols.EXTRA) or [],
             "cache_write_1h": money_guard.hour_writes(raw, tokens["cache_write"], "cache_creation" in raw or "cache_creation_input_tokens" in raw)}
 
 
@@ -422,7 +426,7 @@ def _item(row: Any, corrections: dict[str, list[dict[str, Any]]]) -> dict[str, A
         "received_at": row["received_at"], "settled_at": row["settled_at"], "raw_usage": said.get("原始"), "held_because": held,
         "corrections": corrections.get(row["attempt_id"], []),
         "result": result, "charged": charged, "estimated": state == "settled" and estimated,
-        **({**used, "rates": locked or used["rates"], "times": "1.1" if money_guard.factor(said.get("原始"), served) == money_guard.WORST else None} if used else {**dict.fromkeys((*_PARTS, "reasoning")), "source": None, "rates": None, "cache_write_1h": None, "times": None}),
+        **({**used, "rates": locked or used["rates"], "times": "1.1" if money_guard.factor(said.get("原始"), served) == money_guard.WORST else None} if used else {**dict.fromkeys((*_PARTS, "reasoning")), "source": None, "rates": None, "extra": [], "cache_write_1h": None, "times": None}),
     }
 
 

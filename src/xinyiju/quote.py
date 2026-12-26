@@ -15,7 +15,7 @@ from typing import Any
 
 from . import commission as cm
 from . import d_draft as d
-from . import api_connector, capacity, d_phase, decisions, deepseek, e_names, e_state, e_store, estimate_scope, money_guard, pricing, scenes, tokens, tryout
+from . import api_connector, capacity, connections, d_phase, decisions, deepseek, e_names, e_state, e_store, estimate_scope, money_guard, pricing, scenes, tokens, tryout
 from . import plan as plans
 from .config import DEFAULT_CONFIG, FoundationConfig
 from .d_deliver import _PROOFREAD_DONE, NOT_ASKED, open_questions, read_snapshot
@@ -583,7 +583,7 @@ def through(store: Any) -> dict[str, Any]:
         why.append("签了以后停过或者暂停过")
     if cm.current(store)["pages"] != signed["范围"]:
         why.append("准许办的页和签的时候不一样")
-    if _served(offer["plan"]) != _served(signed[cm.SERVICE]):
+    if not _same_served(offer["plan"], signed[cm.SERVICE]):
         why.append("办书的服务、型号或者派单和签的时候不一样")
     if offer["rates"] != signed["价"]:
         why.append("填的价改过，要重新看一遍合不合算")
@@ -609,9 +609,11 @@ def through(store: Any) -> dict[str, Any]:
     return {"ok": not why, "why": why, "lacks": lacks, "offer": offer, "asked": asked, "bound": bound, "now": now}
 
 
-def _served(plan: dict[str, Any]) -> dict[str, Any]:
-    """派单里管用的那几样；叫法、说明从哪里来的那句话改了，不算换了服务。"""
-    return {**plan, "services": {ref: {k: v for k, v in f.items() if k not in ("label", "basis")} for ref, f in plan["services"].items()}}
+def _same_served(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """两份派单交给的是不是同一批服务；叫法、说明从哪里来的那句话改了，或者只是旧版说明换了新格式，不算换了服务。"""
+    a, b = one["services"], other["services"]
+    return ({k: v for k, v in one.items() if k != "services"} == {k: v for k, v in other.items() if k != "services"}
+            and a.keys() == b.keys() and all(connections.same_service(a[r], b[r]) for r in a))
 
 
 def _money_short(guard: dict[str, Any]) -> list[str]:

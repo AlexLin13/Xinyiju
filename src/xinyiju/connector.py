@@ -221,6 +221,10 @@ class ModelConnector(ABC):
         with gate:
             return self.send(request)
 
+    def version(self, model: str) -> dict[str, Any] | None:
+        """这个型号照的是哪一版服务资料；没有这一说的交回空。"""
+        return None
+
     @abstractmethod
     def query(
         self, attempt_id: str, provider_request_id: str | None = None
