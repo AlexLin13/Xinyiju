@@ -645,7 +645,7 @@ def changes(was: dict[str, Any], now: dict[str, Any] | None, *, prices: bool = T
             _price_changed(was.get("rates") or {}, now.get("rates") or {}, say)
     price = (now or {}).get("rates") or was.get("rates")
     if expired(price):
-        say("price", "expires", price["expires"], _today().isoformat(), f"价只管到 {price['expires']}，已经过期，要先在“服务与钥匙”里重新核过价")
+        say("price", "expires", price["expires"], _today().isoformat(), f"价只管到 {price['expires']}，已经过期，要先在“模型服务”里重新核过价")
     return out
 
 

@@ -522,7 +522,7 @@ def _at_once(store: Any) -> int:
 def _deal_view(store: Any, ask: dict[str, Any], granted: int) -> dict[str, Any]:
     from . import workbench as w
 
-    halted = ["书停着，先点继续办理，再点头"] if store.get_book_meta()["run_state"] != "running" else []
+    halted = ["书停着，先点“查看继续清单”继续，再点头"] if store.get_book_meta()["run_state"] != "running" else []
     offers = {stop: front_desk.start_offer(store, **w._parsed(_deal_argv(ask, stop), "开工单", pricing.TOKEN, store)) for stop in (cm.TO_BOOK, cm.TO_NAMES)}
     book, seen = offers[cm.TO_BOOK], scenes.seen_in(store, offers[cm.TO_BOOK]["plan"])
     plan, est, chosen = book["plan"], book["estimate"], book["chosen"]

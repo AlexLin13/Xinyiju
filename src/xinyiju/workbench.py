@@ -422,7 +422,7 @@ class Desk:
         路径由本机窗口问，或者是用过的那几处、平常放书的那一处。手上还有事没了的书，连同它们在哪个书架，一起记下来。
         """
         if working := self.still_working():
-            raise Refused(f"这个书架里还有书在办：{'、'.join(working)}。等它们停下，或者先点“暂停发送”，再换。\n它们在：{self.shelf.root}", HTTPStatus.CONFLICT)
+            raise Refused(f"这个书架里还有书在办：{'、'.join(working)}。等它们停下，或者先点“停止发送”，再换。\n它们在：{self.shelf.root}", HTTPStatus.CONFLICT)
         number, before = ask.get("number"), self.shelf
         if ask.get("keep") is True:  # 第一次来，就用现在这一处
             return self._keep()
@@ -556,7 +556,7 @@ class Desk:
             raise Refused("改名写得不对。")
         with book_app._writing(folder) as store:
             if book_app.r_state.published(store):  # 交付以后改名就是改书，要写明看的是哪一版
-                raise Refused("书已经出过网页，改名请到“改书”里改。")
+                raise Refused("书已经出过网页，改名请到“修订”里改。")
             if book_app.cm.current(store) is None:
                 raise Refused("这本书没有译名表。")
             try:

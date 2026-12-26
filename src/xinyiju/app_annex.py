@@ -207,7 +207,7 @@ def _pages_left(store: Any, c: dict[str, Any] | None, gaps: dict[str, list[dict[
         add(FAILED, f"第 {said(pages)} 页", "抄出来了，没有核过，可能有抄错、漏行没被发现")
     if bounds := [x["pages"] for x in gaps.get("没对校", ()) if x["kind"] == "页界" and not set(x["pages"]) & set(lost)]:
         add(FAILED, "接缝", "、".join("第 {} 页和第 {} 页之间".format(*x) for x in bounds) + "没有核过，段落可能断错")
-    for name, words in (("没译成", "没有译成，成品里放原文；可以在“改书”里补译"), ("没校完", "译出来了，没有校完")):
+    for name, words in (("没译成", "没有译成，成品里放原文；可以在“修订”里补译"), ("没校完", "译出来了，没有校完")):
         if found := gaps.get(name):
             add(FAILED, f"{len(found)} 段译文", f"第 {said(n for x in found for n in x['pages'])} 页的，{words}")
     if skipped := [numbers[p] for p, x in progress.items() if x["page_content_kind"] == NOT_ASKED]:

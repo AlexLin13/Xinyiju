@@ -105,7 +105,7 @@ def need_ready(refs: Iterable[str]) -> None:
     for c in connections.listed():
         if c["id"] in used and not (now := standing(c))["ready"]:
             steps = "、".join(f"“{x['words']}”" for x in now["next"])
-            raise _refused(f"{c['label']}：{now['words']}。请先在“服务与钥匙”里点{steps}。没有发送。")
+            raise _refused(f"{c['label']}：{now['words']}。请先在“模型服务”里点{steps}。没有发送。")
 
 
 def rows() -> list[dict[str, Any]]:
@@ -309,7 +309,7 @@ def _take(desk: Any, paths: list[Path]) -> str:
             taken = intake.prepare(paths, Path(work))
         info = open_pdf_info(taken.pdf)
     except (intake.CannotTake, PdfRenderError, OSError) as exc:
-        return f"这份原书现在办不了：{intake_fault.note(desk, paths, exc)}没有发送任何请求；这句话和下一步怎么办都留在“办一本新书”那一页上。"
+        return f"这份原书现在办不了：{intake_fault.note(desk, paths, exc)}没有发送任何请求；这句话和下一步怎么办都留在“翻译新书”那一页上。"
     with desk._lock:
         intake_fault.clear(desk)
         desk.picked = {"id": secrets.token_hex(8), "paths": paths, "pdf": taken.pdf, "name": taken.name, "pages": info.page_count, "format": taken.format,

@@ -65,7 +65,7 @@ def make(given: dict[str, Any] | None, store: Any = None) -> dict[str, Any]:
     for ref in dict.fromkeys([given["default"], *chosen.values(), *([second] if second else [])]):
         fact = connections.snapshot(ref) or old.get(ref)  # 连接表里现在的说明为准，连价一起配成一份；连接已经删了的，用书里存着的
         if fact is None:
-            raise ValueError(f"没有“{ref}”这个型号，请先在“服务与钥匙”里添上")
+            raise ValueError(f"没有“{ref}”这个型号，请先在“模型服务”里添上")
         facts[ref] = fact
     made = {"default": given["default"], "processes": {k: chosen[k] for k in sorted(chosen)}, "second": second, "services": facts}
     blind = [known[p]["label"] for p in SEES_PAGES if facts[model_for(made, p)]["sees_images"] is False]

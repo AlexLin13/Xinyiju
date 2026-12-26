@@ -2281,7 +2281,7 @@ class BookDispatcher:
         with self.store.immediate_transaction() as conn:
             found = self._answer(attempt, token)
             if found["choice"] == "approved":
-                raise ValueError("这一件你已经准许再付一次了，不能又说先留着。要收回准许请先暂停发送")
+                raise ValueError("这一件你已经准许再付一次了，不能又说先留着。要收回准许请先停止发送")
             if found["choice"] != "kept":
                 if "keep_waiting" not in found["actions"]:
                     raise ValueError(f"现在还不能定这一件：{found['why_not']}")

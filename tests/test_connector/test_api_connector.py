@@ -157,7 +157,7 @@ class WhatIsSent(Base):
 
     def test_what_cannot_go_is_refused_before_anything_opens(self) -> None:
         wire = w.ApiWire()
-        for name, over, words in (("缺容量", {"context_tokens": None}, "一次能装多少 Token.*服务与钥匙"),
+        for name, over, words in (("缺容量", {"context_tokens": None}, "一次能装多少 Token.*模型服务"),
                                   ("缺输出", {"max_output_tokens": None}, "一次最多交回"),
                                   ("不知看图", {"sees_images": None}, "能不能看图"),
                                   ("缺图费", {"image_tokens": None}, "一张整页图最多记几个"),

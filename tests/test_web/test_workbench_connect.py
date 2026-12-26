@@ -120,7 +120,7 @@ class TestRealBookOnTheDesk(DeskCase):
         self.assertEqual([s["host"].split(".")[1] for s in told["sends_to"]], ["anthropic", "deepseek"])
         blind = {**plan, "default": "deepseek/deepseek-v4-pro", "processes": {}}
         for bad, words in (({"pages": "1-9"}, "只有 8 页"), ({"pages": "甲"}, "页的写法"), ({"trial": 0}, "正整数"), ({"cap": "2元"}, "几个 Token"),
-                           ({"cap": "1.5"}, "几个 Token"), ({"plan": blind}, "不能看图"), ({"plan": {**plan, "default": "没有/这个"}}, "先在“服务与钥匙”里添上"),
+                           ({"cap": "1.5"}, "几个 Token"), ({"plan": blind}, "不能看图"), ({"plan": {**plan, "default": "没有/这个"}}, "先在“模型服务”里添上"),
                            ({"plan": None}, "还没有选用"), ({"pdf": "x"}, "先点选")):
             with self.assertRaisesRegex(workbench.Refused, words):
                 self.desk.ask({**ask, **bad})

@@ -438,9 +438,9 @@ def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, A
     if run["working"]:
         return {**said, "started": False, "words": "记下了，正在办的那个窗口会接着办。"}
     if not again:
-        return {**said, "started": False, "words": "这一件不补发，记没办成。要接着办别的，点“继续办理”。"}
+        return {**said, "started": False, "words": "这一件不补发，记没办成。要接着办别的，点“查看继续清单”。"}
     if (run["stop_reason"] or "").startswith(("user_stop", "user_pause")):  # 读者自己叫停的书，不因为点了一件就整本开起来
-        return {**said, "started": False, "words": "记下了，现在没有发。书还停着，点“继续办理”以后才发这一件" + beside + halt + "。"}
+        return {**said, "started": False, "words": "记下了，现在没有发。书还停着，点“查看继续清单”以后才发这一件" + beside + halt + "。"}
     return {**said, **desk._start(ask["book"], "继续", [str(folder)]), "started": True, "words": "记下了，整本书正在接着办：先补发这一件" + beside + "，再照委托往下办" + halt + "。没有回音又没有准许的，一件也不补发。"}
 
 

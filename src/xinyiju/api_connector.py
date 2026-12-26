@@ -290,7 +290,7 @@ class ApiConnector(ModelConnector):
         except KeyProblem as exc:
             raise CannotSend(f"{exc}。没有发送") from None
         if secret is None:
-            raise CannotSend(f"{fact['label']}（{fact['host']}）现在没有钥匙。请先在工作台的“服务与钥匙”里填上，再接着办。看进度不用钥匙")
+            raise CannotSend(f"{fact['label']}（{fact['host']}）现在没有钥匙。请先在工作台的“模型服务”里填上，再接着办。看进度不用钥匙")
         return secret
 
     def _compose(self, request: ConnectorRequest) -> tuple[str, list[Any]]:
