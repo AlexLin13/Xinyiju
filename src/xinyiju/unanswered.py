@@ -11,13 +11,14 @@ import sqlite3
 import time
 from typing import Any
 
-from . import commission, connections, decisions, deepseek, money_guard, place, pricing
+from . import api_pace, commission, connections, decisions, deepseek, money_guard, place, pricing
 from .config import DEFAULT_CONFIG
 from .connector import CannotSend, ConnectorRequest
 from .registry import PROCESS_REGISTRY, ProcessRegistry, WorkUnit
 
 ASKED = ("gate_blocked_uncertain", "uncertain_needs_reader")  # 问过读者：头一种连带停了全书，后一种别的照办
 AGREED = "reissue_agreed"
+KEPT = "reissue_kept_waiting"  # 读者说先留着：只收起提醒，单子照旧不明、照旧占着、照旧挡着往下办
 _OPEN = """
     FROM send_attempts a JOIN work_orders o ON o.order_id = a.order_id
     WHERE a.outcome = 'uncertain' AND a.is_superseded = 0 AND o.status = 'uncertain'
@@ -25,20 +26,34 @@ _OPEN = """
 _READY_TO_PAY = "EXISTS (SELECT 1 FROM decisions WHERE kind = '补发' AND subject = a.attempt_id AND used_at IS NULL)"
 _LAST = "COALESCE((SELECT MAX(event_id) FROM order_events WHERE attempt_id = a.attempt_id AND event_type IN ({})), 0)"
 _LAST_ASKED, _LAST_AGREED = _LAST.format(", ".join(f"'{e}'" for e in ASKED)), _LAST.format(f"'{AGREED}'")
+_IS_KEPT = f"{_LAST.format(f"'{KEPT}'")} > {_LAST_AGREED}"  # 留着以后又准许过的，不再算留着
 
 
 def asked(conn: sqlite3.Connection) -> list[str]:
-    """问过读者、还等着他定的发送号。点了继续不算定；点过又作了废（停过、换过型号、发前取消）的照样等着他。"""
+    """问过读者、还等着他定的发送号，先留着的也在内：它们自己不会往下走。点了继续不算定；点过又作了废（停过、换过型号、发前取消）的照样等着他。
+
+    要提醒读者的是哪几件，用 prompts；两样不能混用，不然收起提醒会变成放行。"""
     return [r[0] for r in conn.execute(
         f"SELECT a.attempt_id {_OPEN} AND o.reissue_used = 0 AND o.single_send = 0 AND {_LAST_ASKED} > 0 "
         f"AND NOT ({_LAST_AGREED} > {_LAST_ASKED} AND {_READY_TO_PAY}) ORDER BY a.sent_at")]
+
+
+def kept(conn: sqlite3.Connection) -> list[str]:
+    """读者说过先留着、后来没有另作决定的。"""
+    return [r[0] for r in conn.execute(f"SELECT a.attempt_id {_OPEN} AND {_IS_KEPT} ORDER BY a.sent_at")]
+
+
+def prompts(conn: sqlite3.Connection) -> list[str]:
+    """该提醒读者来定的：等着他定的，去掉先留着的。"""
+    held = set(kept(conn))
+    return [a for a in asked(conn) if a not in held]
 
 
 def agreed(conn: sqlite3.Connection) -> list[str]:
     """读者点过再付一次、还没有发出去的。"""
     return [r[0] for r in conn.execute(
         f"SELECT a.attempt_id {_OPEN} AND o.reissue_used = 0 AND o.single_send = 0 AND {_LAST_AGREED} > {_LAST_ASKED} "
-        f"AND {_READY_TO_PAY} ORDER BY a.sent_at")]
+        f"AND {_READY_TO_PAY} AND NOT ({_IS_KEPT}) ORDER BY a.sent_at")]
 
 
 def token(store: Any, attempt_id: str, *, model: str, reserved: int, again: int) -> str:
@@ -139,11 +154,11 @@ def items(store: Any, *, now: float | None = None, wait_seconds: float = DEFAULT
     if not rows:
         return []
     now, link, money = time.time() if now is None else now, connector or _reckoner(store), pricing.money(store)
-    left = store.recompute_summary()["remaining_micros"]
-    return [_item(store, registry, row, link, money, left, now - float(row["sent_at"]), wait_seconds) for row in rows]
+    left, held = store.recompute_summary()["remaining_micros"], set(kept(store.conn))
+    return [_item(store, registry, row, link, money, left, now - float(row["sent_at"]), wait_seconds, row["attempt_id"] in held) for row in rows]
 
 
-def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pricing.Money, left: int, age: float, wait: float) -> dict[str, Any]:
+def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pricing.Money, left: int, age: float, wait: float, held: bool) -> dict[str, Any]:
     attempt_id, reserved, ready = row["attempt_id"], int(row["reserved_max_cost_micros"]), age >= wait
     asks = link is not None and link.reissue_question(reserved, "") is not None
     again, why, bound = _again(store, registry, row, link, attempt_id)
@@ -163,13 +178,67 @@ def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pri
         why = "金额保护里剩的钱不够再占这一件，要补发得先加金额" if dear.short else dear.why
     can, code = why is None, token(store, attempt_id, model=row["model_name"], reserved=reserved, again=again)
     said_yes = decisions.unused(store.conn, decisions.REISSUE, attempt_id)
+    granted = said_yes is not None and said_yes.token == code and not held
+    choice = "kept" if held else "approved" if granted else "stale" if said_yes is not None else "none"
+    may = ready and asks  # 没等到头、连接会自己查清的，都还轮不到读者定
+    over = bool(row["single_send"]) or int(row["reissue_used"]) == 1  # 不能再补发了，等到头自己记没办成，不催
+    actions = [name for name, on in (("keep_waiting", may and not over and choice in ("none", "stale")), ("decline_reissue", may), ("reissue", can and not granted)) if on]
     words = (f"对方可能已经收费，先保留 {money.words(reserved)}。不会自动再发。"
              + (f"要是同意这一次再付，会另外占 {money.words(again)}，对方两次都收的话就付了两份。" if can else f"{why}。"))
     return {"attempt": attempt_id, "order": row["order_id"], "process": row["process_name"], "label": registry.get(row["process_name"]).display_name,
             "units": [u["unit_id"] for u in json.loads(row["target_units_json"])], "model": row["model_name"], "sent_at": float(row["sent_at"]),
             "age_seconds": age, "ready": ready, "reserved": reserved, "again": again, "can_reissue": can, "can_decline": ready and asks,
-            "granted": said_yes is not None and said_yes.token == code, "asks": asks, "why_not": why or "", "words": words, "detail": row["error_detail"] or "",
+            "choice": choice, "prompt": may and not over and choice in ("none", "stale"), "actions": actions, **told(store, attempt_id),
+            "granted": granted, "asks": asks, "why_not": why or "", "words": words, "detail": row["error_detail"] or "",
             "token": code}
+
+
+def told(store: Any, attempt_id: str) -> dict[str, Any]:
+    """这一次发送现在的账、传输经过和一行可以拷走的话。哪一样没有记下就是空，不拿零顶，也不拿本地发送号冒充对方的编号。"""
+    row = store.conn.execute(
+        "SELECT a.*, (SELECT detail_json FROM order_events e WHERE e.attempt_id = a.attempt_id AND e.event_type = ? ORDER BY e.event_id DESC LIMIT 1) AS wire "
+        "FROM send_attempts a WHERE a.attempt_id = ?", (api_pace.WIRE, attempt_id)).fetchone()
+    if row is None:
+        raise ValueError("这本书里没有这一次发送")
+    seen, state, money = json.loads(row["wire"] or "{}"), row["accounting_state"], pricing.money(store)
+    stage, kind = seen.get("stage"), seen.get("kind")
+    reserved, actual = int(row["reserved_max_cost_micros"]), None if state in ("reserved", "uncertain_charged") else int(row["actual_cost_micros"] or 0)
+    basis = {"reserved": "还在外面，照发出以前算的最高数占着", "uncertain_charged": "可能送到了，没有可靠的回件，占额保留",
+             "settled": "受理了，用量缺了或者对不上，按最高的暂记" if row["cost_estimated"] else "照回件报的用量结清",
+             "released": {"connect": "没有连上，确证没有发出去，占额放掉", "begin": "请求头没有写完，正文没有送出去，占额放掉",
+                          "check": "对方明说没有办，占额放掉"}.get(stage or "", "确证没有办，占额放掉")}[state]
+    facts = {"attempt": attempt_id, "service_id": seen.get("service_id"), "service_id_from": seen.get("service_id_from"), "stage": stage, "kind": kind,
+             "write_failed": seen.get("write_failed"), "elapsed_ms": seen.get("elapsed_ms"), "status": seen.get("status"), "declared": seen.get("declared"),
+             "received": seen.get("received"), "account": state, "outcome": row["outcome"], "superseded": bool(row["is_superseded"]),
+             "reserved": reserved, "actual": actual, "estimated": bool(row["cost_estimated"]), "basis": basis}
+    got = "收了多少未知" if stage is None else "没有收到正文" if facts["received"] is None else \
+        (f"声明 {facts['declared']} B" if facts["declared"] is not None else "没有声明长度") + f"，收到 {facts['received']} B"
+    copy = "｜".join([f"本地 {attempt_id}", f"服务编号 {facts['service_id']}" if facts["service_id"] else "服务编号未知",
+                     "断在哪里未知" if stage is None else "收齐" if kind == "ok" else deepseek.STAGES[stage] + deepseek.KINDS[kind],
+                     "耗时未知" if facts["elapsed_ms"] is None else f"{facts['elapsed_ms']} ms", got, f"预留 {money.words(reserved)}",
+                     "实际费用未知" if actual is None else "没有占用" if state == "released" else
+                     f"{'按最高暂记' if row['cost_estimated'] else '实记'} {money.words(actual)}"])
+    return {"account": state, "facts": facts, "copy": copy}
+
+
+def closed(store: Any, *, registry: ProcessRegistry = PROCESS_REGISTRY) -> list[dict[str, Any]]:
+    """曾经没有回音、现在不用再定的：不补发的、已经另发一次的、回件晚到结清的。只供回查，什么也做不了。"""
+    out = []
+    for row in store.conn.execute(
+            f"""
+            SELECT a.*, o.process_name, o.target_units_json, o.status AS order_status, o.failure_reason,
+                   (SELECT used_for FROM decisions WHERE kind = '补发' AND subject = a.attempt_id AND used_at IS NOT NULL ORDER BY decision_id DESC LIMIT 1) AS successor,
+                   EXISTS (SELECT 1 FROM decisions WHERE kind = '不补发' AND subject = a.attempt_id) AS declined
+            FROM send_attempts a JOIN work_orders o ON o.order_id = a.order_id
+            WHERE EXISTS (SELECT 1 FROM order_events e WHERE e.attempt_id = a.attempt_id AND e.event_type = 'attempt_uncertain')
+              AND a.attempt_id NOT IN (SELECT a.attempt_id {_OPEN}) ORDER BY a.sent_at
+            """).fetchall():
+        out.append({"attempt": row["attempt_id"], "order": row["order_id"], "process": row["process_name"], "label": registry.get(row["process_name"]).display_name,
+                    "units": [u["unit_id"] for u in json.loads(row["target_units_json"])], "model": row["model_name"], "sent_at": float(row["sent_at"]),
+                    "choice": "declined" if row["declined"] else "used" if row["successor"] else "none", "successor": row["successor"],
+                    "order_status": row["order_status"], "failure_reason": row["failure_reason"], "prompt": False, "actions": [],
+                    "reserved": int(row["reserved_max_cost_micros"]), **told(store, row["attempt_id"])})
+    return out
 
 
 def _again(store: Any, registry: ProcessRegistry, row: Any, link: Any, old: str | None) -> tuple[int, str | None, Any]:

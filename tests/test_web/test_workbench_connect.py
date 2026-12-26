@@ -239,7 +239,7 @@ class TestRealBookOnTheDesk(DeskCase):
             seen = self.desk.ask({"what": "account", "book": "真"})
             self.assertEqual((seen["unit"], seen["used"], seen["uncertain"], seen["committed"], len(seen["items"])),
                              ("元", 0, item["reserved"], item["reserved"], 1))
-            self.assertEqual(self.desk.do({"action": "keep_waiting", "book": "真", "attempt": item["attempt"]})["words"][:3], "先留着")
+            self.assertEqual(self.desk.do({"action": "keep_waiting", "book": "真", "attempt": item["attempt"], "token": item["token"]})["words"][:3], "先留着")
             for token, words in (("000000000000", "对不上"), (None, "确认码不对")):
                 with self.assertRaisesRegex(workbench.Refused, words):
                     self.desk.do({"action": "reissue", "book": "真", "attempt": item["attempt"], "token": token})

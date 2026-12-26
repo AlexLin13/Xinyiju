@@ -1923,7 +1923,7 @@ def book_status(store: BookStore, ledger: Path | None, config: FoundationConfig)
                   else "出网页" if not web["published"] or web["scope"] == e_store.TEXT_ONLY else "办完了"),
         "pages": pages, "images": sum(o.original_id.startswith("page_img_") for o in store.list_originals()),
         "steps": _steps(store, pages, config, seen.get("sealed"), seen.get("translated", False)),
-        "reissue_asked": len(reissue_asked(store.conn)), "moved": place.words(store),
+        "reissue_asked": len(unanswered.prompts(store.conn)), "reissue_kept": len(unanswered.kept(store.conn)), "moved": place.words(store),
         "sent": sent, "unconfirmed": unconfirmed, "waiting": {k: n for k, n in waiting.items() if n},
         "quota_waiting": api_pace.waiting_count(store),
         "money": {k: summary[k] for k in ("committed_micros", "settled_micros", "estimated_settled_micros",
@@ -2010,6 +2010,8 @@ def _progress_lines(store: BookStore, ledger: Path | None, config: FoundationCon
         lines.append(f"译者新报的名字（{status['new_names_note']}）：" + "、".join(f"{n['source']} → {n['translation']}" for n in status["new_names"]))
     if status["reissue_asked"]:
         lines.append(f"有 {status['reissue_asked']} 件等你定。" + unanswered_words(store).strip())
+    if status["reissue_kept"]:
+        lines.append(f"有 {status['reissue_kept']} 件没有回音的先留着，占着的照占。" + (unanswered_words(store).strip() if not status["reissue_asked"] else ""))
     if status["your_turn"] and not status["working"] and status["run_state"] == "running":
         lines.append(f"看单子请敲：\n{_command('开工单' if status['stage'] == front_desk.WAIT_START else '报价', folder)}")
     elif not status["working"] and (status["run_state"] != "running" or not status["web"]["published"]):
