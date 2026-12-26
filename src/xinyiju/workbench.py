@@ -392,7 +392,8 @@ class Desk:
                     raise Refused(_EXTERNAL_LEDGER, HTTPStatus.CONFLICT)
         if action == "go_on":
             cap = _text(ask, "cap")
-            return self._start(name, "继续", [str(folder), *_slow(ask), *_at_once(ask), *_code(ask), *([f"--上限={cap}"] if cap else []), *(["--不补发"] if ask.get("no_reissue") is True else []), *self._ledger_argv(name)])
+            return self._start(name, "继续", [str(folder), *_slow(ask), *_at_once(ask), *_code(ask), *([f"--上限={cap}"] if cap else []), *(["--不补发"] if ask.get("no_reissue") is True else []),
+                                             *(["--清单", _token({"token": ask["list"]})] if ask.get("list") is not None else []), *self._ledger_argv(name)])
         if action in ("accept_start", "accept_quote"):
             token, plan = _token(ask), app_connect.asked_plan(ask)
             start = action == "accept_start"

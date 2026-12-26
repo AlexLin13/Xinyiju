@@ -390,6 +390,19 @@ def look_unknown(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
         return {"unit": money.unit, "per": money.per, "items": uncertain_items(store)}
 
 
+def _going(store: Any) -> dict[str, Any]:
+    """点继续会发哪几件；名额照这本书真开工时的那个数。"""
+    most = max(commission.at_once(store) or 0, DEFAULT_CONFIG.max_in_flight_orders)
+    return unanswered.go_on_list(store, most_out=most)
+
+
+def look_going(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
+    """继续以前看的清单：普通的、准许过的补发各几件、逐件是哪一件、最多另占多少。只看，不发，也不用掉准许。"""
+    with book_app.reading(_of_a_book(folder)) as store:
+        money = pricing.money(store)
+        return {"unit": money.unit, "per": money.per, "working": book_app.run_facts(store)["working"], **_going(store)}
+
+
 def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, Any]:
     from .workbench import Refused, _token
 
@@ -400,14 +413,19 @@ def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, A
         item, run = _decide(_of_a_book(folder), again, attempt, _token(ask))
     except (ValueError, commission.StaleConfirmation, sqlite3.Error) as exc:
         raise Refused(book_app._plain(exc), HTTPStatus.CONFLICT) from exc
-    said = {"attempt": attempt, "item": item}
+    with book_app.reading(folder) as store:
+        going = _going(store)
+    said = {"attempt": attempt, "item": item, "going": {k: going[k] for k in ("counts", "hold", "later", "blocked", "words")}}
+    others = going["counts"]["ordinary"] + going["counts"]["reissue"] - 1
     if run["working"]:
         return {**said, "started": False, "words": "记下了，正在办的那个窗口会接着办。"}
     if not again:
         return {**said, "started": False, "words": "这一件不补发，记没办成。要接着办别的，点“继续办理”。"}
     if (run["stop_reason"] or "").startswith(("user_stop", "user_pause")):  # 读者自己叫停的书，不因为点了一件就整本开起来
-        return {**said, "started": False, "words": "记下了。书还停着，点“继续办理”以后才发这一件。"}
-    return {**said, **desk._start(ask["book"], "继续", [str(folder)]), "started": True, "words": "记下了，正在接着办。没有回音的里面，只补发这一件。"}
+        return {**said, "started": False, "words": "记下了，现在没有发。书还停着，点“继续办理”以后才发"
+                + (f"：会发这一件，还有另外 {others} 件（普通的 {going['counts']['ordinary']} 件，补发一共 {going['counts']['reissue']} 件）。" if others > 0 else "这一件。")}
+    return {**said, **desk._start(ask["book"], "继续", [str(folder)]), "started": True, "words": "记下了，整本书正在接着办：先补发这一件"
+            + (f"，原来就在等着的另外 {others} 件也会接着发" if others > 0 else "") + "，再照委托往下办。没有回音又没有准许的，一件也不补发。"}
 
 
 def keep_waiting(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
@@ -416,7 +434,7 @@ def keep_waiting(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
     return {"words": "先留着：不会自动再发，占着的照占；回件要是来了，照实更正。"}
 
 
-LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"account": look_account, "unknown": look_unknown, "money_guard": look_guard}
+LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"account": look_account, "unknown": look_unknown, "go_on_list": look_going, "money_guard": look_guard}
 DO: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {
     "reissue": lambda desk, folder, ask: _do(desk, folder, ask, True), "decline_reissue": lambda desk, folder, ask: _do(desk, folder, ask, False),
     "keep_waiting": keep_waiting, "set_money_guard": set_guard}

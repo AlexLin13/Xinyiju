@@ -573,8 +573,22 @@ class BookDispatcher:
                 created_at=now,
             )
 
-    def resume_book(self, *, increase_budget_to_micros: int | None = None) -> None:
-        """读者点击继续：
+    def go_on_list(self) -> dict[str, Any]:
+        """点继续会发哪几件，照这个派工自己的钟、时限、名额和连接算。"""
+        return unanswered.go_on_list(self.store, now=self._now(), wait_seconds=self.config.uncertain_wait_seconds, most_out=self.config.max_in_flight_orders,
+                                     connector=self.connectors.get(self.store.get_book_meta()["selected_connector_name"]), registry=self.registry)
+
+    def check_list(self, listed: str) -> None:
+        """读者照着看过的那张清单点的继续：此刻重算一遍，对不上就不往下走。"""
+        with self.store.immediate_transaction():
+            self._same_list(listed)
+
+    def _same_list(self, listed: str) -> None:
+        if self.go_on_list()["token"] != listed:
+            raise commission.StaleConfirmation("接着要发的和你看过的那张清单不一样了：有件办完、定下来、换了型号，或者占额、上限变过。请重新看过再点。什么都没有动")
+
+    def resume_book(self, *, increase_budget_to_micros: int | None = None, listed: str | None = None) -> None:
+        """读者点击继续；listed 是他看过的那张清单的码，给了就在同一个事务里先核，对不上不解开：
 
         - 不清除历史失败记录和已花费用；
         - 连着失手从继续以后新办结的单起重新数（consecutive_epoch + 1, consecutive_failures = 0）；
@@ -583,6 +597,8 @@ class BookDispatcher:
         """
         now = self._now()
         with self.store.immediate_transaction() as conn:
+            if listed is not None:
+                self._same_list(listed)
             meta = conn.execute("SELECT * FROM book_meta WHERE id = 1").fetchone()
             assert meta is not None
             new_budget = (
@@ -672,6 +688,28 @@ class BookDispatcher:
         return converted
 
     # --- 阶段 1 与阶段 2：回件落盘与原子收件提交 ---
+
+    def _return_unsent_reissues_in_tx(self, conn: sqlite3.Connection, now: float) -> None:
+        """补发确证没有办成：新占的已经放掉，原来那次重新算数，单子回到“结果不明”，再发要读者重新点头。
+
+        不退的话单子会当成普通待派：停过、换过型号也照发，原来的回件晚到了还会再买一份。
+        """
+        for r in unanswered.unsent_reissues(conn):
+            conn.execute("UPDATE send_attempts SET is_superseded = 0 WHERE attempt_id = ?", (r["original"],))
+            conn.execute("UPDATE send_attempts SET awaiting_receipt_for = NULL WHERE attempt_id = ?", (r["attempt_id"],))
+            parts = r["split_parts_json"]
+            if parts and r["part_index"] is not None:
+                saved = json.loads(parts)
+                saved[int(r["part_index"])]["status"] = "uncertain"
+                parts = json.dumps(saved, ensure_ascii=False)
+            conn.execute(
+                """
+                UPDATE work_orders SET status = 'uncertain', split_parts_json = ?, not_accepted_wait_started_at = NULL,
+                    not_accepted_next_retry_at = NULL, updated_at = ?
+                WHERE order_id = ? AND status = 'pending'
+                """, (parts, now, r["order_id"]))
+            self.store._append_event(conn, order_id=r["order_id"], attempt_id=r["attempt_id"], event_type="reissue_not_sent",
+                                     detail={"original": r["original"]}, created_at=now)
 
     def _cancel_unshipped(self, conn: sqlite3.Connection, original: str, now: float) -> bool:
         """只撤尚未经过实收门的补发。入库、释放预占和恢复原单必须在同一事务。"""
@@ -1868,6 +1906,7 @@ class BookDispatcher:
                 },
                 created_at=now,
             )
+        self._return_unsent_reissues_in_tx(conn, now)
 
     def _handle_connector_unavailable_in_tx(
         self,
@@ -1936,6 +1975,7 @@ class BookDispatcher:
             detail={"reason": stop_msg},
             created_at=now,
         )
+        self._return_unsent_reissues_in_tx(conn, now)
 
     def _transition_attempt_to_uncertain_in_tx(
         self,
@@ -2309,17 +2349,11 @@ class BookDispatcher:
             if meta["run_state"] != "running":
                 return None
 
+            self._return_unsent_reissues_in_tx(conn, now)  # 旧版办过的书里可能还留着退成普通待派的
             # 1. 一轮全部有了交代才开下一轮（交代包括已交、没办成、作废，不含在办、待派、不明）
-            active_round_row = conn.execute(
-                """
-                SELECT MIN(round_no) AS min_round
-                FROM work_orders
-                WHERE status NOT IN ('completed', 'failed', 'voided')
-                """
-            ).fetchone()
-            if active_round_row is None or active_round_row["min_round"] is None:
+            active_round = unanswered.active_round(conn)
+            if active_round is None:
                 return None
-            active_round = int(active_round_row["min_round"])
 
             # 2. 同时在外的派工单上限（一张单只占一个名额；含 in_progress 和 uncertain）
             in_flight_orders = int(
@@ -2331,36 +2365,8 @@ class BookDispatcher:
             # 3. 候选单：
             #    (a) 已处于 uncertain、等到上限且补发机会还在的单子：已占自身 1 个名额，不另占名额，免得名额只有 1 时自己把自己锁死
             #    (b) 处于 pending 且不在没受理冷却期的单子：须满足 in_flight_orders < max_in_flight_orders
-            reissue_rows = conn.execute(
-                """
-                SELECT o.*, a.attempt_id AS uncertain_attempt_id, a.sent_at AS uncertain_sent_at,
-                       a.part_index AS uncertain_part_index, a.reserved_max_cost_micros AS uncertain_reserved,
-                       a.error_detail AS uncertain_detail, a.request_payload_json AS uncertain_request
-                FROM work_orders o
-                JOIN send_attempts a ON a.order_id = o.order_id
-                WHERE o.round_no = ?
-                  AND o.status = 'uncertain'
-                  AND o.reissue_used = 0
-                  AND o.single_send = 0
-                  AND a.outcome = 'uncertain'
-                  AND a.is_superseded = 0
-                  AND (? - a.sent_at) >= ?
-                ORDER BY a.sent_at ASC, o.order_id ASC
-                """,
-                (active_round, now, self.config.uncertain_wait_seconds),
-            ).fetchall()
-
-            pending_rows: list[sqlite3.Row] = []
-            if in_flight_orders < self.config.max_in_flight_orders:
-                pending_rows = conn.execute(
-                    """
-                    SELECT * FROM work_orders
-                    WHERE round_no = ? AND status = 'pending'
-                      AND (not_accepted_next_retry_at IS NULL OR not_accepted_next_retry_at <= ?)
-                    ORDER BY created_at ASC, order_id ASC
-                    """,
-                    (active_round, now),
-                ).fetchall()
+            reissue_rows = unanswered.reissue_rows(conn, active_round, now, self.config.uncertain_wait_seconds)
+            pending_rows = unanswered.pending_rows(conn, active_round, now) if in_flight_orders < self.config.max_in_flight_orders else []
 
             selected_conn_name = meta["selected_connector_name"]
             connector = self._get_selected_connector() if reissue_rows or pending_rows else None
