@@ -11,7 +11,7 @@
 <a class="skip" href="#text">跳到正文</a>
 <header class="bar">
   <p id="sham" class="sham" hidden>模拟服务，不发到外面，不扣钱</p>
-  <a id="shelf" class="quiet" href="/#/">回到这本书</a>
+  <a id="shelf" class="quiet" href="/#/">回到书房</a>
   <button type="button" data-open="toc">目录</button>
   <span class="chapters" role="group" aria-label="换章">
     <button type="button" id="chapter-prev" aria-label="上一章">‹</button>
@@ -27,7 +27,7 @@
       <button type="button" data-view="source">原文</button>
     </span>
     <button type="button" data-open="look">排版</button>
-    <button type="button" data-open="take">带走一份</button>
+    <button type="button" data-open="take">导出</button>
   </div>
   <div id="banner" class="banner" hidden></div>
 </header>
@@ -69,7 +69,7 @@
 <dialog id="find" class="drawer" aria-label="本书查找">
   <form method="dialog" class="head"><h2>本书查找</h2><button>关闭</button></form>
   <form id="find-form" class="find-form">
-    <input id="words" type="search" maxlength="200" aria-label="要找的字" required autofocus>
+    <input id="words" type="search" aria-label="要找的字" required autofocus>
     <button>找</button>
   </form>
   <p id="found" role="status"></p>
@@ -96,8 +96,8 @@
   </dl>
 </dialog>
 
-<dialog id="take" class="drawer" aria-label="带走一份">
-  <form method="dialog" class="head"><h2>带走一份</h2><button>关闭</button></form>
+<dialog id="take" class="drawer" aria-label="导出">
+  <form method="dialog" class="head"><h2>导出</h2><button>关闭</button></form>
   <div id="take-body"></div>
 </dialog>
 
@@ -105,7 +105,7 @@
   <form method="dialog">
     <h2 id="ask-title"></h2>
     <div id="ask-body"></div>
-    <div class="acts"><button value="no" autofocus>先不办</button><button id="ask-yes" class="go" value="yes"></button></div>
+    <div class="acts"><button value="no" autofocus>取消</button><button id="ask-yes" class="go" value="yes"></button></div>
   </form>
 </dialog>
 

@@ -626,7 +626,7 @@ class InProcess:
 
 @unittest.skipIf(EDGE is None, "这台机器没有 Edge，阅读页没有在浏览器里验")
 class TestBackFromRevising(ReviseBook):
-    """读着改：侧栏里看差异、点头才写，更新以后还在原处，能撤销；请模型复看先看单子，付费的头在这里点。
+    """读着改：侧栏里看差异、点头才写，更新以后还在原处，能撤销；请模型复看先看单子，付费的头在确认框里点。
     到改书那一页去的，改完回来还是那一处；新版没出、出了都照实说，不静默换版。"""
 
     def reading(self, *flags: str) -> tuple[workbench.Desk, Browser, dict[str, str]]:
@@ -668,7 +668,7 @@ class TestBackFromRevising(ReviseBook):
         page.wait("document.querySelector('#undo')")
         self.assertIn("已经锁住", page.run("document.querySelector('#side-body').textContent"))
 
-        # 请复看：先看单子，不点头一件也不发；点了只发这一次，交回来的是建议
+        # 请复看：先看单子，再过发送确认；看单子、取消都不发，确认了只发这一次，交回来的是建议
         before = len(self.sent_since())
         page.run("""(() => { document.querySelector('#ask-model').open = true;
             document.querySelector('#ask-model textarea').value = '“沙洲”是哪里的？'; document.querySelector('#see-offer').click(); })()""")
@@ -677,7 +677,18 @@ class TestBackFromRevising(ReviseBook):
         for words in ("第 6 页", "这一次最多（连同出错重发）300 模拟单位", "其中发一次最多占 100", "这一段的原文和译文", "累计上限", "交回来的只是建议"):
             self.assertIn(words, offer)
         self.assertEqual(len(self.sent_since()), before)
+        page.run("(() => { const b = document.querySelector('#pay'); b.focus(); b.click(); })()")
+        page.wait("document.querySelector('#ask').open")
+        sure = page.run("document.querySelector('#ask').textContent")
+        for words in ("将发送 1 项：普通 1 项，补发 0 项", "接收方", "第 6 页的整页图", "最多 300 模拟单位", "模拟服务，不扣钱", "授权范围", "不会发送", "不能撤回，可能仍会上传、返回并计费"):
+            self.assertIn(words, sure)
+        self.assertEqual(page.run("document.activeElement.textContent"), "取消")
+        page.key("Escape", 27)
+        page.wait("!document.querySelector('#ask').open && document.activeElement.id === 'pay'")
+        self.assertEqual(len(self.sent_since()), before)
         page.run("document.querySelector('#pay').click()")
+        page.wait("document.querySelector('#ask').open")
+        page.run("document.querySelector('#ask-yes').click()")
         page.wait("document.querySelector('[data-advice]')", 30)
         self.assertEqual(len(self.sent_since()), before + 1)
         self.assertIn("深夜", self.words(sid))
@@ -705,6 +716,20 @@ class TestBackFromRevising(ReviseBook):
         page.run(f"{text}.click()")
         page.wait(f"{area}?.value.endsWith('没存的字')")
         self.assertEqual(page.troubles, [])
+
+    def test_numbers_and_caps_follow_the_workbench(self) -> None:
+        """常规读数不跨档进位，未知和零分开；上限写错的说出来，不替读者改数。"""
+        _, browser, base = self.reading()
+        page = browser.read(**base)
+        script = (Path(reader.__file__).parent / "reader.js").read_text(encoding="utf-8")
+        block = script.split("/* ---------- 数字", 1)[1].split("*/", 1)[1].split("/* ---------- ", 1)[0]
+        got = page.run("(() => { %s; const cap = (t) => { try { return capRead(t, 'Token'); } catch (e) { return e.message; } };"
+                       " return [[0, 999, 1000, 85317, 999994, 999999, 1000000, 1000001, null, -1, 1.5].map(short), whole(8409366),"
+                       " ['1,000,000', '800K', '1.5M', '80万', '1,00', '1.0005K', '0', ''].map(cap)]; })()" % block)
+        self.assertEqual(got[:2], [["0", "999", "1K", "约85.32K", "约999.99K", "<1M", "1M", "约1M", "未知", "未知", "未知"], "8,409,366"])
+        self.assertEqual(got[2][:4], ["1000000", "800000", "1500000", "800000"])
+        for said, words in zip(got[2][4:], ("格式不对", "不是整数", "必须大于 0", "请填写上限")):
+            self.assertIn(words, said)
 
     def test_round_trip(self) -> None:
         desk, browser, base = self.reading()

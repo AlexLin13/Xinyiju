@@ -176,6 +176,7 @@ figure.seg .text { text-align: center; font-size: .85em; }
 .sums { width: 100%; border-collapse: collapse; }
 .sums th { text-align: left; font-weight: normal; color: var(--soft); }
 .sums td { text-align: right; font-variant-numeric: tabular-nums; }
+.exact { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; font-variant-numeric: tabular-nums; }
 
 /* 页图：侧栏里的和满窗的是同一套 */
 .leaf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-note); }
@@ -234,6 +235,9 @@ figure.seg .text { text-align: center; font-size: .85em; }
 .ask::backdrop { background: rgba(0, 0, 0, .35); }
 .ask h2 { margin: 0 0 .5em; font-size: var(--t-lead); text-align: left; letter-spacing: 0; }
 .ask p { margin: .4em 0; }
+.says { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: .8em 0; }
+.says dt { color: var(--soft); }
+.says dd { margin: 0; overflow-wrap: anywhere; }
 
 /* 注释浮层 */
 .note-panel {

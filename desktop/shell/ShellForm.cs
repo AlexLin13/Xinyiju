@@ -102,7 +102,7 @@ namespace Xinyiju2.Shell
             Font = new Font("Microsoft YaHei UI", 10f);
             Place();
 
-            var back = new Button { Text = "← 返回工作台", AutoSize = true, FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(156, 65, 38) };
+            var back = new Button { Text = "← 返回书房", AutoSize = true, FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(156, 65, 38) };
             back.FlatAppearance.BorderSize = 0;
             backBar.Height = Scaled(40);
             back.Location = new Point(Scaled(8), Scaled(4));
@@ -480,7 +480,7 @@ namespace Xinyiju2.Shell
                 {
                     int out_;
                     int.TryParse(Text_(book, "in_flight"), out out_);
-                    working.Add(Cut(title, 30) + (out_ > 0 ? " 在外 " + out_ + " 件" : ""));
+                    working.Add(Cut(title, 30) + (out_ > 0 ? " 在途 " + out_ + " 项" : ""));
                 }
                 string now = kind + "|" + Text_(book, "version"), before;
                 bool known = seen.TryGetValue(name, out before);
@@ -638,8 +638,8 @@ namespace Xinyiju2.Shell
         {
             var sb = new StringBuilder();
             for (int i = 0; i < books.Count && i < 8; i++)
-                sb.Append(Cut(Text_(books[i], "title"), 40)).Append("　在外 ").Append(Text_(books[i], "in_flight")).Append(" 件")
-                  .Append(Text_(books[i], "halted") == "True" ? "　已停发" : "").Append("\n");
+                sb.Append(Cut(Text_(books[i], "title"), 40)).Append("　在途 ").Append(Text_(books[i], "in_flight")).Append(" 项")
+                  .Append(Text_(books[i], "halted") == "True" ? "　已停止发送" : "").Append("\n");
             if (books.Count > 8) sb.Append("等共 ").Append(books.Count).Append(" 本\n");
             return sb.ToString();
         }
@@ -662,9 +662,9 @@ namespace Xinyiju2.Shell
             var books = Books(told);
             if (books.Count == 0) { Exit(); return; }
             ShowShell();
-            Say("还有书在办：\n\n" + Lines(books) + "\n停下以后不再发新请求；已经发出去的要收回来记账。",
-                new Choice("停下这些书，等发出去的收回来再退", () => StopThen(true)),
-                new Choice("马上退出", () => StopThen(false)),
+            Say("还有书在办：\n\n" + Lines(books) + "\n停止后不再开始新的请求。在途的请求不能撤回，可能仍会上传、返回并计费。",
+                new Choice("停止发送，等在途的返回后再退出", () => StopThen(true)),
+                new Choice("停止发送，马上退出", () => StopThen(false)),
                 new Choice("不退了", Stay));
         }
 
@@ -683,7 +683,7 @@ namespace Xinyiju2.Shell
         // 先停发；书里真记下停了才说“已停”。wait：再等在外的都收回来；不等的，在外的由办书的进程自己收完记账。
         async void StopThen(bool wait)
         {
-            Say("正在叫停，还没有得到确认…");
+            Say("正在停止发送，还没有得到确认…");
             int mine = screen;
             DateTime heard = DateTime.Now;
             await backend.AskAsync("/shell/stop", new Dictionary<string, object>(), ConfirmSeconds * 1000);
@@ -699,11 +699,11 @@ namespace Xinyiju2.Shell
                 if (halted) heard = DateTime.Now;
                 else if ((DateTime.Now - heard).TotalSeconds > ConfirmSeconds)
                 {
-                    if (told == null) NotSure("叫停以后后台没有回话。", null);
-                    else NotSure("叫停以后，下面这些书还没有都停下来。", books);
+                    if (told == null) NotSure("停止发送以后，后台没有回话。", null);
+                    else NotSure("停止发送以后，下面这些书还没有都停下来。", books);
                     return;
                 }
-                string text = "已停，不再发新请求。正在等发出去的收回来：\n\n" + Lines(books);
+                string text = "已停止发送，不再开始新的请求。正在等在途的返回：\n\n" + Lines(books);
                 if (halted && text != last)
                 {
                     last = text;
