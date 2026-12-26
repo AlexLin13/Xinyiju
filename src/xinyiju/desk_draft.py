@@ -265,7 +265,7 @@ def _seen(spot: _Spot, key: str, raw: Any) -> dict[str, str]:
     """存这一格时照的事实：原件、单子，和用到的型号说明。"""
     out = {"source": spot.source, "step": spot.step}
     if key == "plan":
-        facts = [[ref, {k: v for k, v in (connections.fact(ref) or {}).items() if k not in ("label", "basis")}] for ref in _refs(raw)]
+        facts = [[ref, connections.essence(connections.fact(ref)) or {}] for ref in _refs(raw)]
         out["service"] = hashlib.sha256(json.dumps(facts, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
     return out
 

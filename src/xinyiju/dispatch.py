@@ -2603,6 +2603,7 @@ class BookDispatcher:
                         "attempt_reason": attempt_reason,
                         "part_index": part_index,
                         "service": connector.service(order["model_name"]),  # 这一件照哪份服务说明发的；以后沿用回件要拿它比
+                        **({"资料版": note} if (note := connector.version(order["model_name"])) else {}),  # 估算、占额、回执凭它追到同一份资料
                         **({"money": dear.money} if dear.money else {}),  # 金额占额和锁定的价，和发送号一一对应
                     },
                     created_at=now,

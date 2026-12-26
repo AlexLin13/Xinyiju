@@ -75,9 +75,10 @@ def _size(fact: dict[str, Any], texts: list[str], parts: int, sizes: list[Any], 
     seeing = bool(fact.get("sees_images"))
     pictures = sum(protocols.image_bound(fact, s) for s in sizes) if seeing else 0
     output, sent = protocols.output_bound(fact, room), sum(map(deepseek.fit_tokens, texts)) + pictures
+    occupied = sent + deepseek.FRAME_TOKENS + deepseek.PART_TOKENS * parts  # 装不装得下连看不见的角色记号、分段一起算；估用量时不加
     limits = ModelLimits(fact["context_tokens"], fact["max_output_tokens"], seeing)
-    kind, words = refusal(limits, output_tokens=output, images=images, least_tokens=least, input_tokens=sent) or ("", "")
-    return {"input": sent, "text_room": room, "output": output, "least": least, "images": images, "input_bound": protocols.text_bound(texts, parts) + pictures,
+    kind, words = refusal(limits, output_tokens=output, images=images, least_tokens=least, input_tokens=occupied) or ("", "")
+    return {"input": sent, "occupied": occupied, "text_room": room, "output": output, "least": least, "images": images, "input_bound": protocols.text_bound(texts, parts) + pictures,
             "context": limits.context_tokens, "max_output": limits.max_output_tokens, "kind": kind, "why": words}
 
 
@@ -157,7 +158,9 @@ class ApiConnector(ModelConnector):
                  rates: Callable[[str], dict[str, Any] | None],
                  transport: Any = None, clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], None] = time.sleep, gates: dict | None = None,
-                 heard: Callable[[dict[str, Any], str], None] = lambda fact, verdict: None) -> None:
+                 heard: Callable[[dict[str, Any], str], None] = lambda fact, verdict: None,
+                 known: Callable[[str], dict[str, Any] | None] | None = None) -> None:
+        self._known = known or connections.snapshot  # 这台电脑上此刻的资料，只拿来看签过的那份还作不作数
         self._heard = heard  # 对方认不认这把钥匙，照实说给本机的连接状态；只有结论，没有原文
         self._sleep, self._gates = sleep, pace.GATES if gates is None else gates
         self._key, self._services, self._rates = key, services, rates
@@ -175,7 +178,7 @@ class ApiConnector(ModelConnector):
 
     def twin(self, store: Any) -> "ApiConnector":
         made = type(self)(key=self._key, services=self._services, rates=self._rates,
-                          transport=self._transport, clock=self._clock, sleep=self._sleep, gates=self._gates, heard=self._heard)
+                          transport=self._transport, clock=self._clock, sleep=self._sleep, gates=self._gates, heard=self._heard, known=self._known)
         made.bind_book(store)
         return made
 
@@ -192,7 +195,38 @@ class ApiConnector(ModelConnector):
             good = False
         if not good:
             raise CannotSend(f"这本书里“{ref}”的服务说明对不上（型号、地址或接收域名），没有发送。请给本书换一次型号确认单")
+        if not connections.intact(fact):
+            raise CannotSend(f"这本书里“{ref}”的服务说明和它的校验值对不上，像是被改过，没有发送。请给本书换一次型号确认单")
+        if words := protocols.unadapted(fact):
+            raise CannotSend(words)
         return fact
+
+    def _still_good(self, ref: str, fact: dict[str, Any]) -> None:
+        """签过的那份说明和这台电脑上此刻的资料比：换了接收方、能力变紧、调价、过期的，新件不发。只拦，不改书里的。"""
+        from . import plan as plans  # 它经委托用到本模块
+
+        try:
+            now = self._known(ref)
+        except ValueError as exc:
+            raise CannotSend(f"连接表读不出来，核不了资料变没变，没有发送：{exc}") from None
+        guarded = self._store is not None and money_guard.current(self._store) is not None  # 开着金额保护的，价由它照签过的核
+        was = fact if "rates" in fact else {**fact, "rates": plans.first_release_rates(self._store, ref)}
+        if found := connections.changes(was, now, prices=not guarded):
+            raise CannotSend(f"{fact['label']}的 {fact['model']} 在你确认以后变了：{'；'.join(x['words'] for x in found)}。新的件没有发，发过的照原来的记着。"
+                             "请在“换服务或型号”里看过新的估算再确认")
+
+    def _price(self, ref: str, fact: dict[str, Any]) -> dict[str, Any] | None:
+        """这一件照哪份价记：签过金额保护的照它，不然照书里那份说明，说明里没有价的照发出时填着的。发以前定下，回件到时不再看表。"""
+        guard = None if self._store is None else money_guard.current(self._store)
+        if guard is not None and ref in guard["rates"]:
+            return guard["rates"][ref]
+        return fact.get("rates") or self._live(ref)
+
+    def _live(self, ref: str) -> dict[str, Any] | None:
+        try:
+            return self._rates(ref)
+        except Exception:  # noqa: BLE001 - 费率只供参考，读不出不能耽误发件和收件
+            return None
 
     def limits(self, model: str) -> ModelLimits | None:
         try:
@@ -208,8 +242,21 @@ class ApiConnector(ModelConnector):
             fact = self._fact(model)
         except CannotSend:
             return None
-        ways = json.dumps([deepseek.OUR_WAY, _HEADER, protocols.thinking(fact)[0]], ensure_ascii=False, sort_keys=True)
-        return {**{k: v for k, v in fact.items() if k not in ("label", "basis")}, "wrap": hashlib.sha256(ways.encode()).hexdigest()[:16]}
+        ways = [deepseek.OUR_WAY, _HEADER, protocols.thinking(fact)[0]]
+        if more := [x for x in (fact.get("protocol_version"), fact.get("params")) if x and x != connections.VERSIONS[fact["protocol"]]]:
+            ways.append(more)
+        wrap = hashlib.sha256(json.dumps(ways, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+        # 只留 v1.0.0 就有的几项：旧书里办好的件要拿它来比，才认得出是同一种问法
+        kept = ("connection", "protocol", "base", "host", "model", "sees_images", *connections.CAPACITY)
+        return {**{k: fact[k] for k in kept if k in fact}, "wrap": wrap}
+
+    def version(self, model: str) -> dict[str, Any] | None:
+        """这一件照的是哪一版资料，和占额记在一起。v1.0.0 的说明没有版次，交回空。"""
+        try:
+            fact = self._fact(model)
+        except CannotSend:
+            return None
+        return {k: fact[k] for k in ("digest", "facts_version", "rates_version")} if "digest" in fact else None
 
     def rates(self, model: str) -> dict[str, Any] | None:
         return self._rates(model)
@@ -239,6 +286,7 @@ class ApiConnector(ModelConnector):
             raise CannotSend("先前有一件的用量超过了发出以前算的最高数，算上限的办法靠不住了，这本书不再用真连接发。"
                              "再点继续也不会发，要等程序换了算法。请把书夹留着交给修程序的人看；看进度、自己动手改书、出网页都不受影响")
         self._secret(fact)
+        self._still_good(request.model_name, fact)
         return self._measure(fact, request, expected)
 
     def _measure(self, fact: dict[str, Any], request: ConnectorRequest, expected: dict[str, int] | None = None) -> Bound:
@@ -258,9 +306,9 @@ class ApiConnector(ModelConnector):
         """占额以前照登记的大小和文件开头核每张图，交回各自的宽高。超了就停，不缩图。真字节发的时候再核一遍。"""
         protocol = fact["protocol"]
         limit_one, limit_all = protocols.MAX_IMAGE[protocol], protocols.MAX_BODY[protocol]
-        edge = deepseek.MAX_EDGE_WHEN_MANY if len(pictures) >= deepseek.MANY_IMAGES else deepseek.MAX_EDGE
-        if protocol == "anthropic":
-            edge = 2000 if len(pictures) > 20 else 8000
+        most, edge, formats = protocols.picture_limits(fact, len(pictures))
+        if most is not None and len(pictures) > most:
+            raise CannotSend(f"这一步要发 {len(pictures)} 张图，{fact['label']}的 {fact['model']} 一次最多收 {most} 张，没有发送，也没有删图")
         sizes: list[tuple[int, int] | None] = []
         for p in pictures:
             row = self._store.conn.execute("SELECT rel_path, size_bytes FROM originals WHERE original_id = ?",
@@ -277,7 +325,7 @@ class ApiConnector(ModelConnector):
                     head = f.read(32)
             except OSError:
                 head = b""  # 丢了的，派工发出以前会逐个核出来
-            if head and deepseek._kind_of(head) is None:
+            if head and deepseek._kind_of(head) not in formats:
                 raise CannotSend(f"{p.words}不是能发的图片格式，没有发送")
             found = _png_size(head)
             if found and max(found) > edge:
@@ -338,6 +386,7 @@ class ApiConnector(ModelConnector):
             if why := money_guard.stray(self._store, attempt, bound):
                 raise CannotSend(why)
             secret = self._secret(fact)
+            price = self._price(request.model_name, fact)
             body = self._body(fact, request, bound.output_tokens)
             path = protocols.path(fact)
             headers = {**protocols.headers(fact, secret.reveal()), "Content-Length": str(len(body)), "Connection": "close"}
@@ -346,6 +395,11 @@ class ApiConnector(ModelConnector):
         except Exception as exc:  # noqa: BLE001 - 图读不出、库忙：还没有发，放额停下
             return deepseek.unsent(attempt, "connector_unavailable", f"拼请求时出错（{type(exc).__name__}），没有发送")
         pacer, ticket = self._wait_turn(fact, request, expected)
+        try:
+            self._still_good(request.model_name, fact)  # 排队可能等了几分钟，写请求头以前再看一眼
+        except CannotSend as exc:
+            pacer.done(ticket, replied=False, limits={})
+            return deepseek.unsent(attempt, "connector_unavailable", str(exc))
         links: list[Any] = []
 
         def connect() -> Any:
@@ -371,7 +425,7 @@ class ApiConnector(ModelConnector):
             self._told_to_wait(pacer, fact, request, limits, retry)
         try:
             # 对方要是把钥匙抄回了回件里，进库以前抹掉
-            response = self._read(request, fact, bound, status, data.replace(secret.reveal().encode(), b"[key]"))
+            response = self._read(request, fact, bound, status, data.replace(secret.reveal().encode(), b"[key]"), price)
         except Exception as exc:  # noqa: BLE001 - 已经发出去的，看不懂就是结果不明；异常的原话可能带着回件，不留
             response = deepseek.unsent(attempt, "no_response", f"收到的回件看不懂（{type(exc).__name__}）")
         if response.status != "ok":
@@ -415,7 +469,8 @@ class ApiConnector(ModelConnector):
             pace.note(self._store, request.order_id, request.attempt_id, pace.LIMITED,
                       {"connection": fact["connection"], "base": fact["base"], "until": until})
 
-    def _read(self, request: ConnectorRequest, fact: dict[str, Any], bound: Bound, status: int, data: bytes) -> ConnectorResponse:
+    def _read(self, request: ConnectorRequest, fact: dict[str, Any], bound: Bound, status: int, data: bytes,
+              price: dict[str, Any] | None) -> ConnectorResponse:
         attempt, who = request.attempt_id, fact["label"]
         if verdict := _verdict(status, data):
             self._heard(fact, verdict)
@@ -434,11 +489,11 @@ class ApiConnector(ModelConnector):
         if reply.problem:
             return ConnectorResponse(attempt, "no_response", error_message=f"{who}：{reply.problem}",
                                      provider_request_id=reply.request_id)
-        try:
-            rates = self._rates(request.model_name)
-        except Exception:  # noqa: BLE001 - 费率只供参考，读不出不能耽误收件
-            rates = None
-        usage: dict[str, Any] = {"来源": f"{who} 回件报的用量", "原始": reply.raw_usage, "费率": rates}
+        usage: dict[str, Any] = {"来源": f"{who} 回件报的用量", "原始": reply.raw_usage, "费率": price, "回报型号": reply.model}
+        if "digest" in fact:
+            usage["资料版"] = fact["digest"]
+        if reply.extra:
+            usage[protocols.EXTRA] = reply.extra
         total = None
         if reply.counts is None:
             usage["来源"] = f"用量账据不可信（{reply.why}），先按最高记"

@@ -15,7 +15,7 @@ from typing import Any
 
 from . import commission as cm
 from . import d_draft as d
-from . import api_connector, capacity, d_phase, decisions, deepseek, e_names, e_state, e_store, estimate_scope, money_guard, pricing, scenes, tokens, tryout
+from . import api_connector, capacity, connections, d_phase, decisions, deepseek, e_names, e_state, e_store, estimate_scope, money_guard, pricing, scenes, tokens, tryout
 from . import plan as plans
 from .config import DEFAULT_CONFIG, FoundationConfig
 from .d_deliver import _PROOFREAD_DONE, NOT_ASKED, open_questions, read_snapshot
@@ -611,7 +611,7 @@ def through(store: Any) -> dict[str, Any]:
 
 def _served(plan: dict[str, Any]) -> dict[str, Any]:
     """派单里管用的那几样；叫法、说明从哪里来的那句话改了，不算换了服务。"""
-    return {**plan, "services": {ref: {k: v for k, v in f.items() if k not in ("label", "basis")} for ref, f in plan["services"].items()}}
+    return {**plan, "services": {ref: connections.essence(f) for ref, f in plan["services"].items()}}
 
 
 def _money_short(guard: dict[str, Any]) -> list[str]:

@@ -339,7 +339,7 @@ def _outdated(store: Any, asked: decisions.Decision) -> bool:
     segments = store.list_adopted_artifacts(artifact_kind="segment")
     plan = plans.current(store)
     ref = plans.model_for(plan, "translate")
-    return (cm.current(store)["stage"] != cm.EARLY or (ref, plan["services"].get(ref)) != (asked.detail["model"], asked.detail["service"])
+    return (cm.current(store)["stage"] != cm.EARLY or ref != asked.detail["model"] or not connections.same_service(plan["services"].get(ref), asked.detail["service"])
             or any(u["unit_id"] not in segments or segments[u["unit_id"]].version_id != u["check_data"]["segment_version_id"] for u in units)
             or any(asked.detail["materials"][k] != v for k, v in reader_naming(store).items()))
 
@@ -439,7 +439,7 @@ def same_as(store: Any, units: list[WorkUnit], materials: dict[str, Any], model:
     """
     asked = agreed(store)
     order = None if asked is None else next((o for o in _orders(store) if o["order_id"] == asked.used_for and o["status"] == "completed"), None)
-    if order is None or (model, service) != (asked.detail["model"], asked.detail["service"]) \
+    if order is None or model != asked.detail["model"] or not connections.same_service(service, asked.detail["service"]) \
             or json.loads(order["target_units_json"]) != [u.to_dict() for u in units] \
             or json.loads(order["step_materials_json"])["step1"] != materials:
         return None

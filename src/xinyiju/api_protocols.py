@@ -6,6 +6,9 @@
 - gemini：凭记忆。
 - deepseek：见 deepseek.py 开头记的官方文档核对。
 
+协议版本管鉴权、路径、请求参数和回件的样子，都写在这里；型号能做什么只看资料（connections），资料只能从这里认得的做法里点名。
+没适配过的协议版本一个字也不发：要在这里添写法、在测试里添手写回件，不去试别的写法、地址或者型号。
+
 算上界的规矩：字按 UTF-8 每个字节至多一个 Token，另加结构余量；图按这个型号“一张最多记几个”算，
 官方给得出按像素算的公式的，取两者里小的。缺哪一项事实就说缺哪一项，不拿平均值顶替。
 """
@@ -15,7 +18,7 @@ from __future__ import annotations
 import base64
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -23,6 +26,7 @@ from . import connections, deepseek
 from .connector import CannotSend
 
 ANTHROPIC_VERSION = "2023-06-01"
+ADAPTED = {"anthropic": (ANTHROPIC_VERSION,), "openai": ("v1",), "gemini": ("v1beta",), "deepseek": ("v1",)}  # 写过编码、解码和手写回件的版本
 THINK_ROOM = 16384  # 思考关不掉的型号，在正文要留的以外再留这么多（待试验）
 MB = 1024 * 1024
 MAX_BODY = {"anthropic": 32 * MB, "openai": 48 * MB, "gemini": 20 * MB, "deepseek": deepseek.MAX_BODY_BYTES}
@@ -36,54 +40,70 @@ def official(fact: dict[str, Any]) -> bool:
     return preset is not None and fact["base"] == preset["base"]
 
 
-def _named(model: str, names: tuple[str, ...]) -> bool:
-    """型号是这一个，或者它带日期、预览一类后缀的写法。"""
-    return any(model == n or model.startswith(n + "-") for n in names)
+def unadapted(fact: dict[str, Any]) -> str:
+    """这份说明写的协议版本有没有适配过；适配过的是空的。"""
+    known = ADAPTED.get(fact["protocol"], ())
+    told = fact.get("protocol_version") or connections.VERSIONS.get(fact["protocol"])
+    if told in known:
+        return ""
+    return (f"{fact['label']}写的协议版本是 {told}，这一版程序只适配过 {'、'.join(known) or '别的写法'}，没有发送，也没有换别的写法去试。"
+            "要用它得先在程序里添这一版的写法和核对样例")
 
 
 # --- 思考 ---
 
 _ON, _OFF = True, False  # 这一项请求字段发了以后，思考还会不会占输出
-# 名字要整个对上（后面只许跟八位日期）：没见过的新型号当作关不掉、什么也不发。
-_ANTHROPIC_THINKING: tuple[tuple[tuple[str, ...], dict[str, Any], bool], ...] = (
-    (("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5"), {"output_config": {"effort": "low"}}, _ON),
-    (("claude-sonnet-5-5",), {"thinking": {"type": "between_tools"}}, _OFF),  # 这里不带工具，等于没有
-    (("claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-4-6",
-      "claude-haiku-5-5"), {"thinking": {"type": "disabled"}}, _OFF),
-    (("claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-5"), {}, _OFF),  # 不写就是不思考
-)
-_GEMINI_THINKING: tuple[tuple[tuple[str, ...], dict[str, Any], bool], ...] = (
-    (("gemini-3.1-pro", "gemini-3-pro"), {"thinkingLevel": "low"}, _ON),
-    (("gemini-3-flash",), {"thinkingLevel": "minimal"}, _ON),  # minimal 也不保证一点不想
-    (("gemini-2.5-flash",), {"thinkingBudget": 0}, _OFF),
-    (("gemini-2.5-pro",), {"thinkingBudget": 128}, _ON),
-)
-# 只给官方发 reasoning_effort
-_OPENAI_THINKING: tuple[tuple[tuple[str, ...], str, bool], ...] = (
-    (("gpt-5.4", "gpt-5.2", "gpt-5.1"), "none", _OFF),
-    (("gpt-5",), "minimal", _ON),
-    (("o3", "o4"), "low", _ON),
-)
+# 做法 → （请求里添的字段，思考会不会仍占输出）。资料的 thinking 只能写这里有的名字；空着的什么也不发，当作关不掉
+THINKING: dict[str, dict[str, tuple[dict[str, Any], bool]]] = {
+    "anthropic": {"effort_low": ({"output_config": {"effort": "low"}}, _ON),
+                  "between_tools": ({"thinking": {"type": "between_tools"}}, _OFF),  # 这里不带工具，等于没有
+                  "disabled": ({"thinking": {"type": "disabled"}}, _OFF), "none": ({}, _OFF)},  # none：不写就是不思考
+    "gemini": {"level_low": ({"thinkingConfig": {"thinkingLevel": "low"}}, _ON),
+               "level_minimal": ({"thinkingConfig": {"thinkingLevel": "minimal"}}, _ON),  # minimal 也不保证一点不想
+               "budget_0": ({"thinkingConfig": {"thinkingBudget": 0}}, _OFF), "budget_128": ({"thinkingConfig": {"thinkingBudget": 128}}, _ON), "none": ({}, _OFF)},
+    "openai": {"effort_none": ({"reasoning_effort": "none"}, _OFF), "effort_minimal": ({"reasoning_effort": "minimal"}, _ON),
+               "effort_low": ({"reasoning_effort": "low"}, _ON), "none": ({}, _OFF)},
+    "deepseek": {"disabled": ({"thinking": {"type": "disabled"}}, _OFF), "none": ({}, _OFF)},
+}
+# 别处的 OpenAI 兼容服务可以点名用的；官方地址上三样都用
+PARAMS: dict[str, tuple[str, ...]] = {"anthropic": (), "openai": ("max_completion_tokens", "json_object", "detail_high"), "gemini": (), "deepseek": ()}
+IMAGE_RULES = {"patch28": 28, "patch32": 32}  # 一块这么大记一个；对方缩图只会更少
 
 
 def thinking(fact: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    """（请求里添的字段，思考会不会仍占输出）。认不得的型号什么也不添，当作会占。"""
+    """（请求里添的字段，思考会不会仍占输出）。资料没写的什么也不添，当作会占。"""
+    if "thinking" not in fact:
+        return _first_release_thinking(fact)
+    return THINKING[fact["protocol"]].get(fact["thinking"], ({}, _ON))
+
+
+# v1.0.0 的书里那份说明没有写思考做法，那时是认名字的。在办的旧书照当时的发法接着办，只在读那种旧说明时用；换过一次单子就不再走这里。
+_FIRST_ANTHROPIC = {**dict.fromkeys(("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5"), "effort_low"), "claude-sonnet-5-5": "between_tools",
+                    **dict.fromkeys(("claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-4-6",
+                                     "claude-haiku-5-5"), "disabled"),
+                    **dict.fromkeys(("claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-5"), "none")}
+_FIRST_GEMINI = (("gemini-3.1-pro", "level_low"), ("gemini-3-pro", "level_low"), ("gemini-3-flash", "level_minimal"),
+                 ("gemini-2.5-flash", "budget_0"), ("gemini-2.5-pro", "budget_128"))
+_FIRST_OPENAI = (("gpt-5.4", "effort_none"), ("gpt-5.2", "effort_none"), ("gpt-5.1", "effort_none"), ("gpt-5", "effort_minimal"), ("o3", "effort_low"), ("o4", "effort_low"))
+
+
+def _first_release_thinking(fact: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     protocol, model = fact["protocol"], fact["model"]
+
+    def named(rows: tuple[tuple[str, str], ...]) -> str | None:
+        return next((way for name, way in rows if model == name or model.startswith(name + "-")), None)
+
     if protocol == "deepseek":
-        return {"thinking": {"type": "disabled"}}, _OFF
-    if protocol == "anthropic":
-        plain = re.sub(r"-[0-9]{8}$", "", model)
-        return next(((extra, on) for names, extra, on in _ANTHROPIC_THINKING if plain in names), ({}, _ON))
-    if protocol == "gemini":
-        found = next(((v, on) for names, v, on in _GEMINI_THINKING if _named(model, names)), None)
-        return ({"thinkingConfig": found[0]}, found[1]) if found else ({}, _ON)
-    if _named(model, ("gpt-4o", "gpt-4.1", "gpt-4")) or model.startswith("gpt-4."):
-        return {}, _OFF
-    if official(fact):
-        found = next(((v, on) for names, v, on in _OPENAI_THINKING if _named(model, names)), None)
-        if found:
-            return {"reasoning_effort": found[0]}, found[1]
-    return {}, _ON
+        way: str | None = "disabled"
+    elif protocol == "anthropic":
+        way = _FIRST_ANTHROPIC.get(re.sub(r"-[0-9]{8}$", "", model))
+    elif protocol == "gemini":
+        way = named(_FIRST_GEMINI)
+    elif model.startswith("gpt-4.") or named((("gpt-4o", "none"), ("gpt-4", "none"))):
+        way = "none"
+    else:
+        way = named(_FIRST_OPENAI) if official(fact) else None
+    return THINKING[protocol].get(way, ({}, _ON))
 
 
 # --- 上界 ---
@@ -98,6 +118,8 @@ def missing(fact: dict[str, Any], images: bool) -> list[str]:
 
 
 def need(fact: dict[str, Any], images: bool) -> None:
+    if words := unadapted(fact):
+        raise CannotSend(words)
     lacking = missing(fact, images)
     if lacking:
         raise CannotSend(f"{fact['label']}的型号 {fact['model']} 还缺“{'”“'.join(lacking)}”，算不出最多用多少，没有发送。"
@@ -118,12 +140,26 @@ def image_bound(fact: dict[str, Any], size: tuple[int, int] | None) -> int:
     cap = fact["image_tokens"]
     if size is None or not official(fact):
         return cap
-    width, height = size
-    edge = {"anthropic": 28, "openai": 32}.get(fact["protocol"])  # 一块这么大记一个；对方缩图只会更少
-    # openai 的 mini 一类按倍数另算，没有把握，只给本体套公式
-    if edge is None or (edge == 32 and not re.fullmatch(r"gpt-5\.4(-[0-9]{4}-[0-9]{2}-[0-9]{2})?", fact["model"])):
+    if "images" in fact:
+        edge = IMAGE_RULES.get(fact["images"]["rule"])
+    else:  # v1.0.0 的书里那份说明没有写公式，照当时的办法
+        edge = {"anthropic": 28, "openai": 32}.get(fact["protocol"])
+        if edge == 32 and not re.fullmatch(r"gpt-5\.4(-[0-9]{4}-[0-9]{2}-[0-9]{2})?", fact["model"]):
+            edge = None
+    if edge is None:
         return cap
+    width, height = size
     return min(cap, -(-width // edge) * -(-height // edge))
+
+
+def picture_limits(fact: dict[str, Any], count: int) -> tuple[int | None, int, tuple[str, ...]]:
+    """（一次最多几张，边长上限，收哪几种格式）。程序里各写法的保守数和资料里写的，取严的那一头。"""
+    if fact["protocol"] == "anthropic":
+        edge = 2000 if count > 20 else 8000
+    else:
+        edge = deepseek.MAX_EDGE_WHEN_MANY if count >= deepseek.MANY_IMAGES else deepseek.MAX_EDGE
+    told = fact.get("images") or {}
+    return told.get("max_count"), min(edge, told.get("max_edge") or edge), tuple(told.get("formats") or connections.FORMATS)
 
 
 def text_bound(texts: list[str], parts: int) -> int:
@@ -153,9 +189,13 @@ def _b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
-# 官方和第三方兼容的差别只在这一张表
-_OPENAI_WAYS = {True: {"limit": "max_completion_tokens", "json": True, "detail": "high"},
-                False: {"limit": "max_tokens", "json": False, "detail": None}}
+def _openai_way(fact: dict[str, Any]) -> dict[str, Any]:
+    """官方和第三方兼容的差别只在这里：官方认地址，别处照资料点名的来，没点的不发。"""
+    if fact["protocol"] == "deepseek":
+        return {"limit": "max_tokens", "json": True, "detail": "original"}
+    uses = PARAMS["openai"] if official(fact) else tuple(fact.get("params") or ())
+    return {"limit": "max_completion_tokens" if "max_completion_tokens" in uses else "max_tokens", "json": "json_object" in uses,
+            "detail": "high" if "detail_high" in uses else None}
 
 
 def encode(fact: dict[str, Any], system: str, parts: list[Any], output: int) -> bytes:
@@ -176,7 +216,7 @@ def encode(fact: dict[str, Any], system: str, parts: list[Any], output: int) -> 
         body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": made}],
                 "generationConfig": config}
     else:
-        way = _OPENAI_WAYS[official(fact)] if protocol == "openai" else {"limit": "max_tokens", "json": True, "detail": "original"}
+        way = _openai_way(fact)
         detail = {"detail": way["detail"]} if way["detail"] else {}
         content = parts[0] if plain else [
             {"type": "text", "text": p} if isinstance(p, str) else
@@ -261,6 +301,9 @@ def refusal_in_doubt(data: bytes) -> bool:
             or deepseek._contradictory_or_uncertain(payload, err))
 
 
+EXTRA = "认不得的计费项"  # 记在用量里的名字：Token 照记，钱说不准
+
+
 @dataclass
 class Reply:
     """认出来的回件。problem 非空的按结果不明办；counts 为空是用量靠不住，why 说为什么。"""
@@ -273,6 +316,8 @@ class Reply:
     counts: dict[str, int] | None = None
     why: str = ""
     raw_usage: Any = None
+    model: str | None = None  # 对方说是哪个型号办的
+    extra: list[str] = field(default_factory=list)  # 用量里认不得而又不是零的项：Token 照记，钱说不准
 
 
 class _Odd(Exception):
@@ -299,7 +344,7 @@ def decode(fact: dict[str, Any], data: bytes) -> Reply:
     made = Reply(raw_usage=reply.get(usage_key))
     try:
         made.request_id = _ident(reply.get("responseId" if protocol == "gemini" else "id"))
-        _model_matches(fact, reply.get("modelVersion" if protocol == "gemini" else "model"))
+        made.model = _model_matches(fact, reply.get("modelVersion" if protocol == "gemini" else "model"))
         has_output = _READERS.get(protocol, _read_openai)(reply, made)
     except _Odd as exc:
         made.problem = str(exc)
@@ -307,6 +352,7 @@ def decode(fact: dict[str, Any], data: bytes) -> Reply:
     try:
         if doubled(made.raw_usage) or (isinstance(reply, _Twice) and usage_key in reply.names):
             raise _Untrusted("同一项写了两遍而且不一样")
+        made.extra = _extras(protocol, made.raw_usage)
         made.counts = _counts(protocol, made.raw_usage)
         if made.counts["input"] + made.counts["cache_read"] + made.counts["cache_write"] <= 0:
             raise _Untrusted("输入用量为零")
@@ -323,25 +369,22 @@ def _ident(value: Any) -> str:
     return value
 
 
-def _model_matches(fact: dict[str, Any], reported: Any) -> None:
-    """回的型号要是要的那一个。官方带日期的别名照各家的写法认：
-    anthropic 名后加 -八位日期；openai 加 -年-月-日；gemini 加 -三位版次（要的名字本身不带版次时）；
-    deepseek 认价表里记着的版本名。别的一律不认。
+def _model_matches(fact: dict[str, Any], reported: Any) -> str:
+    """回的型号要是要的那一个，或者资料里准许的别名。另照各家的写法认带日期、版次的同一个：
+    anthropic 名后加 -八位日期；openai 加 -年-月-日；gemini 加 -三位版次（要的名字本身不带版次时）。别的一律不认。
     """
     asked, protocol = fact["model"], fact["protocol"]
     if isinstance(reported, str):
-        if protocol == "anthropic" and (reported == asked or re.fullmatch(re.escape(asked) + r"-[0-9]{8}", reported)):
-            return
-        if protocol == "openai" and re.fullmatch(re.escape(asked) + r"(-[0-9]{4}-[0-9]{2}-[0-9]{2})?", reported, re.I):
-            return
-        if protocol == "gemini":
-            name = reported.removeprefix("models/")
-            if name == asked or (not re.search(r"-[0-9]{3}$", asked) and re.fullmatch(re.escape(asked) + r"-[0-9]{3}", name)):
-                return
-        if protocol == "deepseek":
-            known = deepseek.MODELS.get(asked)
-            if reported.lower() in (asked.lower(), known.version.lower() if known else asked.lower()):
-                return
+        name = reported.removeprefix("models/") if protocol == "gemini" else reported
+        aliases = fact.get("aliases")
+        if aliases is None and protocol == "deepseek":  # v1.0.0 的说明没有别名这一项，那时认价表里记着的版本名
+            aliases = [known.version] if (known := deepseek.MODELS.get(asked)) else []
+        dated = {"anthropic": r"-[0-9]{8}", "openai": r"-[0-9]{4}-[0-9]{2}-[0-9]{2}",
+                 "gemini": None if re.search(r"-[0-9]{3}$", asked) else r"-[0-9]{3}"}.get(protocol)
+        loose = protocol in ("openai", "deepseek")  # 这两种写法的服务有的改了大小写交回来
+        same = (lambda a, b: a.lower() == b.lower()) if loose else (lambda a, b: a == b)
+        if any(same(name, x) for x in (asked, *(aliases or ()))) or (dated and re.fullmatch(re.escape(asked) + dated, name, re.I if loose else 0)):
+            return reported
     shown = f"，回的是 {reported}" if isinstance(reported, str) and re.fullmatch(r"[A-Za-z0-9._/-]{1,60}", reported) else ""
     raise _Odd(f"回件的型号不是要的那一个{shown}")
 
@@ -446,6 +489,45 @@ def _agree(values: list[int | None], what: str) -> int | None:
     return found.pop() if found else None
 
 
+_TERMS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+_KNOWN = {
+    "anthropic": {"": ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "total_tokens"),
+                  "cache_creation": _TERMS, "output_tokens_details": ("thinking_tokens",)},
+    "openai": {"": ("prompt_tokens", "completion_tokens", "total_tokens", "input_tokens", "output_tokens", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens"),
+               "prompt_tokens_details": ("cached_tokens", "cache_write_tokens", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "text_tokens", "image_tokens"),
+               "prompt_tokens_details.cache_creation": _TERMS,
+               "completion_tokens_details": ("reasoning_tokens", "text_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens")},
+    "gemini": {"": ("promptTokenCount", "cachedContentTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "totalTokenCount", "toolUsePromptTokenCount")},
+}
+_BY_KIND = ("promptTokensDetails", "candidatesTokensDetails", "cacheTokensDetails")  # gemini 按文字、图分的明细，总数里已经有
+
+
+def _extras(protocol: str, usage: Any) -> list[str]:
+    """用量里不认得而又带着非零数的项，写明在哪一层。只有字的说明项不算。"""
+    known, found = _KNOWN["openai" if protocol == "deepseek" else protocol], []
+
+    def look(part: dict[str, Any], where: str) -> None:
+        for key, value in part.items():
+            at = f"{where}.{key}" if where else key
+            if key in known.get(where, ()) or (protocol == "gemini" and key in _BY_KIND):
+                continue
+            if isinstance(value, dict):
+                look(value, at)
+            elif isinstance(value, list) or (isinstance(value, (int, float)) and value and value is not True):
+                found.extend([at[:80]] if value else [])
+
+    if isinstance(usage, dict):
+        look(usage, "")
+    return found
+
+
+def _split(source: dict[str, Any], write: int | None) -> None:
+    """缓存写的期限明细加起来要等于总数；明细是总数里面的，不另加。"""
+    split = _part(source, "cache_creation")
+    if split and sum(_number(split, k, 0) for k in split) != write:
+        raise _Untrusted("缓存写入的分项和总数对不上")
+
+
 def _counts(protocol: str, usage: Any) -> dict[str, int]:
     """归一成 input（不含缓存）、cache_read、cache_write、output（含思考）、reasoning（output 里面的）。"""
     if not isinstance(usage, dict):
@@ -453,9 +535,7 @@ def _counts(protocol: str, usage: Any) -> dict[str, int]:
     if protocol == "anthropic":
         fresh, output = _required(usage, "input_tokens"), _required(usage, "output_tokens")
         read, write = _number(usage, "cache_read_input_tokens", 0), _number(usage, "cache_creation_input_tokens", 0)
-        split = _part(usage, "cache_creation")
-        if split and sum(_number(split, k, 0) for k in split) != write:
-            raise _Untrusted("缓存写入的分项和总数对不上")
+        _split(usage, write)
         reasoning = _number(_part(usage, "output_tokens_details"), "thinking_tokens", 0)
         total = fresh + read + write + output
     elif protocol == "gemini":
@@ -476,6 +556,7 @@ def _counts(protocol: str, usage: Any) -> dict[str, int]:
                       _number(detail, "cached_tokens")], "缓存命中数")
         miss = _agree([_number(usage, "prompt_cache_miss_tokens"), _number(detail, "prompt_cache_miss_tokens")], "缓存未命中数")
         read, write = hit or 0, _number(detail, "cache_write_tokens", 0)
+        _split(detail, write)
         if miss is not None and miss != prompt - read:
             raise _Untrusted("缓存命中和未命中之和与输入总量对不上")
         fresh = prompt - read - write
