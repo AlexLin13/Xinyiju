@@ -175,7 +175,8 @@ def sheet(segments: dict[str, Any], ids: Any, before: Any, after: Any, naming: d
 
 
 def _orders(store: Any) -> list[Any]:
-    return store.conn.execute("SELECT o.*, (SELECT COUNT(*) FROM send_attempts a WHERE a.order_id = o.order_id) AS sent "
+    """sent 是真发出去过几次；发出以前就取消的不算。"""
+    return store.conn.execute(f"SELECT o.*, (SELECT COUNT(*) FROM send_attempts a WHERE a.order_id = o.order_id AND NOT {cm.NEVER_LEFT}) AS sent "
                               "FROM work_orders o WHERE process_name = ? ORDER BY o.created_at, o.rowid", (PROCESS,)).fetchall()
 
 
@@ -369,7 +370,7 @@ def result(store: Any) -> dict[str, Any] | None:
     state = {None: "等着发", "pending": "等着发", "in_progress": "在外", "uncertain": "结果不明", "completed": "办妥", "voided": "作罢，没有发"}.get(
         status, "只收到一部分" if got else "没办成")
     attempt = store.conn.execute("SELECT attempt_id, accounting_state, reserved_max_cost_micros, actual_cost_micros, cost_estimated, error_detail "
-                                 "FROM send_attempts WHERE order_id = ? ORDER BY sent_at LIMIT 1", (asked.used_for,)).fetchone()
+                                 "FROM send_attempts WHERE order_id = ? ORDER BY rowid DESC LIMIT 1", (asked.used_for,)).fetchone()  # 前面有的都是发前取消的
     actual = None
     if attempt is not None:
         settled = attempt["accounting_state"] == "settled"

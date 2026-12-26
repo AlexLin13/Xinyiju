@@ -14,7 +14,7 @@ from typing import Any
 from . import book_app as b
 from . import commission as cm
 from . import d_draft as d
-from . import decisions, money_guard, n_state, plan, pricing, quote
+from . import decisions, money_guard, n_state, plan, pricing, quote, unanswered
 from .d_deliver import NOT_ASKED
 from .n_formats import GUIDE
 
@@ -123,13 +123,23 @@ def show(app: Any, args: argparse.Namespace) -> int:
 
 
 def confirm(app: Any, args: argparse.Namespace) -> int:
+    """照码准许，接着办。看过单子以后又停过的一律听停的：用过的码只接得回断电，解不开停办；准许以后、解开以前又叫停的，也不解开。"""
     with b._writing(args.folder) as store:
+        go_on = b._command("继续", args.folder, *(["--收件记录", args.ledger] if args.ledger else []))
+        stops = plan.stopped_times(store)
         try:
             fresh = accept(store, args.annex, args.token)
         except cm.StaleConfirmation as exc:
             raise b.Halt(b.UNCONFIRMED, f"{exc}：\n{b._command('补办', args.folder, '--附项', args.annex)}") from exc
         except ValueError as exc:
             raise b.Halt(b.REFUSED, f"{exc}。什么都没有动。") from exc
+        if not fresh:
+            app.check_running(store, go_on)
+        # 清单的码里记着停过几次，解开停办的那个事务里会再核一遍：从这一行往后再有人叫停，也解不开
+        args.listed = unanswered.go_on_list(store, wait_seconds=app.config.uncertain_wait_seconds,
+                                            most_out=max(cm.at_once(store) or 0, app.config.max_in_flight_orders))["token"]
+        if plan.stopped_times(store) != stops:
+            raise b.Halt(b.HALTED, f"准许记下了；这时另一个窗口敲了停止，没有接着办。要办请敲：\n{go_on}")
         app.say("准许了，接着补办。" if fresh else "这一张早就准许过，没有重复办；接着往下办。")
         return app.work(store, args, *app.outside(store, args))
 
