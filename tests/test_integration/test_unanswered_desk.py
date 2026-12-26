@@ -9,7 +9,7 @@ from unittest import mock
 from tests import f_book_runs as f
 from tests.test_dispatch.test_stop_and_redo import state_of, stop_elsewhere
 from tests.test_integration import test_api_book as base
-from xinyiju import app_ledger, book_app, workbench
+from xinyiju import app_ledger, book_app, unanswered, workbench
 from xinyiju.storage import BookStore
 
 REAL_JOB = workbench.Job  # 用例里起命令的都是替身；要看真命令怎样报的用这一个

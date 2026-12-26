@@ -319,10 +319,10 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
             self.assertEqual([x["scope"] for x in self.sent("new_web")], ["正文"])
             self.page.wait("document.querySelector('[data-k=read]').disabled")
             self.assertFalse(self.page.run("location.pathname.startsWith('/read')"))
-            self.desk.books["补注中"] = {**draft, "jobs": [going, {**going, "action": "网页"}]}
+            (made,) = [j for j in self.desk.books["补注中"]["jobs"] if j["action"] == "网页"]  # 页面只认刚交出去的这一条，号要对得上
             time.sleep(1.5)
             self.assertFalse(self.page.run("location.pathname.startsWith('/read')"))
-            self.desk.books["补注中"] = {**draft, "web": was["web"], "can": {**draft["can"], "read": True}, "jobs": [going, {**going, "action": "网页", "running": False, "code": 0}]}
+            self.desk.books["补注中"] = {**draft, "web": was["web"], "can": {**draft["can"], "read": True}, "jobs": [going, {**made, "running": False, "code": 0}]}
             self.page.wait("location.pathname.startsWith('/read')")
 
     def test_a_making_that_failed_never_jumps_later(self) -> None:
@@ -651,7 +651,7 @@ class TestMyOwnBookFromThePage(ApiBookCase):
         page.wait("!document.querySelector('[data-k=sign-names]').disabled")
         put("[data-k=sheet-cap-2]", "20K")
         self.assertTrue(page.run("document.querySelector('[data-k=sign-names]').disabled"))  # 改过的单子，先前的码不许再点
-        page.wait("document.querySelector('main').innerText.includes('上限比已经占用的还少') || document.querySelector('main').innerText.includes('多半办到一半')", 40)
+        page.wait("document.querySelector('main').innerText.includes('上限比已用和预留的还少') || document.querySelector('main').innerText.includes('多半办到一半')", 40)
         put("[data-k=sheet-cap-2]", "")
         page.wait("!document.querySelector('[data-k=sign-names]').disabled", 40)
         click("sign-names")

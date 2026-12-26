@@ -337,7 +337,7 @@ class TestSignedWithEyesOpen(MoneyPage):
             self.assertEqual([x["list"] for x in self.sent("go_on")], ["0123456789ab"])
         stop = {"kind": "money", "words": "金额保护剩的钱不够再发下一件", "done": "已经办好 31 件", "short_tokens": None, "short_money": None, "can_continue": True, "needs": [], "resign": True, "kept": ""}
         halted = {**left, "halted": True, "state": "停着，原因：金额保护剩的钱不够再发下一件", "can": {"go_on": True, "stop": False, "read": False, "new_web": False}, "account": {
-            **b["account"], "stop": stop, "guard": {"on": True, "cap": "10", "currency": "USD"}, "next": None, "money": {"known": True, "currencies": {"USD": {"recorded": "0.78", "backfilled": "0", "held": "0", "expect": None, "total": None}}, "unpriced": 0, "no_split": 0, "words": ""}}}
+            **b["account"], "stop": stop, "guard": {"on": True, "cap": "10", "currency": "USD"}, "next": {"tokens": 20_454, "input": 18_000, "output": 2_454, "label": "翻译", "model": "jia/see-1", "money": "0.12", "currency": "USD"}, "money": {"known": True, "currencies": {"USD": {"recorded": "0.78", "backfilled": "0", "held": "0", "expect": None, "total": None}}, "unpriced": 0, "no_split": 0, "words": ""}}}
         with mock.patch.dict(self.desk.books, {"岛屿志": halted}):
             page.wait("document.querySelector('[data-key=stop]')")
             shown = self.shown()
@@ -411,7 +411,7 @@ class TestWhatIsChosenIsWhatIsSent(MoneyPage):
         """换了型号、选了缓存：旧数当场换成“计算中”，签不了；重算回来交的是新码，派单里正是读者点的那几样。"""
         page = self.page
         self.book("等着看", self.SIGN)
-        was = self.desk.ask({"what": "deal"})["stops"]["成书"]["token"]
+        was = self.desk.ask({"what": "deal", "book": "等着看"})["stops"]["成书"]["token"]
         page.run("(() => { const e = document.querySelector('[data-k=deal-advice-transcribe]'); e.value = 'jia/see-2'; e.dispatchEvent(new Event('change', { bubbles: true })); })()")
         self.assertTrue(page.run("document.querySelector('[data-k=sign]').disabled"))
         card = page.run("document.querySelector('.to.first').innerText")
@@ -644,13 +644,17 @@ class TestTheGuardFromThePage(books.MoneyBook):
         click("accept-quote")
         yes("解除金额保护")
         yes("确认开译")
-        page.wait("document.querySelector('[data-key=guard] .state')?.innerText.includes('未启用')", 120)
+        # 往下办的时候保护那一块写着未启用；这本很薄，页面来看以前就整本办完了的，那一块按规矩不再摆
+        page.wait("document.querySelector('[data-key=guard] .state')?.innerText.includes('未启用') || /^(已完成|正文已)/.test(document.querySelector('.headline')?.innerText || '')", 120)
         self.assertEqual(signed()[0], False)
+        end = time.monotonic() + 60
+        while len(self.service.received) <= sent and time.monotonic() < end:
+            time.sleep(0.05)
         self.assertGreater(len(self.service.received), sent)
         page.run("[...document.querySelectorAll('.parts button')].find((x) => x.textContent === '书籍信息与历史').click()")
         page.wait("document.querySelector('[data-key=history] table')", 30)
         did = page.run("[...document.querySelectorAll('[data-key=history] table')].find((x) => x.innerText.includes('改高')).innerText")
-        for one in ("开", "改高", "$20.00", "改低", "$15.00", "解除", "不再拦"):  # 办理史里签过几次都在
+        for one in ("开", "改高", "$20.00", "改低", "$15.00", "解除", "不再限制"):  # 办理史里签过几次都在
             self.assertIn(one, did)
         self.assertEqual([x for x in page.troubles if "409" not in x], [])
         page.call("Page.navigate", url="about:blank")
