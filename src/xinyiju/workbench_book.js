@@ -1,6 +1,6 @@
 /* 一本书里进度以外的几样：阅读版现在怎样、导出与版本、搜索、书籍信息与历史。 */
 import { FAKE, TOKEN, act, acts, amt, at, button, cell, choose, doHere, el, exactFold, facts, fail, field, filled, fold, formatWords, hint, hooks, lazyFold, lib, list, look, lookAll,
-  learnSpots, makeAndOpen, making, openReading, p, readUrl, section, short, showPage, still, sure, table, tabName, talk, thisBook, tick, whole, wrong } from "./workbench_base.js";
+  learnSpots, makeAndOpen, making, openReading, p, readUrl, section, short, showPage, still, sure, table, tabName, talk, thisBook, tick, whole, wrong, here } from "./workbench_base.js";
 import { fillGrant, noteForm, removeRow } from "./workbench_shelf.js";
 import { historyFold } from "./workbench_deal.js";
 import { cash } from "./workbench_money.js";

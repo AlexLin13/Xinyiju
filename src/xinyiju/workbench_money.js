@@ -119,6 +119,7 @@ export const guardForm = (key, changed, kind = false) => {
   const small = kind === true, alone = kind === "panel", state = el("span", { class: "state" });
   const on = tick(el("b", {}, "启用金额保护"), { "data-k": `${key}-money-on` }), cap = el("input", { type: "text", inputmode: "decimal", "data-k": `${key}-money-cap` });
   const row = field("保护金额", cap), body = el("div", { "aria-live": "polite" }), read = tick("上面每一档费率都已核对，按它控制发送", { "data-k": `${key}-money-read` }), node = el("div", { class: "guard" });
+  if (!alone) on.row.lastElementChild.append(state);  // 状态跟在字后面，不另占一行
   let now = null, none = true, touched = false, seen = "", mark = "";
   const told = () => {
     row.hidden = !alone && !on.box.checked;
@@ -153,7 +154,7 @@ export const guardForm = (key, changed, kind = false) => {
       now.backfill?.items && on.box.checked ? p(`先前有 ${now.backfill.items} 件发出时没有记全价，照现在所填的价补算约 ${cash(now.backfill.amount, sign)}，计进已用。启用就是同意照这样补算；原来的记录不改，也不是账单实扣。`) : null,
       (small ? mustRead() : wanted() && now.prices?.length) ? el("div", {}, now.resign ? p(`价、型号或者补算的件，和签 ${cash(now.granted, sign)} 那时不一样了。金额不变，要照下面的价重新签，勾上才算。`, { class: "bad" }) : null, p("要锁定的费率（每百万 Token）。以后改了费率，要重新签："), priceTable(now.prices), mustRead() ? read.row : null) : null,
       !small && (now.on || now.now) ? now.words && fold(`${key}-money-words`, "金额保护的明细", p(named(now.words))) : null].filter(Boolean));
-    if (!node.firstChild) node.append(...(small ? [body] : alone ? [p(WHAT), body, row] : [el("div", {}, on.row, state), row, hint(WHAT), body, fold(`${key}-money-limits`, "适用范围", p(LIMITS))]));
+    if (!node.firstChild) node.append(...(small ? [body] : alone ? [p(WHAT), body, row] : [on.row, row, hint(WHAT), body, fold(`${key}-money-limits`, "适用范围", p(LIMITS))]));
     told();
   };
   const off = () => { if (!now) return false; const was = nano(now.granted), to = nano(now.will_be); return Boolean(now.now && (!now.on || (was !== null && to !== null && to > was))); };

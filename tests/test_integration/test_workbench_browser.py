@@ -296,6 +296,21 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
         self.assertEqual(asked["token"], self.desk.sheet("钱不够", {"kind": "replan", "plan": asked["plan"], "cap": asked["cap"]})["token"])
         self.assertEqual(page.troubles, [])
 
+    def test_a_yes_that_still_holds_is_listed_when_changing_the_model(self) -> None:
+        """换型号以后仍然算数、会先发出去的补发，确认框里逐件列出，不说它失效；会失效的才那样说。"""
+        self.desk.put(mixed())
+        real = self.desk.sheet
+        for agreed, says, never in ((["at-3"], "补发　校对译文 · 第 141 页，可能重复计费", "会失效"), ([], "已批准的 1 项补发会失效", "可能重复计费")):
+            with self.subTest(agreed), mock.patch.object(self.desk, "sheet", lambda name, ask, given=agreed: {**real(name, ask), "agreed": given}):
+                self.book("岛屿志")
+                self.book("混合", "document.querySelector('.bookhead')?.dataset.book === '混合' && document.querySelector('[data-key=now]')")
+                self.page.run("document.querySelector('[data-k=replan]').click()")
+                self.click("replan-again")
+                self.click("replan-go")
+                self.assertNotIn(never, self.asks(says))
+                self.page.run("document.querySelector('dialog.ask .no').click()")
+                self.assertEqual(self.sent("accept_replan"), [])
+
     def test_going_on_with_the_extras_says_what_more_it_takes(self) -> None:
         """停下以后接着办附项，点以前就看得见办哪几样、大约还要多少；没停的不说。"""
         words = "继续会接着生成注释、导读，预计还要用"

@@ -1,6 +1,6 @@
 /* 试读：挑哪两页、三样东西各要不要钱、停下来时手里到底有什么、中文样稿。
    推荐、单子、状态都照后台的摆；样稿从不替读者勾上，点一次最多发一次。 */
-import { acts, amtText, askSend, at, button, capCheck, el, facts, field, fold, fullText, hint, list, look, lookAll, named, doHere, p, section, showPage, spans, still, tick, wrong } from "./workbench_base.js";
+import { acts, amtText, askSend, at, button, capCheck, el, facts, field, fold, fullText, hint, list, look, lookAll, named, doHere, p, section, showPage, spans, still, tick, wrong, flat } from "./workbench_base.js";
 import { costCell, costSaid, exampleFold, keyGate, lackWords } from "./workbench_open.js";
 import { guardForm } from "./workbench_money.js";
 import { adoptField } from "./workbench_work.js";

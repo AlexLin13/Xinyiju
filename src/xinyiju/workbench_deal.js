@@ -1,7 +1,7 @@
 /* 要读者点头的两处：看过试读以后的那一张单子，和读完全书的正式报价。
    数、条件、码都照后台交回的摆；改了哪一项就带着新值再问一次，问回来以前按不下去。看过哪一张就交哪一张的码。 */
 import { $, acts, adviceTable, amtText, askSend, at, button, capCheck, capRead, capText, cell, choose, doHere, el, exactFold, facts, fail, field, fold, fullText, go, hint, hooks, here, list, look, lookAll, main,
-  named, p, scan, section, short, spans, still, sure, table, talk, tell, tick, unitOf, wrong } from "./workbench_base.js";
+  named, p, scan, section, short, spans, still, sure, table, talk, tell, tick, unitOf, wrong, flat } from "./workbench_base.js";
 import { leaveDraft, openDraft, planWords } from "./workbench_draft.js";
 import { cash, fitView, goesOut, guardForm, guardTotal, guardWords, nano, sound } from "./workbench_money.js";
 import { algorithmFold, costCell, exampleFold, heldForm, keyGate, lackWords, modelList, planFields, sendsList, sendsOn, slowPicker, stepsTable } from "./workbench_open.js";

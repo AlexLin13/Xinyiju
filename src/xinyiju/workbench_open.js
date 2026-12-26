@@ -1,6 +1,6 @@
 /* 翻译新书的第一屏（全在本机，确认发送以前什么都不发）、TXT 两种读法、示例书、模型服务。 */
 import { $, VIEWS, act, acts, amt, amtText, askSend, at, band, button, capCheck, capText, cell, choose, draw, el, fail, facts, field, fold, formatWords, fullText, go, hint, hooks, lib, list,
-  lookAll, main, named, openWindow, p, parts, pretend, section, short, spans, still, sure, table, talk, tell, tick, watchWindow, whole, wrong } from "./workbench_base.js";
+  lookAll, main, named, openWindow, p, parts, pretend, section, short, spans, still, sure, table, talk, tell, tick, watchWindow, whole, wrong, flat } from "./workbench_base.js";
 import { advicePanel, cachePick, renew } from "./workbench_deal.js";
 import { openDraft, planWords } from "./workbench_draft.js";
 import { faultSpot } from "./workbench_fault.js";
