@@ -10,20 +10,24 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
-<p class="band" hidden>模拟服务，不发到外面，不扣钱</p>
+<div class="overhead">
+  <p class="band" hidden>模拟服务，不发到外面，不扣钱</p>
+  <div class="toast" role="status" hidden></div>
+</div>
 <header class="top">
   <h1><button type="button" class="brand" data-go="home"><span class="seal" aria-hidden="true">译</span>新译局</button></h1>
-  <nav aria-label="去哪里">
+  <nav aria-label="主导航">
     <button type="button" data-go="home">书房</button>
     <button type="button" data-go="library">图书馆</button>
-    <button type="button" data-go="connect">服务与钥匙</button>
+    <button type="button" data-go="connect">模型服务</button>
   </nav>
   <button type="button" class="quiet free" data-go="about">免费开源 · 官方下载与源码</button>
-  <input type="search" class="seek" maxlength="200" placeholder="找书名、作者或文件…" aria-label="在书房里找书名、作者或文件">
-  <button type="button" class="go" data-go="new">办一本新书</button>
+  <button type="button" data-go="new">翻译新书</button>
 </header>
+<div class="oops" role="alert" hidden><span></span><button type="button" class="small">收起</button></div>
 <p class="notice" role="status" hidden></p>
 <p class="popup" role="status" hidden></p>
+<div class="seekbar"><input type="search" class="seek" maxlength="200" placeholder="筛选书目：书名、作者或文件…" aria-label="筛选书房书目：书名、作者或文件"></div>
 <main class="main" id="main" tabindex="-1"></main>
 <p class="where"></p>
 <dialog class="viewer" aria-label="原书页">
@@ -32,9 +36,8 @@
     <button type="button" class="prev">上一页</button><button type="button" class="next">下一页</button><button type="button" class="close">关闭</button></div>
   <div class="viewer-body" tabindex="0"></div>
 </dialog>
-<dialog class="ask" aria-labelledby="ask-words"><p id="ask-words"></p>
-  <div class="acts"><button type="button" class="yes go"></button><button type="button" class="no">先不</button></div></dialog>
-<div class="toast" role="status" hidden></div>
+<dialog class="ask" aria-labelledby="ask-title"><h3 id="ask-title"></h3><div class="ask-body"></div>
+  <div class="acts"><button type="button" class="yes go"></button><button type="button" class="no">取消</button></div></dialog>
 <p class="hear" aria-live="polite"></p>
 <noscript>这个页面要开着浏览器的脚本才能用。</noscript>
 </body>
