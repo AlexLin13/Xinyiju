@@ -2270,11 +2270,24 @@ class BookDispatcher:
             decision, new = decisions.record(conn, decisions.REISSUE, attempt, token, detail)
             if decision.used_for is not None:
                 raise commission.StaleConfirmation("这一条准许已经用过了。什么都没有动")
-            if new:
+            if new or found["choice"] == "kept":  # 留着以后又准许：最后说的算
                 self.store._append_event(conn, order_id=found["order"], attempt_id=attempt, event_type=unanswered.AGREED,
                                          detail=detail, created_at=self._now())
             self._question_answered_in_tx(conn)
         return {**found, "granted": True}
+
+    def keep_waiting(self, attempt: str, token: str) -> dict[str, Any]:
+        """读者说先留着：记下来，不再为这一件提醒。不发，不放额，单子照旧不明、照旧挡着往下办；以后要补发、不补发都行。再点一次不添第二条。"""
+        with self.store.immediate_transaction() as conn:
+            found = self._answer(attempt, token)
+            if found["choice"] == "approved":
+                raise ValueError("这一件你已经准许再付一次了，不能又说先留着。要收回准许请先暂停发送")
+            if found["choice"] != "kept":
+                if "keep_waiting" not in found["actions"]:
+                    raise ValueError(f"现在还不能定这一件：{found['why_not']}")
+                self.store._append_event(conn, order_id=found["order"], attempt_id=attempt, event_type=unanswered.KEPT,
+                                         detail={"reserved": found["reserved"]}, created_at=self._now())
+            return next(i for i in self.uncertain_items() if i["attempt"] == attempt)
 
     def decline_reissue(self, attempt: str, token: str) -> dict[str, Any]:
         """读者不要补发这一件：记没办成，先前占着的照最高的留着。别的件不受牵连。"""
@@ -2371,7 +2384,8 @@ class BookDispatcher:
             selected_conn_name = meta["selected_connector_name"]
             connector = self._get_selected_connector() if reissue_rows or pending_rows else None
             # 查不到结果、又不许盲重发的连接：只有读者对这一个发送号点过“再付一次”的才补发。点继续不算。
-            unasked = [r for r in reissue_rows if decisions.unused(conn, decisions.REISSUE, r["uncertain_attempt_id"]) is None
+            held = set(unanswered.kept(conn)) if reissue_rows else set()  # 准许作废以后又说先留着的，旧准许不能再算数
+            unasked = [r for r in reissue_rows if (r["uncertain_attempt_id"] in held or decisions.unused(conn, decisions.REISSUE, r["uncertain_attempt_id"]) is None)
                        and connector.reissue_question(int(r["uncertain_reserved"]), "") is not None]
             waiting = {r["uncertain_attempt_id"] for r in unasked}
             candidates: list[tuple[sqlite3.Row, str | None, int | None]] = [

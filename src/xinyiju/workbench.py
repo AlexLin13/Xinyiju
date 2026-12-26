@@ -249,7 +249,7 @@ class Desk:
             "name": name, "book_id": status["book_id"], "folder": str(folder), "exists": True, "jobs": jobs,
             "title": status["title"], "working": working, "halted": halted, "stage": status["stage"],
             "state": book_app._state_words(status), "pages": status["pages"], "images": status["images"],
-            "steps": status["steps"], "waiting": status["waiting"], "pulse": pulse, "sent": book_app._sent_words(status), "reissue_asked": status["reissue_asked"], "moved": status["moved"],
+            "steps": status["steps"], "waiting": status["waiting"], "pulse": pulse, "sent": book_app._sent_words(status), "reissue_asked": status["reissue_asked"], "reissue_kept": status["reissue_kept"], "moved": status["moved"],
             "short_of_money": halted and status["staged"] and status["stop_reason"] == "budget_exhausted", "money": {k: v / money.per for k, v in status["money"].items()},
             "account": account, "unknown": unknown, "plan": plan and {k: plan[k] for k in ("default", "processes", "second")},
             "sends_to": plans.sends_to(plan) if plan else [], "format": status["format"], "unit": money.unit,
