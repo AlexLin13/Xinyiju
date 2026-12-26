@@ -208,7 +208,7 @@ const stopCard = (stop, first, unit, i, sign, blocked) => {
   const lay = (x, can, shared = [], whole = null) => {
     now = x;
     const c = x.cap, top = c.will_be;
-    renew(numbers, facts(["预计再用", costCell(x.cost, unit)], ["占整本", shareWords(x.cost, c.spent, whole || (stop === "成书" ? x.cost : null))], ["已批准上限", amtText(c.granted, unit)], ["累计约到", span(x.expected_total, unit)], ["累计上限改为", el("b", {}, amtText(top, unit))], unit === "Token" ? ["金额保护", guardWords(x.money)] : null, guardTotal(x.money),
+    renew(numbers, facts(["预计再用", costCell(x.cost, unit)], ["占整本", shareWords(x.cost, c.spent, whole || (stop === "成书" ? x.cost : null))], ["已批准上限", amtText(c.granted, unit)], ["累计到", span(x.expected_total, unit)], ["累计上限改为", el("b", {}, amtText(top, unit))], unit === "Token" ? ["金额保护", guardWords(x.money)] : null, guardTotal(x.money),
       x.bound ? ["预计累计界", `${amtText(x.bound, unit)}。读完重算要是越过它，就停下问你`] : null), unpriced(x.cost), x.warn.map((w) => p(`${w}。`, { class: "bad" })), top <= c.spent ? p("上限比已用和预留的还少，一项也发不出去。", { class: "bad" }) : null,
       adoptField(c.suggest && c.suggest !== top ? c.suggest : null, unit, box, "已用和预留加这一段的预计，留了余量"), capExact(`exact-${i ? "names" : "book"}`, x, c, unit));
     const own = (x.why_not || []).filter((w) => !shared.includes(w));  // 只归这一个停点的原因
@@ -279,7 +279,7 @@ const trialAndDeal = async (b) => {
     stops.forEach((s, i) => cards[i].lay(x.stops[s], x.can_sign, x.why_not, x.stops["成书"]?.cost));
     for (const k of ["notes", "guide"]) if (x.options) more[k].replaceChildren(`预计${x.options[k].money?.complete ? `多用${x.options[k].money.words}，` : ""}${x.options[k].money?.complete ? x.options[k].words.replace(/^多用 /, "") : x.options[k].words}`);
     const book = x.stops["成书"];
-    parts.replaceChildren(...flat([x.parts.length ? el("div", { class: "threesums" }, x.parts.map((r) => el("div", {}, el("span", {}, `${r.name}还约`), el("b", {}, r.tokens[1] ? `${moneyToo(r)}${span(r.tokens, unit)}` : "不办")))) : null, book ? [book.cost.money?.complete ? lackWords([book.cost]) : null, exampleFold("example-deal", [["办到成书", book.cost], ["只办到定名", x.stops["定名"].cost]])] : null]));
+    parts.replaceChildren(...flat([x.parts.length ? el("div", { class: "threesums" }, x.parts.map((r) => el("div", {}, el("span", {}, `${r.name}还需`), el("b", {}, r.tokens[1] ? `${moneyToo(r)}${span(r.tokens, unit)}` : "不办")))) : null, book ? [book.cost.money?.complete ? lackWords([book.cost]) : null, exampleFold("example-deal", [["办到成书", book.cost], ["只办到定名", x.stops["定名"].cost]])] : null]));
     sends.replaceChildren(el("h4", {}, "接下来会自动发送到"), x.sends_to.length ? sendsList(sendsOn(got, planAsked() || x.plan, x.sends_to)) : p(b.real ? `连接 ${b.connector}，模型 ${first.model}` : "模拟连接，不发到外面。"));
     const names = x.stops["定名"], yes = (on) => (on ? "要" : "不要");
     draft.compare([["办哪些页", token ? spans(x.pages) : pages.value], ...(token ? [["中文书名", title.value.trim() || "没有定"], ["AI 注", yes(notes.box.checked)], ["导读", yes(guide.box.checked)], ["出版事务", front.selectedOptions[0].textContent], ["有缺口的地方", gaps.selectedOptions[0].textContent], ["服务和型号", planWords(planAsked() || x.plan)], ...(x.cache ? [cacheSaid(x)] : [])] : []),
@@ -406,7 +406,7 @@ const quoteSheet = async (b) => {
     if (token) keys.lay(planAsked() || x.plan);
     out.replaceChildren(...flat([goesOut(x.goes_out)]));
     const c = x.cap, top = c.will_be, open = x.ways.length && !x.gaps;
-    renew(numbers, facts(["往下预计再用", costCell(x.cost, unit)], ["占整本", shareWords(x.cost, c.spent, x.cost)], ["已用和预留", amtText(c.spent, unit)], ["累计约到", span(x.expected_total, unit)], ["已批准上限", amtText(c.granted, unit)], ["累计上限改为", el("b", {}, amtText(top, unit))], token ? ["金额保护", guardWords(x.money)] : null, guardTotal(x.money)),
+    renew(numbers, facts(["往下预计再用", costCell(x.cost, unit)], ["占整本", shareWords(x.cost, c.spent, x.cost)], ["已用和预留", amtText(c.spent, unit)], ["累计到", span(x.expected_total, unit)], ["已批准上限", amtText(c.granted, unit)], ["累计上限改为", el("b", {}, amtText(top, unit))], token ? ["金额保护", guardWords(x.money)] : null, guardTotal(x.money)),
       unpriced(x.cost), x.cost.money?.complete ? lackWords([x.cost]) : null, exampleFold("example-quote", [["往下全部", x.cost]]), x.estimate_words.map((w) => hint(`${w}。`)), adoptField(c.suggest && c.suggest !== top ? c.suggest : null, unit, cap, "已用和预留加往下的预计，留了余量"), capExact("exact-quote", x, c, unit));
     for (const t of extra) t.cost.replaceChildren(x.options[t.k]?.words ? `预计${x.options[t.k].money?.complete ? `多用${x.options[t.k].money.words}，${x.options[t.k].words.replace(/^多用 /, "")}` : x.options[t.k].words}` : x.options[t.k] ? `预计多用 ${span([x.options[t.k].low, x.options[t.k].high], unit)}` : "");
     sends.replaceChildren(el("h4", {}, "接下来会自动发送到"), x.sends_to.length ? sendsList(sendsOn(got, planAsked() || x.plan, x.sends_to)) : p(b.real ? `连接 ${b.connector}，模型 ${b.model}` : "模拟连接，不发到外面。"));
