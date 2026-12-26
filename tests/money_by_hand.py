@@ -19,10 +19,16 @@ def up(tokens: int, price: str, times: str = "1") -> int:
     return math.ceil(Fraction(tokens) * Fraction(price) / 1_000_000 * Fraction(times) * 1_000_000_000)
 
 
+def system_of(body: dict[str, Any]) -> str:
+    """说明的字；带缓存断点的写成一块，字还是那些字。"""
+    system = body["system"]
+    return system if isinstance(system, str) else "".join(b["text"] for b in system)
+
+
 def bounds(sent: dict[str, Any]) -> tuple[int, int]:
     """照实收的那一次 Anthropic 请求手算：文字每个字节一个 Token，另加 2048 和每段 64；写回来的照请求里的封顶。"""
     body = json.loads(sent["body"])
-    texts = [body["system"], *(m["content"] for m in body["messages"])]
+    texts = [system_of(body), *(m["content"] for m in body["messages"])]
     return sum(len(t.encode("utf-8")) for t in texts) + 2048 + 64, body["max_tokens"]
 
 

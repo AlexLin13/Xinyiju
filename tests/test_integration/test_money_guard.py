@@ -181,7 +181,7 @@ class WhatCannotBePriced(Guarded):
     def test_every_price_must_be_there(self) -> None:
         for n, key in enumerate(PRICE):
             for value in ("", "0"):
-                connections.set_rates(ANTHROPIC, {**PRICE, key: value})
+                connections.set_rates(ANTHROPIC, {**PRICE, key: value, "source": "合成"})
                 self.refused(self.book(f"缺{n}{value}", default=ANTHROPIC, book_id=f"b{n}{value}"), mg.PRICE_WORDS[key])
         connections.set_rates(OPENAI, PRICE)
         self.refused(self.book("别家", default=OPENAI), "暂不支持金额保护")

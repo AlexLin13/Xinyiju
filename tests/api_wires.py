@@ -148,4 +148,5 @@ def connector(wire: Any, facts: dict[str, dict[str, Any]], *, keys: dict[tuple[s
         found = held.get((f["connection"], f["base"]))
         return Secret(found) if found else None
 
-    return ApiConnector(key=key, services=lambda store: facts, rates=(rates or {}).get, transport=wire)
+    return ApiConnector(key=key, services=lambda store: facts, rates=(rates or {}).get, transport=wire,
+                        known=lambda ref: None)  # 不去读这台电脑上的连接表

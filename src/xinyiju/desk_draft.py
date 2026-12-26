@@ -108,7 +108,7 @@ def _in_force(store: Any, c: dict[str, Any] | None) -> dict[str, Any] | None:
     chosen = (choices.get(cm.THROUGH) or {}).get("选项") or choices
     return {"stage": c["stage"], "stop": choices.get(cm.STOP_AT), "pages": [int(p[1:]) for p in c["pages"]], "cap": store.get_book_meta()["budget_limit_micros"],
             "title": front_desk.reader_title(store), "notes": chosen.get("AI 注"), "guide": chosen.get("导读"), "keep_missing": chosen.get("缺口照做"),
-            "plan": plan and {k: plan[k] for k in ("default", "processes", "second")}}
+            "plan": plan and {**{k: plan[k] for k in ("default", "processes", "second")}, **({"cache": "on" if plan["cache"] else "off"} if "cache" in plan else {})}}
 
 
 # --- 文件 ---
@@ -166,7 +166,7 @@ def _check_shape(key: str, raw: Any) -> None:
     elif not isinstance(raw, dict):
         fine = False
     elif key == "plan":
-        fine = set(raw) <= {"default", "processes", "second"} and app_connect.asked_plan({"plan": raw}) is not None
+        fine = set(raw) <= {"default", "processes", "second", "cache"} and app_connect.asked_plan({"plan": raw}) is not None
     elif key == "caps":
         fine = set(raw) <= {cm.TO_BOOK, cm.TO_NAMES} and all(isinstance(x, str) for x in raw.values())
     else:

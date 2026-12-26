@@ -13,7 +13,7 @@ from typing import Any
 from tests import api_wires as w
 from tests.test_dispatch.test_token_gate import ANTHROPIC, DEEPSEEK, GOOD, OPENAI, UNITS, Ledger, on_the_wire
 from xinyiju import commission as cm
-from xinyiju import decisions
+from xinyiju import connections, decisions
 from xinyiju import plan as plans
 from xinyiju.connector import ConnectorResponse
 from xinyiju.dispatch import BookDispatcher, FaultInjectionConfig, reissue_asked, uncertain_items
@@ -276,7 +276,8 @@ class EveryStep(Ledger):
     def test_no_known_ceiling_no_send(self) -> None:
         store = self.book()
         plan = plans.current(store)
-        plan["services"][OPENAI] = {**plan["services"][OPENAI], "max_output_tokens": None}
+        fact = {**plan["services"][OPENAI], "max_output_tokens": None}
+        plan["services"][OPENAI] = {**fact, "digest": connections.digest(fact)}  # 摘要也照新的写，不然是被摘要拦下的
         self.grant(store, plan)
         wire = w.ApiWire()
         disp = self.dispatcher(store, wire)

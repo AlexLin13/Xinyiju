@@ -57,10 +57,13 @@ def agreed(conn: sqlite3.Connection) -> list[str]:
 
 
 def token(store: Any, attempt_id: str, *, model: str, reserved: int, again: int) -> str:
+    from . import plan
+
     used = int(store.conn.execute("SELECT COUNT(*) FROM decisions WHERE kind = ? AND subject = ? AND used_at IS NOT NULL",
                                   (decisions.REISSUE, attempt_id)).fetchone()[0])  # 准许过、没发成又退回来的：旧码不能再用
-    return commission.token_of({**decisions.identity(store), **commission.stops(store), "单子": decisions.REISSUE,
-                                "发送号": attempt_id, "型号": model, "已占": reserved, "再占": again, **({"用过": used} if used else {}), **money_guard.mark(store)})
+    note = plan.services(store).get(model, {}).get("digest")  # 准许以后又照新价、新资料换过单子的，要对着新的再准许；旧书没有这一项，原来的码不变
+    return commission.token_of({**decisions.identity(store), **commission.stops(store), "单子": decisions.REISSUE, "发送号": attempt_id, "型号": model,
+                                "已占": reserved, "再占": again, **({"资料": note} if note else {}), **({"用过": used} if used else {}), **money_guard.mark(store)})
 
 
 # --- 哪几张单子轮得到发：派工的闸和“继续以前看清单”用同一套筛法 ---
@@ -325,9 +328,10 @@ def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DE
         model = row["model_name"]
         hold, cannot, bound = _again(store, registry, row, link, old)
         if model not in models:  # 过钱那道闸要重读整本账：同一个型号只问头一件，钱够不够往下按合计说
-            dear = money_guard.gate(store, model, link, bound) if link is not None and not cannot else money_guard.Verdict()
+            stale = link.refuses(model) if link is not None and not cannot else ""  # 和真去领活一个次序：先看资料、价、缓存条件变没变，再看钱
+            dear = money_guard.gate(store, model, link, bound) if link is not None and not (cannot or stale) else money_guard.Verdict()
             rates = (guard or {"rates": {}})["rates"].get(model) or (link.rates(model) if link is not None else None)
-            models[model] = rates, "金额保护里剩的钱不够占这一件" if dear.short else dear.why, \
+            models[model] = rates, stale or ("金额保护里剩的钱不够占这一件" if dear.short else dear.why), \
                 dear.detail["cap_nano"] - dear.detail["spent_nano"] - dear.detail["held_nano"] if dear.detail else None
         rates, dear_why, _ = models[model]
         nano = money_guard.worst(rates, bound.input_tokens, bound.output_tokens) if bound is not None and money_guard.full(rates) else None

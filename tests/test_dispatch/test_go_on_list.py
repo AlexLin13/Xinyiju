@@ -12,9 +12,9 @@ from typing import Any
 from tests import api_wires as w
 from tests.test_dispatch import test_pay_again as pay  # 只借它的办法；不直接引入用例类，免得在这里又跑一遍
 from tests.test_dispatch.test_pay_again import one_unit
-from tests.test_dispatch.test_token_gate import ANTHROPIC, Ledger, on_the_wire
+from tests.test_dispatch.test_token_gate import ANTHROPIC, OPENAI, Ledger, on_the_wire
 from xinyiju import commission as cm
-from xinyiju import decisions
+from xinyiju import connections, decisions
 from xinyiju import plan as plans
 from xinyiju.connector import ConnectorResponse
 from xinyiju.dispatch import BookDispatcher, FaultInjectionConfig
@@ -113,6 +113,36 @@ class Listed(Ledger):
         self.assertEqual(disp.go_on_list()["counts"], {"ordinary": 0, "reissue": 1})
         self.go_on(disp)
         self.assertEqual([units_of(s) for s in wire.sent[3:]], ["U0001"])
+
+    def test_a_new_price_is_said_on_the_list(self) -> None:
+        """签单以后调过价：清单就写明会停在哪里，件数是零，旧清单不作数；价改回来，清单也回来。"""
+        connections.set_rates(OPENAI, {"input": "2", "output": "8"})
+        store, disp, wire, old = self.mixed()
+        shown = disp.go_on_list()
+        self.assertEqual((shown["counts"], shown["blocked"]), ({"ordinary": 2, "reissue": 1}, ""))
+        connections.set_rates(OPENAI, {"input": "3", "output": "8"})
+        now = disp.go_on_list()
+        self.assertEqual(now["counts"], {"ordinary": 0, "reissue": 0})
+        self.assertIn("输入价从 2 变成 3", now["blocked"])
+        with self.assertRaises(cm.StaleConfirmation):
+            disp.resume_book(listed=shown["token"])
+        self.go_on(disp)
+        self.assertEqual(len(wire.sent), 3)
+        connections.set_rates(OPENAI, {"input": "2", "output": "8"})
+        self.assertEqual(disp.go_on_list()["blocked"], "")
+
+    def test_a_yes_does_not_carry_over_to_a_new_price(self) -> None:
+        """准许补发以后照新价换过单子：原来的准许作废，要对着新的再准许，光点继续不发它。"""
+        connections.set_rates(OPENAI, {"input": "2", "output": "8"})
+        store, disp, wire, (a,) = self.lost(1)
+        disp.pause_book()
+        self.agree(disp, a)
+        self.assertEqual(self.item(disp, a)["choice"], "approved")
+        connections.set_rates(OPENAI, {"input": "3", "output": "8"})
+        self.grant(store, plans.make(None, store))
+        self.assertEqual((self.item(disp, a)["choice"], disp.go_on_list()["counts"]["reissue"]), ("stale", 0))
+        self.go_on(disp)
+        self.assertEqual(len(wire.sent), 1)
 
     def test_two_windows_and_an_old_code_pay_once(self) -> None:
         store, disp, wire, (a,) = self.lost(1)

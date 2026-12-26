@@ -173,6 +173,7 @@ class Bound:
     input_tokens: int
     output_tokens: int
     cost_micros: int
+    cache: dict[str, Any] | None = None  # 这一件带缓存断点的话，过闸时要一起记下的，见 cache_policy
 
 
 class CannotSend(Exception):
@@ -224,6 +225,10 @@ class ModelConnector(ABC):
     def version(self, model: str) -> dict[str, Any] | None:
         """这个型号照的是哪一版服务资料；没有这一说的交回空。"""
         return None
+
+    def refuses(self, model: str) -> str:
+        """不看是哪一件，这个型号签过的资料现在就不作数的，说为什么；能发是空的。只看，不要钥匙。"""
+        return ""
 
     @abstractmethod
     def query(

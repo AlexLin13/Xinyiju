@@ -30,7 +30,7 @@ REF = "openai/gpt-5.4-2026-03-05"
 
 
 def dispatcher(store: BookStore, fact: dict) -> BookDispatcher:
-    link = ApiConnector(key=lambda _: Secret(w.FAKE_KEY), services=lambda _: {REF: fact}, rates=lambda _: None)
+    link = ApiConnector(key=lambda _: Secret(w.FAKE_KEY), services=lambda _: {REF: fact}, rates=lambda _: None, known=lambda _: None)
     link.bind_book(store)
     return BookDispatcher(store, ConnectorRegistry({"api": link}), config=FoundationConfig(max_in_flight_orders=4))
 

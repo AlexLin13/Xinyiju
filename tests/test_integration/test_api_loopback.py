@@ -25,7 +25,7 @@ class Loopback(unittest.TestCase):
     def run_one(self, which: str, service: OfflineService, name: str) -> list[tuple]:
         suffix = "/v1beta" if which == "gemini" else "/v1"
         f = w.fact(which, base=service.url + suffix, host=f"127.0.0.1:{service.port}")
-        link = ApiConnector(key=lambda _: Secret(w.FAKE_KEY), services=lambda _: {w.ref(f): f}, rates=lambda _: None)
+        link = ApiConnector(key=lambda _: Secret(w.FAKE_KEY), services=lambda _: {w.ref(f): f}, rates=lambda _: None, known=lambda _: None)
         store = BookStore.create_book(self.root / name, book_id="b", title="t", selected_connector_name="api",
                                       selected_model=w.ref(f), budget_limit_micros=10_000_000)
         self.addCleanup(store.close)

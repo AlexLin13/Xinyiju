@@ -347,7 +347,9 @@ def asked_plan(ask: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(given, dict) or not all(isinstance(given.get(k) or "", str) for k in ("default", "second")) \
             or not isinstance(per := given.get("processes") or {}, dict) or not all(isinstance(x, str) for kv in per.items() for x in kv):
         raise _refused("选用哪个型号写得不对。", HTTPStatus.BAD_REQUEST)
-    return {"default": given.get("default") or "", "processes": per, "second": given.get("second") or ""}
+    if (cache := given.get("cache")) not in (None, "on", "off"):
+        raise _refused("用不用缓存写得不对。", HTTPStatus.BAD_REQUEST)
+    return {"default": given.get("default") or "", "processes": per, "second": given.get("second") or "", **({"cache": cache} if cache else {})}
 
 
 def plan_argv(plan: dict[str, Any] | None) -> list[str]:
@@ -355,7 +357,8 @@ def plan_argv(plan: dict[str, Any] | None) -> list[str]:
     if plan is None:
         return []
     per = [f"{k}={v}" for k, v in sorted(plan["processes"].items()) if v]
-    return [f"--型号={plan['default']}", f"--更强型号={plan['second'] or book_app.NO_SECOND}", "--工序型号", *(per or [book_app.NO_PER])]
+    return [f"--型号={plan['default']}", f"--更强型号={plan['second'] or book_app.NO_SECOND}", "--工序型号", *(per or [book_app.NO_PER]),
+            *([f"--缓存={book_app.CACHE_WORDS[plan['cache']]}"] if plan.get("cache") else [])]
 
 
 def usd_words(est: dict[str, Any]) -> str | None:
