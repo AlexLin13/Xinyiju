@@ -1,6 +1,6 @@
-/* 三张单子上没签字的草稿：改一格就存一版，走开、刷新、关掉再开都从上次存下的接着填。
+/* 三张单子上还没确认发送的草稿：改一格就存一版，走开、刷新、关掉再开都从上次存下的接着填。
    存在这台电脑上，由后台按书、按阶段认；这里只管什么时候存、存没存上、两个窗口改得不一样时怎么选。取出来、存下去、恢复默认都不会发送。 */
-import { acts, button, el, fold, fullText, hint, hooks, list, named, p, spans, sure, table, talk, tell } from "./workbench_base.js";
+import { acts, button, el, fold, fullText, hint, hooks, list, named, p, spans, sure, table, talk, tell, wrong } from "./workbench_base.js";
 
 const WAIT = 350;  // 停手这么久才写一次盘
 const clock = (t) => (t ? new Date(t * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
@@ -8,7 +8,7 @@ const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameRows = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => alike(a[k], b[k]));
 const raws = (rows) => Object.fromEntries(Object.entries(rows || {}).map(([k, x]) => [k, x.raw]));
 const yesNo = (v) => (v ? "要" : "不要");
-export const planWords = (v) => (v ? named([v.default || "没有选", ...Object.entries(v.processes || {}).map(([k, x]) => `${k} 用 ${x}`), v.second ? `再看一次用 ${v.second}` : ""].filter(Boolean).join("；")) : "没有另选");
+export const planWords = (v) => (v ? named([v.default || "没有选", ...Object.entries(v.processes || {}).map(([k, x]) => `${k}用 ${x}`), v.second ? `再看一次用 ${v.second}` : "", { on: "使用缓存", off: "不用缓存" }[v.cache]].filter(Boolean).join("；")) : "没有另选");
 const sayRaw = (f, v) => (v === undefined ? "没有另定" : f.say ? f.say(v) : typeof v === "boolean" ? yesNo(v) : f.k === "plan" ? planWords(v) : typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k} ${x || "空着"}`).join("；") : v.trim() ? v : "空着");
 
 let live = null, turns = 0, left = Promise.resolve(null);
@@ -111,50 +111,50 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
   const differing = (a, b) => fields.filter((f) => !alike(a[f.k], b[f.k]));
   const draw = () => {
     if (!bound()) return;
-    line.replaceChildren(`正在改${called}，还没签字。`, { clean: savedAt ? `存好了，${clock(savedAt)}。关掉再开，从这里接着填。` : "还没有改过；改了哪一格都会自动存下，只存在这台电脑。", dirty: "刚改的未存……", saving: "正在存……", failed: "刚改的没有存上。", clash: "刚改的没有存：另一个窗口也在改。" }[mode]);
+    line.replaceChildren(`${called}还没有确认发送。`, { clean: savedAt ? `草稿已保存，${clock(savedAt)}。关闭以后再打开，可以接着填。` : "还没有改动。改动会自动保存成草稿，只存在本机。", dirty: "改动尚未保存……", saving: "正在保存……", failed: "刚改的没有保存成功。", clash: "刚改的没有保存：另一个窗口也在改。" }[mode]);
     line.dataset.mode = broken ? "broken" : mode;
     line.className = ["failed", "clash"].includes(mode) || broken ? "bad" : "hint";
     const rows = [];
-    if (broken) rows.push(p(broken), acts(button("把读不出的那一份挪开（不删），照现在屏幕上的重新存", async () => {
+    if (broken) rows.push(p(broken), acts(button("移开读不出的那一份（不删除），按屏幕上的重新保存", async () => {
       const x = await talk("/do", { action: "drop_draft", stage, broken: true, ...who });
       broken = ""; rev = x.rev; saved = null; mode = "dirty";
       await save();
-      tell(`挪开了，留着叫“${x.kept}”。`);
+      tell(`已移开，保留的文件名是“${x.kept}”。`);
     }, { "data-k": "draft-aside" })));
-    else if (mode === "failed") rows.push(p(why), p("屏幕上填的都还在。存好以前不能签字，免得签的是旧的那一份。"), acts(button("再存一次", () => save(), { class: "go", "data-k": "draft-retry" }),
-      button(saved ? `放弃刚改的，回到 ${clock(savedAt)} 存下的` : "放弃刚改的，回到默认", () => { put(saved || base); mode = "clean"; draw(); relay(); }, { "data-k": "draft-discard" })));
+    else if (mode === "failed") rows.push(p(why), p("屏幕上填的都还在。保存成功以前不能确认发送。"), acts(button("重新保存", () => save(), { class: "go", "data-k": "draft-retry" }),
+      button(saved ? `放弃改动，恢复 ${clock(savedAt)} 保存的` : "放弃改动，恢复默认", () => { put(saved || base); mode = "clean"; draw(); relay(); }, { "data-k": "draft-discard" })));
     else if (mode === "clash" && theirs) {
       const other = theirs.fields ? raws(theirs.fields) : first, mine = now(), off = differing(mine, other);
-      rows.push(p(theirs.fields ? `另一个窗口在 ${clock(theirs.saved_at)} 存过这一张。两边不一样的：` : "另一个窗口把这一张恢复成默认，或者已经签掉了。两边不一样的："),
-        off.length ? table(["哪一格", "这个窗口", "另一个窗口"], off.map((f) => [f.name, sayRaw(f, mine[f.k]), sayRaw(f, other[f.k])])) : p("填的都一样。"), p("选定以前不能签字。"),
-        acts(button("用这个窗口的", () => { const kept = saved || {}, rows = now(); rev = theirs.rev; theirs = null; mode = "dirty"; return save({ unsure: stale.map((x) => x.field).filter((k) => alike(rows[k], kept[k])) }); }, { "data-k": "draft-mine" }), button("用另一个窗口的", () => take(theirs), { "data-k": "draft-theirs" })));
-    } else if (stale.length) rows.push(p(el("b", {}, "先前填的有几样要重新确认：")), list(stale.map((x) => named(x.words))), p("现在仍摆着你原来填的，没有换成默认。看过、改好以后再点。"),
-      acts(button("看过了，这几样照现在屏幕上的算", () => save({ confirm: stale.map((x) => x.field) }), { "data-k": "draft-confirm" })));
+      rows.push(p(theirs.fields ? `另一个窗口在 ${clock(theirs.saved_at)} 保存过这张报价的草稿。两边不同的：` : "另一个窗口已把这张报价恢复默认，或者已经确认发送。两边不同的："),
+        off.length ? table(["项目", "这个窗口", "另一个窗口"], off.map((f) => [f.name, sayRaw(f, mine[f.k]), sayRaw(f, other[f.k])])) : p("填写的内容相同。"), p("选定以前不能确认发送。"),
+        acts(button("使用这个窗口的", () => { const kept = saved || {}, rows = now(); rev = theirs.rev; theirs = null; mode = "dirty"; return save({ unsure: stale.map((x) => x.field).filter((k) => alike(rows[k], kept[k])) }); }, { "data-k": "draft-mine" }), button("使用另一个窗口的", () => take(theirs), { "data-k": "draft-theirs" })));
+    } else if (stale.length) rows.push(p(el("b", {}, "先前填写的几项需要重新确认：")), list(stale.map((x) => named(x.words))), p("现在显示的仍是你原来填的，没有换成默认。请看过、改好以后再确认。"),
+      acts(button("已看过，这几项按屏幕上的确认", () => save({ confirm: stale.map((x) => x.field) }), { "data-k": "draft-confirm" })));
     trouble.replaceChildren(...(rows.length ? [el("div", { class: "tellme" }, rows)] : []));
     quiet();
   };
-  const reset = button("恢复默认……", () => {
+  const reset = button("恢复默认…", (me) => {
     const off = differing(now(), first);
-    if (!off.length) { tell("现在摆的就是默认。"); return; }
-    undo.replaceChildren(el("div", { class: "inset" }, p(`只恢复${called}，别的单子和已经签的都不动，也不发送。要变的是：`), table(["哪一格", "现在", "恢复成"], off.map((f) => [f.name, sayRaw(f, now()[f.k]), sayRaw(f, first[f.k])])),
-      acts(button("就恢复这几样", async () => {
+    if (!off.length) { wrong(me, "现在显示的就是默认值，没有要恢复的。"); return; }
+    undo.replaceChildren(el("div", { class: "inset" }, p(`只恢复${called}，其他报价和已经确认的都不变，也不发送。会变的是：`), table(["项目", "现在", "恢复成"], off.map((f) => [f.name, sayRaw(f, now()[f.k]), sayRaw(f, first[f.k])])),
+      acts(button("确认恢复", async () => {
         if (busy) await busy;
         clearTimeout(timer);
-        try { const x = await talk("/do", { action: "drop_draft", stage, rev, ...who }); take({ rev: x.rev, saved_at: null, fields: null }); again.replaceChildren(); undo.replaceChildren(); tell("恢复成默认了，什么都没有发。"); }
+        try { const x = await talk("/do", { action: "drop_draft", stage, rev, ...who }); take({ rev: x.rev, saved_at: null, fields: null }); again.replaceChildren(); undo.replaceChildren(); tell("已恢复默认，没有发送任何内容。"); }
         catch (e) { if (!e.theirs) throw e; meet(e.theirs); draw(); }
-      }, { "data-k": "draft-reset-yes" }), button("不恢复", () => undo.replaceChildren(), { "data-k": "draft-reset-no" }))));
+      }, { "data-k": "draft-reset-yes" }), button("取消", () => undo.replaceChildren(), { "data-k": "draft-reset-no" }))));
   }, { class: "quiet", "data-k": "draft-reset" });
 
-  /* 现在生效的委托、上次看的单子、这张草稿，三样差在哪 */
-  const force = () => { const n = got.now; return n ? { "办哪些页": spans(n.pages || []), "中文书名": n.title || "没有定", "AI 注": n.notes === null || n.notes === undefined ? "这一段没有涉及" : yesNo(n.notes), "导读": n.guide === null || n.guide === undefined ? "这一段没有涉及" : yesNo(n.guide), "服务和型号": n.plan ? planWords(n.plan) : "", "Token 上限": Number.isFinite(n.cap) ? fullText(n.cap, "Token") : "" } : {}; };
+  /* 现在生效的确认、上次看的报价、这张草稿，三样差在哪 */
+  const force = () => { const n = got.now; return n ? { "办哪些页": spans(n.pages || []), "中文书名": n.title || "没有定", "AI 注": n.notes === null || n.notes === undefined ? "这一步没有涉及" : yesNo(n.notes), "导读": n.guide === null || n.guide === undefined ? "这一步没有涉及" : yesNo(n.guide), "服务和模型": n.plan ? planWords(n.plan) : "", "服务和型号": n.plan ? planWords(n.plan) : "", "Token 上限": Number.isFinite(n.cap) ? fullText(n.cap, "Token") : "" } : {}; };
   let was = got.seen?.rows ? { at: got.seen.at, rows: Object.fromEntries(got.seen.rows) } : null;
   const compare = (rows) => {
     const held = force(), here_ = Object.fromEntries(rows);
     was ||= { at: null, rows: here_ };
     const moved = rows.filter(([k, v]) => k in was.rows && was.rows[k] !== v), off = rows.filter(([k, v]) => (held[k] && held[k] !== v) || (k in was.rows && was.rows[k] !== v));
-    diff.replaceChildren(...(off.length ? [moved.length ? p([el("b", {}, was.at ? `和你 ${clock(was.at)} 看的那张比，变了：` : "和刚打开时的那张比，变了："), moved.map(([k]) => k).join("、"), "。先前那张的同意不作数，要照这一张重新点。"]) : null,
-      fold("draft-diff", `和${got.now ? "现在生效的委托、" : ""}上次看的单子差在哪（${off.length} 处）`, table(["哪一项", ...(got.now ? ["现在生效的委托"] : []), "上次看的单子", "这张草稿"], off.map(([k, v]) => [k, ...(got.now ? [held[k] || ""] : []), was.rows[k] ?? "", v])),
-        hint(got.now ? "改草稿不动现在生效的委托，已经发出去的也不受影响；点了同意，才换成这一张。" : "还没有生效的委托，点了同意才有。"))].filter(Boolean) : []));
+    diff.replaceChildren(...(off.length ? [moved.length ? p([el("b", {}, was.at ? `和 ${clock(was.at)} 看过的报价相比，变了：` : "和刚打开时的报价相比，变了："), moved.map(([k]) => k).join("、"), "。先前那张报价作废，请按这一张重新确认。"]) : null,
+      fold("draft-diff", `与${got.now ? "现在生效的确认、" : ""}上次看过的报价对比（${off.length} 处不同）`, table(["项目", ...(got.now ? ["现在生效的"] : []), "上次看过的报价", "这张草稿"], off.map(([k, v]) => [k, ...(got.now ? [held[k] || ""] : []), was.rows[k] ?? "", v])),
+        hint(got.now ? "修改草稿不影响现在生效的确认，也不影响已经发出的请求；确认发送以后才换成这一张。" : "还没有生效的确认，确认发送以后才有。"))].filter(Boolean) : []));
     seen(rows);
   };
 
@@ -171,7 +171,7 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
       const back = fields.filter((f) => f.k in from && !alike(from[f.k], first[f.k]));
       if (back.length) put({ ...first, ...from });
       if (!saved) base = now();
-      if (back.length && !orphan) again.replaceChildren(p([el("b", {}, got.fields ? "接着上次没签完的：" : `照${got.carried.words}摆：`), back.map((f) => `${f.name} ${sayRaw(f, from[f.k])}`).join("；"), "。只是照原样摆回来，什么都没有发。"], { class: "tellme" }));
+      if (back.length && !orphan) again.replaceChildren(p([el("b", {}, got.fields ? "接着上次没有确认的：" : `沿用${got.carried.words}：`), back.map((f) => `${f.name} ${sayRaw(f, from[f.k])}`).join("；"), "。只是恢复原来填写的内容，没有发送。"], { class: "tellme" }));
       if (orphan) { mode = "dirty"; timer = setTimeout(save, WAIT); }
       draw();
       return back.length > 0 || Boolean(got.fields);
@@ -182,9 +182,9 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
     orphan: () => ({ id, rows: now() }),
     forget: () => { given = true; },
     dropped: () => given,
-    /* 现在为什么还不能签；能签是空的 */
-    why: () => (broken ? "先前的草稿读不出来，先在上面定怎么办。" : mode === "failed" ? "刚改的没有存上，先在上面再存一次，或者放弃。" : mode === "clash" ? "两个窗口改得不一样，先在上面选用哪一边。" : mode !== "clean" ? "刚改的正在存，存好就能点。" : stale.length ? "先前填的有几样要重新确认，在上面。" : Object.keys(bad).length ? `${nameOf(Object.keys(bad)[0])}：${Object.values(bad)[0]}。` : ""),
-    /* 签字：先存妥，带着这一版的号去；没有办成就回头看是不是别处改过 */
+    /* 现在为什么还不能确认；能确认是空的 */
+    why: () => (broken ? "先前的草稿读不出来，请先在上面选择怎么处理。" : mode === "failed" ? "刚改的没有保存成功，请先在上面重新保存，或者放弃改动。" : mode === "clash" ? "两个窗口改得不一样，请先在上面选用哪一边。" : mode !== "clean" ? "正在保存改动，保存好就能确认。" : stale.length ? "先前填写的几项需要重新确认，在上面。" : Object.keys(bad).length ? `${nameOf(Object.keys(bad)[0])}：${Object.values(bad)[0]}。` : ""),
+    /* 确认发送：先存妥，带着这一版的号去；没有办成就回头看是不是别处改过 */
     sign: async (send) => {
       if (!await settle()) return null;
       const done = await send({ draft_rev: rev });
@@ -204,7 +204,7 @@ hooks.unsaved = () => Boolean(live) && ["dirty", "saving", "failed", "clash"].in
 hooks.keepDraft = async () => {
   const was = live;
   if (!was || await was.settle()) return true;
-  const leave = await sure(was.mode() === "clash" ? "这张单子两个窗口改得不一样，还没选用哪一边。\n\n走开就丢掉这个窗口里刚改的，留下另一个窗口存的那一份。" : "这张单子上刚改的没有存上。\n\n留在这里可以再存一次；走开就丢掉刚改的，下次打开是上次存好的那一份。", "丢掉刚改的，走开");
+  const leave = await sure(was.mode() === "clash" ? "这张报价在两个窗口里改得不一样，还没有选用哪一边。\n\n离开会放弃这个窗口的改动，保留另一个窗口保存的那一份。" : "这张报价的改动没有保存成功。\n\n留在这里可以重新保存；离开会放弃改动，下次打开是上次保存的内容。", "放弃改动并离开");
   if (leave) was.forget();
   return leave;
 };
