@@ -11,31 +11,37 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from tests import f_book_runs as f
 from tests.test_dispatch.test_stop_and_redo import state_of
 from tests.test_integration import test_unanswered_desk
 from xinyiju import app_deal, book_app, credentials, desk_host, workbench
-from xinyiju.storage import BookStore, ProcessSessionLock
+from xinyiju.storage import ProcessSessionLock
 
 STOPS = "SELECT COUNT(*) FROM order_events WHERE event_type = 'book_stopped'"
 MONEY = "SELECT attempt_id, outcome, accounting_state, reserved_max_cost_micros, actual_cost_micros FROM send_attempts ORDER BY rowid"
 META = "SELECT run_state, stop_reason, budget_limit_micros, selected_model FROM book_meta"
 REFUSED = (book_app.HALTED, book_app.UNCONFIRMED)
+# 照字面写，不从产品里取：这样同一份文件能原样放到没修过的源码上跑，看它败在哪里
+HANDED, LOCKS = "XINYIJU_START_STOPS", ".locks/session_start_*.lock"
 
 
 class Held:
     """工作台起了、还没跑到拿书锁的一条命令。待启动锁由它拿着，跑完才放，和真的 Job 一样。"""
 
-    def __init__(self, action: str, argv: list[str], secret=None, *, start: book_app.Start | None = None) -> None:
+    def __init__(self, action: str, argv: list[str], secret=None, *, start: Any = None) -> None:
         self.action, self.argv, self.start, self.running, self.code, self.said = action, argv, start, True, None, ""
 
     def facts(self) -> dict:
         return {"id": 0, "action": self.action, "running": self.running, "code": self.code, "said": self.said, "why": ""}
 
+    def handed(self) -> dict[str, str]:
+        return {HANDED: "" if self.start is None else str(self.start.stops)}
+
     def let_go(self) -> int:
-        with mock.patch.dict(os.environ, {book_app.START_STOPS: "" if self.start is None else str(self.start.stops)}):
+        with mock.patch.dict(os.environ, self.handed()):
             self.code, self.said = f.command(*self.argv)
         self.over()
         return self.code
@@ -65,6 +71,12 @@ class StoppedBook(test_unanswered_desk.TestDeskAndCommand):
         self.do("go_on", list=self.token, **more)
         return self.desk.jobs["混"][-1]
 
+    def approve(self) -> None:
+        """准许补发一件：这以后只要开了工，对面就一定会多收到一件。"""
+        item = self.ask("unknown")["items"][0]
+        self.do("reissue", attempt=item["attempt"], token=item["token"])
+        self.assertEqual(self.ask("go_on_list")["counts"]["reissue"], 1)
+
     def at_the_door(self, *argv, first=None) -> tuple[int, str]:
         """直接敲的命令，停在拿书锁的门口，first 办完再放它进去。"""
         real, inside = book_app._writing, []
@@ -86,35 +98,39 @@ class StoppedBook(test_unanswered_desk.TestDeskAndCommand):
 
 class TestStopBeforeTheLock(StoppedBook):
     def test_a_with_a_list(self) -> None:
+        self.approve()
         money, meta, ((stops,),) = f.rows(self.book_dir, MONEY), f.rows(self.book_dir, META), f.rows(self.book_dir, STOPS)
         held = self.go()
         self.tell("停止", self.book_dir, code=3)
         self.assertEqual(f.rows(self.book_dir, STOPS), [(stops + 1,)])
         self.tell("停止", self.book_dir, code=3)  # 那条命令还停在门口：已经替它记过一笔，不再添
         self.assertEqual(f.rows(self.book_dir, STOPS), [(stops + 1,)])
-        self.assertEqual(held.let_go(), book_app.UNCONFIRMED, held.said)
+        code = held.let_go()
         self.nothing_went()
+        self.assertEqual(code, book_app.UNCONFIRMED, held.said)
         self.tell("继续", self.book_dir, "--清单", self.token, code=book_app.UNCONFIRMED)  # 那张旧清单，再点也不认
         self.nothing_went()
         self.assertEqual((f.rows(self.book_dir, MONEY), f.rows(self.book_dir, META)), (money, meta))
 
     def test_a_raising_the_cap_at_the_same_time(self) -> None:
+        self.approve()
         meta, shown = f.rows(self.book_dir, META), self.ask("go_on_list", cap="4M")["token"]
         self.do("go_on", list=shown, cap="4M")
         held = self.desk.jobs["混"][-1]
         self.tell("停止", self.book_dir, code=3)
-        self.assertEqual(held.let_go(), book_app.UNCONFIRMED, held.said)
+        code = held.let_go()
         self.nothing_went()
-        self.assertEqual(f.rows(self.book_dir, META), meta)
+        self.assertEqual((code, f.rows(self.book_dir, META)), (book_app.UNCONFIRMED, meta), held.said)
 
     def test_a_without_a_list(self) -> None:
         """命令行不带清单直接继续的，也听拿锁以前叫的停；连着要加的上限一样不动。"""
         meta = f.rows(self.book_dir, META)
         for more in ((), ("--上限", "4M")):
             with self.subTest(more):
+                self.approve()  # 上一轮停过，准许作废了，重新点一次
                 code, said = self.at_the_door("继续", self.book_dir, *more)
-                self.assertEqual((code, "点了停止" in said), (book_app.HALTED, True), said)
                 self.nothing_went()
+                self.assertEqual((code, "点了停止" in said), (book_app.HALTED, True), said)
         self.assertEqual(f.rows(self.book_dir, META), meta)
 
     def test_a_in_real_processes(self) -> None:
@@ -123,7 +139,7 @@ class TestStopBeforeTheLock(StoppedBook):
         home, script = {**os.environ, "PYTHONIOENCODING": "utf-8"}, [sys.executable, str(book_app.REPO_ROOT / "scripts" / "book.py")]
         opts = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "cwd": book_app.REPO_ROOT}
         going = subprocess.Popen([*script, *held.argv, credentials.PIPE_FLAG], stdin=subprocess.PIPE,
-                                 env={**home, book_app.START_STOPS: str(held.start.stops)}, **opts)
+                                 env={**home, **held.handed()}, **opts)
         self.addCleanup(going.stdout.close)
         self.addCleanup(going.kill)
         stopping = subprocess.run([*script, "停止", str(self.book_dir)], stdin=subprocess.DEVNULL, env=home, timeout=180, **opts)
@@ -172,14 +188,13 @@ class TestStopBeforeTheLock(StoppedBook):
         self.nothing_went()
 
     def test_c_an_approved_one_is_not_paid_for(self) -> None:
-        item = self.ask("unknown")["items"][0]
-        self.do("reissue", attempt=item["attempt"], token=item["token"])
-        self.assertEqual(self.ask("go_on_list")["counts"]["reissue"], 1)
+        self.approve()
         money, account = f.rows(self.book_dir, MONEY), self.ask("account")["uncertain"]
         held = self.go()
         self.tell("停止", self.book_dir, code=3)
-        self.assertEqual(held.let_go(), book_app.UNCONFIRMED, held.said)
+        code = held.let_go()
         self.nothing_went()
+        self.assertEqual(code, book_app.UNCONFIRMED, held.said)
         self.assertEqual((f.rows(self.book_dir, MONEY), self.ask("account")["uncertain"]), (money, account))  # 占额不放也不结
         self.assertEqual(self.ask("go_on_list")["counts"]["reissue"], 0)  # 停过以后，那一次点头不算了
 
@@ -197,11 +212,11 @@ class TestStopBeforeTheLock(StoppedBook):
             self.tell("停止", self.book_dir, code=3)
         app_deal.stop_here(self.desk, self.book_dir, {})
         self.assertEqual((everything(), self.ask("go_on_list")["token"]), (before, token))  # 看过的清单也还认
-        self.assertEqual(list((self.book_dir / BookStore.LOCKS_DIRNAME).glob(f"session_{book_app.START_LOCK}*")), [])
+        self.assertEqual(list(self.book_dir.glob(LOCKS)), [])
 
     def test_d_an_empty_shell_is_swept_up(self) -> None:
         """进程没了、锁文件还在的：不当它要开工，顺手清掉，不添停止。"""
-        shell = self.book_dir / BookStore.LOCKS_DIRNAME / f"session_{book_app.START_LOCK}1_dead.lock"
+        shell = self.book_dir / LOCKS.replace("*", "1_dead")
         shell.write_bytes(b"1".ljust(32, b"\0") + b"0;")
         stops = f.rows(self.book_dir, STOPS)
         self.tell("停止", self.book_dir, code=3)
@@ -211,8 +226,7 @@ class TestStopBeforeTheLock(StoppedBook):
         held = self.go()
         self.tell("停止", self.book_dir, code=3)
         self.assertEqual(held.let_go(), book_app.UNCONFIRMED)
-        item = self.ask("unknown")["items"][0]
-        self.do("reissue", attempt=item["attempt"], token=item["token"])
+        self.approve()
         fresh = self.ask("go_on_list")
         self.assertNotEqual(fresh["token"], self.token)
         self.do("go_on", list=fresh["token"])
@@ -223,26 +237,22 @@ class TestStopBeforeTheLock(StoppedBook):
 
     def test_f_one_already_on_its_way_is_let_finish(self) -> None:
         """第一件真发出去、对方正要回的时候叫停：这一件照收照记，后面一件不发。"""
-        item = self.ask("unknown")["items"][0]
-        self.do("reissue", attempt=item["attempt"], token=item["token"])
+        self.approve()
         ((stops,),), before = f.rows(self.book_dir, STOPS), {r[0] for r in f.rows(self.book_dir, MONEY)}
-        real, on_the_way = book_app.BookDispatcher.stop_book, []
+        on_the_way = []
+
+        def leave(seconds: float) -> None:
+            raise KeyboardInterrupt  # 停止记下就行，不在这里等收完：那一件正等着这边回话
 
         def trouble(request):
             if not on_the_way:  # 对方已经收到这一件，还没回话
                 on_the_way.append(request)
-                store = book_app._open(self.book_dir, holding_lock=False)
-                try:
-                    other = book_app.BookDispatcher(store, book_app.ConnectorRegistry())
-                    real(other)
-                    other.close()
-                finally:
-                    store.close(do_checkpoint=False)
+                on_the_way.append(f.command("停止", self.book_dir, seams=book_app.Seams(sleep=leave)))
             return None
 
         self.trouble = trouble
         self.tell("继续", self.book_dir, "--同时", 1, "--清单", self.ask("go_on_list")["token"], code=3)
-        self.assertEqual((len(on_the_way), state_of(self.book_dir), len(self.service.received)), (1, "stopped", self.sent + 1))
+        self.assertEqual((on_the_way[1][0], state_of(self.book_dir), len(self.service.received)), (book_app.HALTED, "stopped", self.sent + 1), on_the_way[1])
         self.assertEqual(f.rows(self.book_dir, STOPS), [(stops + 1,)])
         new = [r for r in f.rows(self.book_dir, MONEY) if r[0] not in before]
         self.assertEqual([(r[1], r[2]) for r in new], [("processed", "settled")])
