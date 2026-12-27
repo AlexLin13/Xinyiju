@@ -226,8 +226,7 @@ figure.seg .text { text-align: center; font-size: .85em; }
 #hits small { display: block; color: var(--soft); }
 #hits mark { background: var(--mark); color: inherit; }
 .kind { margin: 1em 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--round); }
-.kind > label { display: flex; gap: 8px; font-weight: bold; }
-.kind > label input { min-height: 0; }
+.kind legend { padding: 0 4px; font-weight: bold; }
 .kind p, .kind ul { margin: .4em 0 0; font-size: 15px; }
 .kind ul { padding-left: 1.3em; }
 

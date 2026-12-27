@@ -20,7 +20,7 @@ class TestDeskAndCommand(base.ApiBookCase):
         super().setUp()
         self.book_dir = self.shelf / "混"
         self.trouble = lambda r: "503" if r.process_name in ("seam_observe", "transcribe") else None
-        self.tell("委托", self.pdf, self.book_dir, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 2, code=3)
+        self.tell("委托", self.pdf, self.book_dir, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 2, "--批处理", "都即时", code=3)
         self.trouble = lambda r: None
         self.desk = workbench.Desk(workbench.Shelf(self.shelf))
         self.started: list[list[str]] = []
@@ -74,7 +74,7 @@ class TestDeskAndCommand(base.ApiBookCase):
         self.assertEqual(self.do("go_on", list=going["token"])["job"], self.desk.look("混")["jobs"][-1]["id"])
         self.assertIn("--清单", self.started[-1])
         self.assertIn(going["token"], self.started[-1])
-        self.assertIn("不一样了", self.tell("继续", self.book_dir, "--清单", "0" * 12, code=5))
+        self.assertIn("清单已经变化", self.tell("继续", self.book_dir, "--清单", "0" * 12, code=5))
         self.assertEqual(len(self.service.received), sent)
         self.tell("继续", self.book_dir, "--清单", going["token"], code=3)
         gone = [json.loads(json.loads(r["body"])["messages"][0]["content"][0]["text"].split("\n")[1])["units"][0]["unit_id"] for r in self.service.received[sent:]]
@@ -127,7 +127,7 @@ class TestDeskAndCommand(base.ApiBookCase):
             self.state(run_state)
             told = self.do("reissue", attempt=item["attempt"], token=item["token"])
             self.assertEqual((told["started"], told["sends"], self.started), (False, "on_go_on", []), run_state)
-            self.assertIn("现在没有发", told["words"])
+            self.assertIn("尚未发送", told["words"])
             seen = self.desk.look("混")
             self.assertEqual((seen["can"]["go_on"], [c["choice"] for c in seen["unknown"]].count("approved")), (True, items.index(item) + 1))
             self.assertIn("decline_reissue", next(i for i in seen["unknown"] if i["attempt"] == item["attempt"])["actions"])
@@ -172,7 +172,7 @@ class TestDeskAndCommand(base.ApiBookCase):
         before, sent = f.rows(self.book_dir, traces), len(self.service.received)
         shown = self.tell(*look, code=0)
         self.assertEqual((f.rows(self.book_dir, traces), len(self.service.received)), (before, sent))
-        self.assertIn("你准许过的补发 1 件", shown)
+        self.assertIn("已批准的补发 1 件", shown)
         self.assertIn(one["attempt"], shown)
         old = f.spoken_args(shown.splitlines()[-1])
         self.do("reissue", attempt=two["attempt"], token=two["token"])
@@ -222,7 +222,7 @@ class TestDeskAndCommand(base.ApiBookCase):
         one, two, *_ = self.ask("unknown")["items"]
         with mock.patch.object(app_ledger, "_going", side_effect=ValueError("读不出")):
             told = self.do("reissue", attempt=one["attempt"], token=one["token"])
-        self.assertEqual((told["going"], told["words"][:4]), (None, "记下了，"))
+        self.assertEqual((told["going"], told["words"][:4]), (None, "已批准，"))
         self.assertEqual(f.rows(self.book_dir, "SELECT subject FROM decisions WHERE kind = '补发'"), [(one["attempt"],)])
         told = self.do("reissue", attempt=two["attempt"], token=two["token"])
         self.assertEqual(told["going"]["counts"]["reissue"], 2)
@@ -244,6 +244,45 @@ class TestDeskAndCommand(base.ApiBookCase):
         self.assertEqual((cap(), len(self.service.received)), (was, sent))
         self.tell("继续", self.book_dir, "--上限", "4M", "--清单", shown["token"], code=3)
         self.assertEqual(cap(), 4_000_000)
+
+    def test_a_stop_after_the_cap_was_read_leaves_the_cap_alone(self) -> None:
+        """清单头一遍核过了，解开停办以前又有人叫停：清单作废，上限一起不动，一件不发。带不带清单都一样。"""
+        self.tell("停止", self.book_dir, code=3)
+        one = self.ask("unknown")["items"][0]
+        cap, real, sent = "SELECT budget_limit_micros FROM book_meta", book_app._App.connect, len(self.service.received)
+        was = f.rows(self.book_dir, cap)
+
+        def late(app, *args, **more):
+            made = real(app, *args, **more)
+            stop_elsewhere(self.book_dir)
+            return made
+
+        for listed, code in ((True, 5), (False, 3)):
+            one = next(i for i in self.ask("unknown")["items"] if i["attempt"] == one["attempt"])
+            self.do("reissue", attempt=one["attempt"], token=one["token"])  # 只要开了工，对面就一定会多收到一件
+            more = ("--清单", self.ask("go_on_list", cap="4M")["token"]) if listed else ()
+            with self.subTest(listed), mock.patch.object(book_app._App, "connect", late):
+                got, said = f.command("继续", self.book_dir, "--上限", "4M", *more)
+                self.assertEqual((got, f.rows(self.book_dir, cap), len(self.service.received)), (code, was, sent), said)
+                self.assertNotIn("上限提高到", said)
+                self.assertEqual(state_of(self.book_dir), "stopped")
+
+    def test_strict_mode_does_not_go_without_a_list(self) -> None:
+        """严格模式：继续不带清单，不办，一件不发，账和书一个字不动；照它说的先看、再带上清单，就办得成。"""
+        self.tell("停止", self.book_dir, code=3)
+        one = self.ask("unknown")["items"][0]
+        self.do("reissue", attempt=one["attempt"], token=one["token"])  # 有一件等着：放过去就一定会多收到
+        everything = lambda: [f.rows(self.book_dir, f"SELECT * FROM {t}") for t in ("order_events", "send_attempts", "work_orders", "decisions", "book_meta")]
+        before, sent = everything(), len(self.service.received)
+        with mock.patch.dict("os.environ", {"XINYIJU_STRICT": "1"}):
+            for more in ((), ("--上限", "4M"), ("--同时", 2), ("--不补发", one["attempt"])):
+                with self.subTest(more):
+                    code, said = f.command("继续", self.book_dir, *more)
+                    self.assertEqual((code, len(self.service.received), everything()), (2, sent, before), said)
+                    self.assertIn("--看", said)
+            look = f.spoken_args(said.splitlines()[-1])
+            self.tell(*f.spoken_args(self.tell(*look, code=0).splitlines()[-1]), code=3)
+        self.assertGreater(len(self.service.received), sent)
 
     def test_nothing_private_goes_out_with_the_details(self) -> None:
         shown = json.dumps([self.ask("unknown"), self.ask("go_on_list"), self.desk.look("混")["unknown"]], ensure_ascii=False)

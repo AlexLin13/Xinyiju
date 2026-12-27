@@ -286,7 +286,7 @@ class NoLongerThatBook(ReviseBook):
         self.assertIsNone(self.disp.claim_next_attempt())
         (item,) = self.disp.uncertain_items()
         self.assertEqual((item["can_reissue"], item["granted"], "reissue" in item["actions"], self.sent_since()), (False, False, False, ["fx_C0001"]))
-        self.assertIn("书又改过了", item["why_not"])
+        self.assertIn("书又改过", item["why_not"])
         self.assertEqual(self.disp.go_on_list()["counts"]["reissue"], 0)
         with self.assertRaises(ValueError):
             self.disp.grant_reissue(item["attempt"], item["token"])

@@ -150,13 +150,13 @@ def _said(store: Any) -> tuple[str, bool]:
         return "", False
     reason, was = why
     if was["machine"] != _machine():
-        return "这本书是从别的电脑来的，看不到旧处，分不出是搬来的还是拷来的一份", False
+        return "这本书来自别的电脑，看不到原位置，不能确定是移动还是拷贝", False
     there = still_there(was["folder"], store.get_book_meta()["book_id"])
     if reason == "接管过":
-        return (f"这本书已经改在 {was['folder']} 接着办了，这里的是先前那一份。两处不能都办，不然各花各的钱，上限等于翻倍" if there else
-                f"这本书改在 {was['folder']} 接着办过，现在看不到那一份；这里的是先前的，后来办的都不在里面。要是那一份还在别处，两处不能都办"), there
-    return (f"这是拷来的一份：旧处 {was['folder']} 还在，书号一样。两处不能都办，不然各花各的钱，上限等于翻倍" if there else
-            f"这本书换了地方，像是搬来的：旧处 {was['folder']} 现在看不到它。要是另外还留着一份，两处不能都办"), there
+        return (f"这本书已经改在 {was['folder']} 办理，这里是先前的一份。两处不能都办，否则会各自计费，上限等于翻倍" if there else
+                f"这本书改在 {was['folder']} 办理过，现在看不到那一份；这里是先前的一份，不含后来的进度。如果那一份还在别处，两处不能都办"), there
+    return (f"这是一份拷贝：原位置 {was['folder']} 还在，书号相同。两处不能都办，否则会各自计费，上限等于翻倍" if there else
+            f"这本书换了位置，可能是移动过来的：原位置 {was['folder']} 现在看不到它。如果另外还留有一份，两处不能都办"), there
 
 
 def words(store: Any) -> str:
@@ -167,8 +167,8 @@ def words(store: Any) -> str:
         return str(exc)
     if not said:
         return ""
-    free = "看进度、看书不用确认；自己动手改书、出网页也要先确认" if there else "看进度、自己动手改书、出网页不用确认"
-    return f"{said}。还没有花钱，也没有发。先由你确认旧处不再办、就在这里接着办；{free}"
+    free = "看进度、阅读不用确认；自己修改译文、生成阅读版也要先确认" if there else "看进度、自己修改译文、生成阅读版不用确认"
+    return f"{said}。还没有发送，也没有产生费用。请先确认原位置不再办理、在这里继续；{free}"
 
 
 def not_here(store: Any) -> str:

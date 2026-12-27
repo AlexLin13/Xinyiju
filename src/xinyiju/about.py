@@ -56,7 +56,7 @@ def facts() -> dict[str, Any]:
             raise ValueError
         problem = ""
     except (OSError, ValueError):
-        told, problem = {}, "记着版本和地址的 about.json 读不出来，所以下面少了版本和下载地址。"
+        told, problem = {}, "about.json 读不出来，缺少版本和下载地址。"
     said = {k: v.strip() if isinstance(v := told.get(k), str) else "" for k in ("name", "version", "tag", "official", "source", "copyright")}
     official, source = _address(said["official"]).rstrip("/"), _address(said["source"])
     return {**said, "name": said["name"] or "新译局", "official": official, "source": source,
@@ -73,9 +73,9 @@ def text(which: Any) -> dict[str, str] | None:
     try:
         got["text"] = path.read_text(encoding="utf-8-sig", errors="replace")  # 程序包里的带 BOM，换行照 Windows
     except FileNotFoundError:
-        got["why"] = f"没有找到这份文件。它本该是{where}，可能漏了拷，或者被删掉了。请重新取一份完整的程序。"
+        got["why"] = f"没有找到这份文件。它应当是{where}。请重新下载完整的程序。"
     except OSError:
-        got["why"] = f"这份文件在，但是读不出来：{where}。"
+        got["why"] = f"这份文件读不出来：{where}。"
     if not got["text"].strip() and not got["why"]:
         got["why"] = f"这份文件是空的：{where}。"
     return got

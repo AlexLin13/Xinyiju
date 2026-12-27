@@ -52,16 +52,16 @@ namespace Xinyiju2.Shell
             string home = Path.Combine(folder, Settings), note = Path.Combine(home, Note);
             if (File.Exists(note)) return home;  // 用过的，接着用
             if (Within(folder, everyday) || Within(everyday, folder))
-                throw new Refused("这里是平时那一套放设置的地方，不能拿来当独立环境。请另选一个空文件夹。\n" + folder);
+                throw new Refused("这里是平时存放设置的位置，不能用作独立环境。请另选一个空文件夹。\n" + folder);
             if (File.Exists(folder) || (Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length > 0))
-                throw new Refused("这个文件夹里已经有别的东西，没有动它。请选一个空文件夹，或者以前用过的那一套独立环境。\n" + folder);
+                throw new Refused("这个文件夹里已经有别的文件，没有改动。请选一个空文件夹，或者以前用过的独立环境。\n" + folder);
             string shelf = asked.Shelf ?? Path.Combine(folder, Books);
             Directory.CreateDirectory(home);
             Directory.CreateDirectory(shelf);
             var told = new Dictionary<string, object> {
                 { "格式", Format },
                 { "书架", asked.Shelf ?? @"..\" + Books },  // 相对的：整个文件夹搬走也找得到
-                { "说明", "这个文件夹是一套独立的新译局环境：设置、书架、窗口里的浏览器状态都在这里，和平时用的分开。程序不会自动删它，用完文件都留着；不要了，自己删掉整个文件夹。" },
+                { "说明", "这个文件夹是一套独立的新译局环境：设置、书架、窗口里的浏览器状态都在这里，与平时的分开。程序不会自动删除它；不再使用时，删除整个文件夹。" },
             };
             File.WriteAllText(note, new JavaScriptSerializer().Serialize(told), new UTF8Encoding(false));
             return home;

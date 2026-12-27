@@ -50,9 +50,9 @@ class TestCommandsAndKills(unittest.TestCase):
         quote = self.code(self.tell("报价", self.book, "--缺页", "照做", code=0))
         first = ("确认报价", self.book, "--码", quote, "--缺页", "照做", *more)
         self.tell(*first, code=f.EXIT_KILLED, kill_at="n_plan")
-        # 依次：问完要查什么；统筹交来还没入账；派写注前；一组注入账到一半、到最后一步；派导读前、复审前、落笔前；网页写到一半
-        for point in ("after_one_send_completed", "after_response_persist_before_apply", "n_write", "during_apply_after_partial_artifacts",
-                      "during_apply_after_settle_before_commit", "n_guide", "n_audit", "n_land", "web_staged"):
+        # 依次：问完要查什么；统筹交来还没入账；派写注前、连着派导读前；一组注入账到一半、到最后一步；复审前、落笔前；网页写到一半
+        for point in ("after_one_send_completed", "after_response_persist_before_apply", "n_write", "n_guide", "during_apply_after_partial_artifacts",
+                      "during_apply_after_settle_before_commit", "n_audit", "n_land", "web_staged"):
             self.tell("继续", self.book, *more, code=f.EXIT_KILLED, kill_at=point)
         self.assertNotIn("办到哪一步：办完了", self.tell("进度", self.book, *more, code=0))
         self.tell("继续", self.book, *more, code=0)

@@ -156,7 +156,7 @@ class PayAgain(Ledger):
         store, disp, wire, (first,) = self.lost(1, cap=need)
         shown = self.item(disp, first)
         self.assertEqual((shown["can_reissue"], shown["can_decline"]), (False, True))
-        self.assertIn("得先加上限", shown["why_not"])
+        self.assertIn("请先提高上限", shown["why_not"])
         with self.assertRaises(ValueError):
             disp.grant_reissue(first, shown["token"])
         self.go_on(disp)

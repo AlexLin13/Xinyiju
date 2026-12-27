@@ -23,11 +23,11 @@ from . import book_app, intake
 USAGE: dict[str, str] = {}
 ACTIONS: dict[str, Callable[[Any, argparse.Namespace], int]] = {}
 
-NOT_SENT = "这一步全在这台电脑上做，还没有发送任何请求，也没有花钱；书架上没有留下半本书。"
-AGAIN = "在这里再试一次：还是这一份，只在本机重排，不联网，不花钱。"
-RESTART = "还是不行，就退出新译局，回到平常用的 Windows 桌面，双击“新译局.exe”重新打开，再选一次。"
-AS_PDF = ("手里只有这一份、又一直排不出来，可以用别的软件把它转成 PDF 再选进来。转换不保证无损："
-          "分页、目录、注释的跳转、字体和排版都可能变，转好先从头翻一遍再办。")
+NOT_SENT = "这一步在本机进行，还没有发送任何请求，也没有产生费用；书架上没有留下未完成的书。"
+AGAIN = "点“重试导入”，在本机重新排版，不联网，不产生费用。"
+RESTART = "仍然不行的，退出新译局，回到平常用的 Windows 桌面重新打开，再选一次。"
+AS_PDF = ("一直排不出来的，可以用别的软件转成 PDF 再选。转换不保证无损："
+          "分页、目录、注释的跳转、字体和排版都可能变，请从头核对一遍再办。")
 _NO_PAGES = ("txt", "docx", "epub")  # 没有固定页面、要在本机排版的几种
 
 
@@ -60,7 +60,7 @@ def diagnosis(paths: Sequence[Path], exc: BaseException, times: int) -> str:
         ("网页组件", fault.runtime or "没有问到" if fault else "没有用到"), ("系统", platform.platform()), ("开在哪块桌面", _desktop()),
         ("外面指定了网页数据目录", yes(os.environ.get("WEBVIEW2_USER_DATA_FOLDER"))), ("外面另加了网页参数", yes(os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"))),
         ("临时目录", f"{'有' if not temp.isascii() else '没有'}中文，{'有' if ' ' in temp else '没有'}空格，剩 {_free(temp)}"), ("第几次", str(times)), ("发出的请求", "0")]
-    return "\n".join(["新译局本机导入诊断（不含书名、路径、正文和钥匙）", *(f"{k}：{v}" for k, v in rows)])
+    return "\n".join(["新译局本机导入诊断（不含书名、路径、正文和密钥）", *(f"{k}：{v}" for k, v in rows)])
 
 
 def _build() -> str:
@@ -108,7 +108,7 @@ def _mine(desk: Any, ask: dict[str, Any]) -> dict[str, Any]:
 
     held = getattr(desk, "source_fault", None)
     if not held or ask.get("id") != held["card"]["id"]:
-        raise Refused("这张错误卡已经不是最新的了，请重新选一次原件。", HTTPStatus.CONFLICT)
+        raise Refused("这张错误卡已经不是最新的，请重新选择原件。", HTTPStatus.CONFLICT)
     return held
 
 
@@ -124,7 +124,7 @@ def _retry(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any
 
     held = _mine(desk, ask)
     if desk.window is not None and desk.window.facts()["open"]:
-        raise Refused("选文件的小窗还开着，请先在那边选好或者关掉。")
+        raise Refused("选择文件的窗口已打开，请先在那里选好或者关闭。")
     said = app_connect._take(desk, held["paths"], held.get("encoding", ""))
     return {"ok": getattr(desk, "source_fault", None) is None, "said": said}
 

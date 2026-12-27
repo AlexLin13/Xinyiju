@@ -39,10 +39,10 @@ class TestEveryMoment(NoteBook):
         """先收着的：没有委托、没有底本、上限是零。照按页估，不说授权不够；型号都没选过的也给得出话。"""
         self.held()
         got = self.told()
-        self.assertIn("现在只能按页估", got["words"])
-        self.assertEqual((got["rows"][0]["what"], got["rows"][0]["basis"], got["ok_until"], got["short_of_money"]), ("识书", "照每页大约多少字估的", "成书", []))
+        self.assertIn("现在按页估算", got["words"])
+        self.assertEqual((got["rows"][0]["what"], got["rows"][0]["basis"], got["ok_until"], got["short_of_money"]), ("识书", "按每页大约多少字估算", "成书", []))
         self.assertEqual((self.told(pages=3)["rows"][5]["where"], got["rows"][5]["where"]), ("整本 3 页", "整本 8 页"))
-        self.assertIn("还没有选服务和模型", self.told(None)["words"])
+        self.assertIn("还没有选择服务和模型", self.told(None)["words"])
 
     def test_the_desk_asks_about_a_book_put_aside(self) -> None:
         """工作台问的就是这一句：带着派单和页，交回能写成网页的内容；页写过头照样拒。"""
@@ -58,7 +58,7 @@ class TestEveryMoment(NoteBook):
     def test_from_the_first_look_to_the_notes(self) -> None:
         self.staged(sample="海港小书")
         self.real()
-        self.assertEqual((self.told()["rows"][0]["what"], self.told()["rows"][0]["basis"]), ("识书", "照每页大约多少字估的"))
+        self.assertEqual((self.told()["rows"][0]["what"], self.told()["rows"][0]["basis"]), ("识书", "按每页大约多少字估算"))
 
         self.setUp()
         self.staged(sample="海港小书")
@@ -74,7 +74,7 @@ class TestEveryMoment(NoteBook):
         self.assertEqual(got["rows"][0]["where"][:3], "从 U")
         less = self.told({**PLAN, "services": {"c/o": preset(max_output_tokens=9_000)}})  # 翻译一批少说留 16384
         self.assertEqual((less["ok_until"], less["blocked"][0]["what"], less["blocked"][0]["kind"], less["blocked"][0]["stops"]), ("定名", "翻译", "输出", True))
-        self.assertIn("底本和译名表都留着", less["words"])
+        self.assertIn("底本、译名表和译好的段都保留", less["words"])
 
         self.setUp()
         self.open_noted()
@@ -92,7 +92,7 @@ class TestEveryMoment(NoteBook):
         self.store.conn.execute("UPDATE book_meta SET budget_limit_micros = ?", (cm.committed_micros(self.store) + 1_000,))
         got = self.told()
         self.assertEqual((got["blocked"], bool(got["short_of_money"])), ([], True))
-        self.assertIn("装不下是两回事", got["words"])
+        self.assertIn("上限不够预留", got["words"])
 
 
 if __name__ == "__main__":

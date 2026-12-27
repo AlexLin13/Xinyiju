@@ -22,7 +22,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from . import app_connect, connections, credentials, front_desk, pricing, sources
+from . import app_connect, batches, connections, credentials, front_desk, pricing, sources
 from . import commission as cm
 from . import d_draft as d
 from .storage import changing_json, read_json
@@ -110,7 +110,8 @@ def _in_force(store: Any, c: dict[str, Any] | None) -> dict[str, Any] | None:
     chosen = (choices.get(cm.THROUGH) or {}).get("选项") or choices
     return {"stage": c["stage"], "stop": choices.get(cm.STOP_AT), "pages": [int(p[1:]) for p in c["pages"]], "cap": store.get_book_meta()["budget_limit_micros"],
             "title": front_desk.reader_title(store), "notes": chosen.get("AI 注"), "guide": chosen.get("导读"), "keep_missing": chosen.get("缺口照做"),
-            "plan": plan and {**{k: plan[k] for k in ("default", "processes", "second")}, **({"cache": "on" if plan["cache"] else "off"} if "cache" in plan else {})}}
+            "plan": plan and {**{k: plan[k] for k in ("default", "processes", "second")}, **({"cache": "on" if plan["cache"] else "off"} if "cache" in plan else {}),
+                              **({batches.FIELD: plan[batches.FIELD]} if batches.FIELD in plan else {})}}
 
 
 # --- 文件 ---
@@ -132,7 +133,7 @@ def _load(path: Path) -> dict[str, Any]:
                     raise ValueError("没有写明照的事实")
         return told
     except Exception as exc:  # noqa: BLE001 - 坏成什么样都一样说
-        raise _refused(f"先前存的草稿读不出来（{FOLDER}/{path.name}）。没有动它，也没有当成没填过。要接着填，得先把读不出的那一份挪开。", broken=True) from exc
+        raise _refused(f"先前存的草稿读不出来（{FOLDER}/{path.name}），没有改动它。要继续填写，请先把它移开。", broken=True) from exc
 
 
 def _changing(spot: _Spot, work: Callable[[dict[str, Any]], Any]) -> Any:
@@ -141,12 +142,12 @@ def _changing(spot: _Spot, work: Callable[[dict[str, Any]], Any]) -> Any:
         with changing_json(spot.path, lambda: _load(spot.path)) as told:
             return work(told)
     except OSError as exc:
-        raise _refused(f"草稿没有存下来：这台电脑的设置夹写不进（{exc.strerror or type(exc).__name__}）。") from exc
+        raise _refused(f"草稿没有存下来：设置文件夹不能写入（{exc.strerror or type(exc).__name__}）。") from exc
 
 
 def _stage(ask: dict[str, Any]) -> str:
     if (stage := ask.get("stage")) not in STAGES:
-        raise _refused("没有说是哪一张单子的草稿。", HTTPStatus.BAD_REQUEST)
+        raise _refused("没有指明是哪一张报价的草稿。", HTTPStatus.BAD_REQUEST)
     return stage
 
 
@@ -168,7 +169,7 @@ def _check_shape(key: str, raw: Any) -> None:
     elif not isinstance(raw, dict):
         fine = False
     elif key == "plan":
-        fine = set(raw) <= {"default", "processes", "second", "cache"} and app_connect.asked_plan({"plan": raw}) is not None
+        fine = set(raw) <= {"default", "processes", "second", "cache", batches.FIELD} and app_connect.asked_plan({"plan": raw}) is not None
     elif key == "caps":
         fine = set(raw) <= {cm.TO_BOOK, cm.TO_NAMES} and all(isinstance(x, str) for x in raw.values())
     else:
@@ -177,7 +178,7 @@ def _check_shape(key: str, raw: Any) -> None:
     if not fine or len(text) > _WIDEST:
         raise _refused(f"“{NAMES[key]}”这一格的样子不对，没有存。", HTTPStatus.BAD_REQUEST)
     if credentials._IN_TEXT.search(text):
-        raise _refused(f"“{NAMES[key]}”这一格里像是一个 API 密钥，没有存。密钥只在另开的小窗里填。", HTTPStatus.BAD_REQUEST)
+        raise _refused(f"“{NAMES[key]}”这一格里像是一个 API 密钥，没有存。密钥只在另开的窗口里填写。", HTTPStatus.BAD_REQUEST)
 
 
 def _pages(spot: _Spot, raw: str) -> list[int] | None:
@@ -239,7 +240,7 @@ def _value(spot: _Spot, stage: str, key: str, raw: Any) -> Any:
         if len(text) > 200 or any(ord(c) < 32 for c in text):
             raise ValueError("书名写在一行里，最多 200 个字")
         if not text and spot.title and stage != OPENING:
-            raise ValueError(f"书名先前已经定成“{spot.title}”，留空不会变回没定；要换就写新的")
+            raise ValueError(f"书名先前已经定为“{spot.title}”，不能清空；要换请填写新的")
     elif key == "gaps" and text not in ("", "照做", "重读"):
         raise ValueError("只能选“照做”或者“重读”")
     elif key == "stop" and text not in ("", cm.TO_TRIAL, cm.TO_NAMES, cm.TO_BOOK):
@@ -276,14 +277,14 @@ def _stale(spot: _Spot, key: str, row: dict[str, Any]) -> str:
     """这一格存过以后，它照的事实变了没有；变了的说一句为什么。"""
     was, now, name = row["seen"], _seen(spot, key, row["raw"]), NAMES[key]
     if was.get("source") != now["source"]:
-        return f"{name}：原件换过了，这是照先前那一份填的"
+        return f"{name}：原件换过，这是按先前那一份填写的"
     if was.get("step") != now["step"]:
-        return f"{name}：书已经办到另一张单子，这是照先前那一张填的"
+        return f"{name}：书已经办到另一张报价，这是按先前那一张填写的"
     if was.get("service") != now.get("service"):
         gone = [ref for ref in _refs(row["raw"]) if connections.fact(ref) is None]
-        return f"{name}：{'、'.join(gone)} 已经不在这台电脑的连接表里" if gone else f"{name}：选用的模型，说明在存草稿以后改过"
+        return f"{name}：{'、'.join(gone)} 已经不在本机的连接里" if gone else f"{name}：选用的模型，资料在保存草稿以后改过"
     if was.get("unsure"):
-        return f"{name}：原件、单子或者服务变过，还没有重新确认"
+        return f"{name}：原件、报价或服务变过，还没有重新确认"
     return ""
 
 
@@ -361,7 +362,7 @@ def look_draft(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str,
 def _same_rev(spot: _Spot, stage: str, told: dict[str, Any], rev: Any) -> dict[str, Any]:
     rec = _record(told, stage)
     if type(rev) is not int or rev != rec["rev"]:
-        raise _refused("另一个窗口改过这一张的草稿，没有拿这边的盖过去。", theirs=_view(spot, stage, told))
+        raise _refused("另一个窗口改过这张报价的草稿，这边的没有保存。", theirs=_view(spot, stage, told))
     return rec
 
 
@@ -412,16 +413,16 @@ def _set_aside(spot: _Spot) -> dict[str, Any]:
             try:
                 os.replace(path, aside)
             except OSError as exc:
-                raise _refused("读不出的那一份挪不动，没有动它。") from exc
+                raise _refused("读不出的草稿不能移开，没有改动。") from exc
             return {"rev": _record(_load(spot.path), OPENING)["rev"] if path != spot.path else 0, "saved_at": None, "kept": aside.name}
-    raise _refused("草稿现在读得出，没有挪。请重新打开这张单子。")
+    raise _refused("草稿现在可以读取，没有移开。请重新打开这张报价。")
 
 
 def note_sheet(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
     """记下读者照这一版草稿看过的那张单子上的几个数，下回打开好说哪里变了。没有草稿的不记。"""
     stage, rows = _stage(ask), ask.get("rows")
     if not isinstance(rows, list) or len(rows) > 40 or not all(isinstance(r, list) and len(r) == 2 and all(isinstance(x, str) and len(x) <= 400 for x in r) for r in rows):
-        raise _refused("单子的样子不对，没有记。", HTTPStatus.BAD_REQUEST)
+        raise _refused("报价的格式不对，没有记录。", HTTPStatus.BAD_REQUEST)
     spot = _spot(desk, folder, ask)
 
     def work(told: dict[str, Any]) -> dict[str, Any]:
@@ -487,13 +488,13 @@ def signing(desk: Any, folder: Path | None, ask: dict[str, Any], go: Callable[[]
         if rev is None and rows is None:
             return
         if type(rev) is not int or rev != rec["rev"]:
-            raise _refused("这张单子的草稿在别处改过了，或者这一页是旧的。请看过现在的再点。没有发送。", theirs=_view(spot, stage, told))
+            raise _refused("这张报价的草稿在别处改过，或者这一页是旧的。请核对现在的再确认。没有发送。", theirs=_view(spot, stage, told))
         if rows is None:
             return
         if stale := _view(spot, stage, told)["stale"]:
             raise _refused(f"草稿里有几样要重新确认：{'；'.join(x['words'] for x in stale)}。没有发送。", stale=stale)
         if off := _off(spot, stage, rows, ask):
-            raise _refused(f"要签的和存下的草稿对不上：{'、'.join(off)}。请看过现在的单子再点。没有发送。")
+            raise _refused(f"要确认的和保存的草稿不同：{'、'.join(off)}。请核对现在的报价再确认。没有发送。")
         rec["signed"] = {"rev": rec["rev"], "at": time.time(), "token": ask.get("token") or "",
                          **({"folder": ask["folder"].strip()} if folder is None and isinstance(ask.get("folder"), str) else {})}
 

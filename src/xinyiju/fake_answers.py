@@ -56,7 +56,6 @@ class AnswerBook:
     pdf: bytes
     pdf_sha256: str
     data: dict[str, Any]
-    only_resume: bool = False  # 换下来的旧样书：只供先前开了没办完的书接着办，不再开新的
 
     def reply(self, request: ConnectorRequest) -> str:
         answer = getattr(self, f"_{request.process_name}", None)
@@ -392,12 +391,11 @@ def load_answers(folder: Path) -> dict[str, AnswerBook]:
     base = Path(folder)
     try:
         index = json.loads((base / INDEX_NAME).read_text(encoding="utf-8"))
-        retired = index.get("续办", [])
-        books = [(json.loads((base / name).read_text(encoding="utf-8")), name in retired) for name in [*index["样书"], *retired]]
+        books = [json.loads((base / name).read_text(encoding="utf-8")) for name in index["样书"]]
     except (OSError, ValueError, KeyError) as exc:
         raise CatalogError(f"分阶段样书的回件册读不出来：{exc}") from exc
     out = {}
-    for book, only_resume in books:
+    for book in books:
         files = {}
         for name, entry in book["文件"].items():
             files[name] = json.loads(_read_checked(base, entry, f"文件“{name}”").decode("utf-8"))
@@ -407,7 +405,7 @@ def load_answers(folder: Path) -> dict[str, AnswerBook]:
             _need(hashlib.sha256(pdf).hexdigest() == book["PDF"]["sha256"], f"现造的样书和登记的校验值不符：{book['名称']}")
         else:
             pdf = _read_checked(base, book["PDF"], "样书原件")
-        found = AnswerBook(book["名称"], pdf, hashlib.sha256(pdf).hexdigest(), data, only_resume)
+        found = AnswerBook(book["名称"], pdf, hashlib.sha256(pdf).hexdigest(), data)
         _need(found.pdf_sha256 not in out, f"样书登记重了：{book['名称']}")
         out[found.pdf_sha256] = found
     if (path := base / EDIT_ANSWERS).is_file():

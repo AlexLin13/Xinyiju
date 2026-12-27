@@ -13,11 +13,11 @@ from unittest import mock
 
 from tests.h_books import StagedBook
 from tests.helpers import make_temp_dir, own_settings, rmtree_safe
-from tests import old_price
-from tests.x_deepseek import FakeWire, connector
+from tests import api_wires as w
 from xinyiju import commission as cm
 from xinyiju import d_draft as d
-from xinyiju import app_connect, connections, credentials, deepseek, desk_host, front_desk, intake, native_windows, page_images, pick, pricing, workbench
+from xinyiju import api_connector, app_connect, connections, credentials, deepseek, desk_host, front_desk, intake, native_windows, page_images, pick, pricing, workbench
+from xinyiju import plan as plans
 from xinyiju.connector import ConnectorRegistry
 from xinyiju.dispatch import BookDispatcher
 from xinyiju.registry import WorkUnit
@@ -112,7 +112,7 @@ class TestRealBookOnTheDesk(DeskCase):
         # 没查过钥匙的不当成能用，不替他选；填过钥匙的那家才先填上
         self.assertEqual(seen["default_plan"]["default"], "")
         self.addCleanup(credentials.hold, "deepseek", None)
-        credentials.hold("deepseek", credentials.check("sk" + "-fakemark0123456789abcdef"))
+        credentials.hold("deepseek", credentials.check("sk" + "-fakemarkNOTREAL0123456789abcdef"))
         self.assertEqual(self.desk.ask({"what": "connections"})["default_plan"]["default"], "deepseek/deepseek-flash")
         plan = {"default": "anthropic/claude-sonnet-5-6", "processes": {"translate": "deepseek/deepseek-v4-pro"}, "second": ""}
         ask = {"what": "opening_deal", "pdf": seen["picked"]["id"], "trial": 1, "pages": "1-3", "cap": "2M", "plan": plan}
@@ -206,17 +206,18 @@ class TestRealBookOnTheDesk(DeskCase):
             with self.subTest(text):
                 (self.assertIn if words else self.assertEqual)(words, pick.folder_fault(text))
 
-    def test_yuan_and_the_question_about_resending(self) -> None:
-        old_price.install(self)
-        store = BookStore.create_book(self.root / "真", book_id="b", title="真", selected_connector_name="deepseek",
-                                      selected_model="deepseek-flash", budget_limit_micros=2_500_000)
+    def test_a_real_book_and_the_question_about_resending(self) -> None:
+        ref = "deepseek/deepseek-flash"
+        store = BookStore.create_book(self.root / "真", book_id="b", title="真", selected_connector_name="api",
+                                      selected_model=ref, budget_limit_micros=2_500_000)
         self.addCleanup(store.close)
-        with d.writing(store) as w:
-            cm.grant(w, front_desk.early_commission(["p1"], 1, "deepseek-flash", 2_500_000))
+        with d.writing(store) as writer:
+            cm.grant(writer, front_desk.early_commission(["p1"], 1, ref, 2_500_000, plan=plans.make({"default": ref, "processes": {}})))
         now = [1_800_000_000.0]
-        link = connector(FakeWire(TimeoutError()))
+        link = api_connector.ApiConnector(key=lambda _: credentials.check(w.FAKE_KEY, "deepseek"), services=plans.services,
+                                          rates=lambda _: None, transport=w.ApiWire(TimeoutError()), known=lambda _: None)
         link.bind_book(store)
-        disp = BookDispatcher(store, ConnectorRegistry({"deepseek": link}), clock=lambda: now[0])
+        disp = BookDispatcher(store, ConnectorRegistry({"api": link}), clock=lambda: now[0])
         self.addCleanup(disp.close)
         disp.create_work_order(order_id="sc_book", round_no=31, process_name="scout", units=[WorkUnit("book")], max_cost_micros=1,
                                step_materials={"step1": {"pages_shown": [{"page_id": "p1", "image": "图"}], "all_pages": ["p1"], "reader_title": ""}})
@@ -225,12 +226,15 @@ class TestRealBookOnTheDesk(DeskCase):
         now[0] += 1000
         runner.run_until_idle()
         seen = self.desk.look("真")
-        self.assertEqual((seen["currency"], seen["real"], seen["connector"], seen["ledger_notice"], seen["reissue_asked"]), ("元", True, "deepseek", "", 1))
-        self.assertEqual(seen["money"]["budget_limit_micros"], 2.5)
-        self.assertRegex(seen["state"], "没有自动重发；钱先按最高的 0\\.\\d+ 元记着.*不补发")
+        self.assertEqual((seen["currency"], seen["real"], seen["connector"], seen["ledger_notice"], seen["reissue_asked"]), ("Token", True, "api", "", 1))
+        self.assertEqual(seen["money"]["budget_limit_micros"], 2_500_000)
+        self.assertRegex(seen["state"], "没有自动重发；用量先按最高的 \\d+ 个 Token 记着.*不再补发")
         self.assertTrue(seen["can"]["go_on"])
-        self.desk.do({"action": "go_on", "book": "真", "no_reissue": True})
-        self.assertEqual(self.started[-1][2:], ["--不补发"])
+        with self.assertRaisesRegex(workbench.Refused, "先查看继续清单"):
+            self.desk.do({"action": "go_on", "book": "真", "no_reissue": True})
+        listed = self.desk.ask({"what": "go_on_list", "book": "真"})["token"]
+        self.desk.do({"action": "go_on", "book": "真", "no_reissue": True, "list": listed})
+        self.assertEqual(self.started[-1][2:], ["--不补发", "--清单", listed])
 
         # 外壳上算“等你决定”；工作台看得到逐件和账，点头只记这一件，再点一次不添第二条
         self.assertEqual([(b["kind"], b["state"]) for b in desk_host.status(self.desk)], [("your_turn", "有 1 件未收到有效响应，等你逐件决定")])
@@ -239,8 +243,8 @@ class TestRealBookOnTheDesk(DeskCase):
             self.assertEqual((item["order"], item["can_reissue"], item["again"] == item["reserved"]), ("sc_book", True, True), item["why_not"])
             seen = self.desk.ask({"what": "account", "book": "真"})
             self.assertEqual((seen["unit"], seen["used"], seen["uncertain"], seen["committed"], len(seen["items"])),
-                             ("元", 0, item["reserved"], item["reserved"], 1))
-            self.assertEqual(self.desk.do({"action": "keep_waiting", "book": "真", "attempt": item["attempt"], "token": item["token"]})["words"][:3], "先留着")
+                             ("Token", 0, item["reserved"], item["reserved"], 1))
+            self.assertEqual(self.desk.do({"action": "keep_waiting", "book": "真", "attempt": item["attempt"], "token": item["token"]})["words"][:3], "已暂留")
             for token, words in (("000000000000", "对不上"), (None, "确认码不对")):
                 with self.assertRaisesRegex(workbench.Refused, words):
                     self.desk.do({"action": "reissue", "book": "真", "attempt": item["attempt"], "token": token})
@@ -264,38 +268,24 @@ class TestRealBookOnTheDesk(DeskCase):
 
 
 class TestPricing(unittest.TestCase):
-    def setUp(self) -> None:
-        old_price.install(self)
-
     def test_numbers_and_capacity(self) -> None:
         self.assertEqual([pricing.FAKE.words(n) for n in (0, 1500, 10_000_000)], ["0", "1.5", "10000"])
-        self.assertEqual([old_price.YUAN.words(n) for n in (0, 1, 3_250_000, 10_000_000)], ["0 元", "0.000001 元", "3.25 元", "10 元"])
-        self.assertEqual(old_price.YUAN.micros("0.1"), 100_000)
+        self.assertEqual([pricing.TOKEN.words(n) for n in (0, 1500)], ["0 Token", "1,500 Token"])
+        self.assertEqual(pricing.TOKEN.micros("800K"), 800_000)
         with self.assertRaises(ValueError):
             pricing.FAKE.micros("1.5")
-        store = mock.Mock()
-        store.get_book_meta.return_value = {"selected_connector_name": "deepseek", "selected_model": "deepseek-flash"}
-        self.assertIsNone(pricing.capacity_problem(store, "overview", [], {"draft_segments": ["x" * 1000]}))
-        self.assertIn("多了约", pricing.capacity_problem(store, "overview", [], {"draft_segments": ["长" * 1_000_000]}))
-        self.assertIn("不能看图", pricing.capacity_problem(store, "transcribe", [], {}, images=1, model="deepseek-v4-pro"))
+        flash, pro = w.fact("deepseek"), w.fact("deepseek", model="deepseek-v4-pro", sees_images=False, image_tokens=None)
+        self.assertIsNone(api_connector.capacity_problem(flash, "overview", [], {"draft_segments": ["x" * 1000]}))
+        self.assertIn("多了约", api_connector.capacity_problem(flash, "overview", [], {"draft_segments": ["长" * 1_000_000]}))
+        self.assertIn("不能看图", api_connector.capacity_problem(pro, "transcribe", [], {}, images=1))
         # 材料本身装得下，加上照题数要留给回件的就装不下：预先核用的是发的时候那一个数
         many = {"candidates": ["长" * 550] * 1500}
         self.assertLess(deepseek.fit_tokens(json.dumps(many, ensure_ascii=False)) + 8192, 1_000_000)
-        self.assertIn("多了约", pricing.capacity_problem(store, "note_plan", [], many))
-        self.assertIn("写不下", pricing.capacity_problem(store, "note_plan", [], {"candidates": [{}] * 9000}))
-        store.get_book_meta.return_value["selected_connector_name"] = "fake_front"
+        self.assertIn("多了约", api_connector.capacity_problem(flash, "note_plan", [], many))
+        self.assertIn("写不下", api_connector.capacity_problem(flash, "note_plan", [], {"candidates": [{}] * 9000}))
+        store = mock.Mock()
+        store.get_book_meta.return_value = {"selected_connector_name": "fake_front", "selected_model": "fake-m1"}
         self.assertIsNone(pricing.capacity_problem(store, "overview", [], many))
-
-    def test_what_a_book_may_cost_before_it_is_opened(self) -> None:
-        small, big = (old_price.before_opening("deepseek-flash", n, 2, 100_000) for n in (4, 300))
-        # 四页真书从头办到网页，55 件，空闲价实花 0.156 元；高峰价约一倍。粗估要落在那附近，不能差出几倍
-        self.assertTrue(0.156 < small["whole"]["likely"] < 0.9, small["whole"])
-        self.assertTrue(small["early"]["likely"] < small["early"]["most"])
-        self.assertGreater(big["whole"]["likely"], 30 * small["whole"]["likely"])
-        self.assertAlmostEqual(big["early"]["likely"], small["early"]["likely"], delta=0.02)  # 前期只看试读几页，不跟着全书长
-        said = "\n".join(big["words"])
-        for words in ("试读 2 页", "300 页全书", "很粗", "只知道页数", "估算，不是厂家实扣", "你写的上限是 0.1 元，比前期最坏的数低"):
-            self.assertIn(words, said)
 
 
 if __name__ == "__main__":

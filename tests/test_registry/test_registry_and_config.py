@@ -20,6 +20,7 @@ class TestRegistryAndConfig(unittest.TestCase):
         expected_fields = {
             "scout_first_pages", "scout_more_pages", "default_trial_pages",
             "batch_size", "read_through_chars",
+            "batch_look_seconds", "batch_look_most_seconds",
             "context_segments",
             "max_in_flight_orders",
             "uncertain_wait_seconds",

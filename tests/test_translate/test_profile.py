@@ -48,8 +48,8 @@ class TestObservations(ProfileCase):
         self.assertEqual(front_desk.corrections(self.store), [])
         self.assertNotIn("后来的纠正", text)
 
-    def test_an_old_file_is_left_alone_until_it_is_needed(self) -> None:
-        """老书的书情文件是旧写法：打开、看历书、检索都不碰它，看到的却是现算的；真改了书才重写。"""
+    def test_a_file_that_differs_is_left_alone_until_the_book_changes(self) -> None:
+        """书情文件和现算的不一样：打开、看历书、检索都不碰它，看到的却是现算的；真改了书才重写。"""
         self.file.write_text("# 书情：旧写法\n", encoding="utf-8")
         self.reopen()
         self.assertIn("## 识书", bookshelf.history(self.store)["profile"])

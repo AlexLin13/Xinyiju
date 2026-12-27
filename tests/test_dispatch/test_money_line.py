@@ -29,7 +29,7 @@ class AtTheLine(Guarded):
         self.one(disp)
         connections.set_rates(ANTHROPIC, {**PRICE, "input": "6"})
         stop = app_ledger.account(store, each=False)["stop"]
-        self.assertIn("价格", "；".join(stop["needs"]))
+        self.assertIn("费率", "；".join(stop["needs"]))
         self.assertFalse(stop["can_continue"])
         self.assertEqual((self.why(store), len(wire.sent)), ("money_exhausted", 0))
 

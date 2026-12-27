@@ -14,7 +14,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from . import api_connector, app_connect, book_app, book_traits, cache_policy, commission as cm, connections, d_draft as d
+from . import api_connector, app_connect, batches, book_app, book_traits, cache_policy, commission as cm, connections, d_draft as d
 from . import decisions, desk_draft, estimate_scope, front_desk, intake, model_advice, money_guard, pricing, quote, scenes, sources, tokens, trial_pages, tryout
 from . import plan as plans
 from .config import DEFAULT_CONFIG
@@ -24,18 +24,18 @@ from .page_images import PdfRenderError, open_pdf_info
 
 OPENING, DEAL, QUOTE = "opening", "deal", "quote"
 _REASONS = {"single_send_refused": "对方拒绝回答", "single_send_truncated": "回件写到一半断了", "single_send_incomplete": "有的段没有交回来，或者交回来的不合格",
-            "single_send_not_accepted": "对方没有受理，没有占用", "single_send_unavailable": "这条连接现在发不出去，没有占用",
-            "single_send_uncertain": "未收到有效响应，对方可能已经收费，按最高的先记着"}
+            "single_send_not_accepted": "服务商没有受理，没有占用", "single_send_unavailable": "这条连接现在不能发送，没有占用",
+            "single_send_uncertain": "未收到有效响应，服务商可能已经计费，按最高用量预留"}
 
 
 # --- 命令：试译 ---
 
 
 USAGE: dict[str, str] = {
-    "先收着": "先收着 <原书> <书文件夹> [--书名 <名>] [--接着的图 <文件> …] [--编码 utf-8|gb18030]；只存原件，不委托，不发任何东西",
+    "先收着": "先收着 <原书> <书文件夹> [--书名 <名>] [--接着的图 <文件> …] [--编码 utf-8|gb18030]；只存原件，不发送",
     "首次委托": "首次委托 <书文件夹> [--型号 <连接号/型号名>] [--更强型号 <名，或者 不用>] [--工序型号 <工序>=<型号> …] [--范围 <页>] [--试读 <几页> | --试读页 <页>] "
-              "[--试译] [--书名 <名>] [--上限 <几个 Token>] [--金额 <累计最多花多少>] [--码 <码>] [--同时 <几件>]；收着的书用，不带码是先看单子",
-    "试译": "试译 <书文件夹> [--段 <段号> …] [--上限 <加到多少>] [--金额 <累计最多花多少，或者 不用>] [--码 <码>] [--同时 <几件>]；不带码是先看单子，最多只发一次"}
+              "[--试译] [--书名 <名>] [--上限 <几个 Token>] [--金额 <累计最多花多少>] [--码 <码>] [--同时 <几件>]；用于已收进书房的书，不带码是只看报价",
+    "试译": "试译 <书文件夹> [--段 <段号> …] [--上限 <加到多少>] [--金额 <累计最多花多少，或者 不用>] [--码 <码>] [--同时 <几件>]；不带码是只看报价，最多发送一次"}
 
 
 def add_arguments(action: str, parser: argparse.ArgumentParser) -> None:
@@ -56,6 +56,7 @@ def add_arguments(action: str, parser: argparse.ArgumentParser) -> None:
             parser.add_argument(flag, dest=name)
         parser.add_argument("--工序型号", dest="per", nargs="+")
         parser.add_argument("--缓存", dest="cache", choices=tuple(book_app.CACHE_WORDS.values()))
+        parser.add_argument("--批处理", dest="batch", nargs="+")
         parser.add_argument("--试读", dest="trial", type=book_app._whole, default=front_desk.DEFAULT_TRIAL_PAGES)
         parser.add_argument("--试译", dest="try_translate", action="store_true")
         parser.add_argument("--上限", dest="cap", type=book_app._amount)
@@ -83,7 +84,7 @@ def try_out(app: Any, args: argparse.Namespace) -> int:
             raise book_app.Halt(book_app.UNCONFIRMED, f"{exc}：\n{book_app._command('试译', args.folder)}") from exc
         except ValueError as exc:
             raise book_app.Halt(book_app.REFUSED, f"{exc}。什么都没有动。") from exc
-        app.say("记下了，只发这一次。" if fresh else "这一张早就点过头，不再发第二次。")
+        app.say("已记录，只发送这一次。" if fresh else "这张报价已经确认过，不会再次发送。")
         args.slow, args.ledger = 0.0, None
         return app.work(store, args, *app.outside(store, args))
 
@@ -104,8 +105,8 @@ def _offer_words(args: argparse.Namespace, made: dict[str, Any]) -> list[str]:
         cost = tokens.cost(made["estimate"], connections.rates)
         lines += [f"{cost['words']}，照你填的价{cost['money']['words']}",
                   f"最多占 {made['bound']['total']:,}（写进去至多 {made['bound']['input']:,}，写回来连思考至多 {made['bound']['output']:,}），一件准许 {made['limit']:,}",
-                  "名字还没有定，正式办的时候可能要再译一遍；试过不默认再试"]
-    lines += [f"现在不能点：{x}" for x in made["why_not"]]
+                  "译名还没有定，正式翻译时可能会再译一遍"]
+    lines += [f"现在不能确认：{x}" for x in made["why_not"]]
     if made["can"]:
         more = [*(["--段", *args.picks] if args.picks else []), *(["--上限", str(made["cap_micros"])] if args.cap else []), *money_guard.argv(args.money)]
         lines += ["只试这一次，请敲：", book_app._command("试译", args.folder, "--码", made["token"], *more)]
@@ -129,7 +130,7 @@ def hold(app: Any, args: argparse.Namespace) -> int:
         raise book_app.Halt(book_app.REFUSED, f"{book_app._plain(exc)}没有建书。") from exc
     held = front_desk.held_commission([f"p{n}" for n in range(1, count + 1)], args.title.strip(), draft)
     with app.create(args.pdf, args.folder, args.title.strip() or Path(taken.name).stem, None, early=lambda _: held, real=pricing.API, taken=taken):
-        app.say(f"收好了，共 {count} 页，只存在这台电脑上，什么都没有发。想办的时候请敲：\n{book_app._command('首次委托', args.folder)}")
+        app.say(f"已收进书房，共 {count} 页，只存在本机，没有发送。要办理请敲：\n{book_app._command('首次委托', args.folder)}")
     return book_app.OK
 
 
@@ -165,7 +166,7 @@ def first(app: Any, args: argparse.Namespace) -> int:
             raise book_app.Halt(book_app.UNCONFIRMED, f"{exc}：\n{book_app._command('首次委托', args.folder)}") from exc
         except ValueError as exc:
             raise book_app.Halt(book_app.REFUSED, f"{exc}。什么都没有动。") from exc
-        app.say("记下了，先识书、试读。" if fresh else "这一张早就点过头，接着往下办。")
+        app.say("已确认，先识书、试读。" if fresh else "这张报价已经确认过，继续办理。")
         args.slow, args.ledger = 0.0, None
         return app.work(store, args, *app.outside(store, args))
 
@@ -178,9 +179,9 @@ def advised(plan: dict[str, Any], whole: dict[str, Any], pdf: bytes, allowed: li
 def advice_words(made: dict[str, Any]) -> list[str]:
     """命令行的单子上：各道工序交给谁合适，这张用没用缓存，用了约省多少。"""
     c = made["cache"]
-    now = "这张单子用缓存" if c["on"] else "这张单子不用缓存；要用请加 --缓存 用" if c["can"] else "用不了缓存：" + "；".join(dict.fromkeys(x["why"] for x in c["off"]))
+    now = "这张报价使用缓存；不用请加 --缓存 不用" if c["on"] else "这张报价不用缓存；要用请加 --缓存 用" if c["can"] else "用不了缓存：" + "；".join(dict.fromkeys(x["why"] for x in c["off"]))
     return ["各道工序交给谁：", *(f"  {x}" for x in made["advice"]["words"]), now,
-            *(f"缓存估计（{x['currency']}，没有验过）：顺着办约省 {x['best']}，一次没读到约多花 {x['worst'].lstrip('-')}" for x in c["saving"])]
+            *(f"缓存估计（{x['currency']}，没有在真实服务上验过）：正常命中约省 {x['best']}，全部未命中约多花 {x['worst'].lstrip('-')}" for x in c["saving"])]
 
 
 ACTIONS: dict[str, Callable[[Any, argparse.Namespace], int]] = {"先收着": hold, "首次委托": first, "试译": try_out}
@@ -210,7 +211,7 @@ def _keys_ready(folder: Path, plan: dict[str, Any] | None) -> None:
 
 def _flag(ask: dict[str, Any], name: str, default: bool = False) -> bool:
     if type(value := ask.get(name, default)) is not bool:
-        raise _refused("单子上的几样选择写得不对。", HTTPStatus.BAD_REQUEST)
+        raise _refused("报价里的选项写得不对。", HTTPStatus.BAD_REQUEST)
     return value
 
 
@@ -227,7 +228,7 @@ def _cap(ask: dict[str, Any]) -> int | None:
 def _cap_view(asked: int | None, granted: int, suggest: int, spent: int = 0) -> dict[str, Any]:
     """上限那一格：现在已准多少、建议多少、读者这次写的。建议只用来填格，没有写就还是原来的数。"""
     return {"granted": granted, "asked": asked, "suggest": suggest, "spent": spent, "will_be": granted if asked is None else asked,
-            "words": f"建议 {tokens.short(suggest)}，只替你填进格里，再确认才算数" + (f"；不写就还是 {tokens.short(granted)}" if asked is None and granted else "")}
+            "words": f"建议 {tokens.short(suggest)}，只填入格子，确认以后生效" + (f"；不填就保持 {tokens.short(granted)}" if asked is None and granted else "")}
 
 
 def _money_of(rows: list[dict[str, Any]], plan: dict[str, Any], rates: tokens.Rates) -> dict[str, Any]:
@@ -279,7 +280,7 @@ def _held_source(store: Any) -> dict[str, Any]:
     """收着的书：原件就在书里，页数当场数。"""
     c = cm.current(store)
     if c is None or c["stage"] != cm.HELD:
-        raise _refused("这本书已经委托过了，看现在的单子。")
+        raise _refused("这本书已经确认过首次报价，请看现在的报价。")
     original = next(o for o in store.list_originals() if o.original_id == book_app.ORIGINAL_ID)
     return {"name": original.filename, "pages": len(c["pages"]), "format": sources.format_of(store), "encoding": sources.encoding_of(store) or None, "pdf": lambda: store.read_original_bytes(book_app.ORIGINAL_ID), "draft": c["choices"]["当时选的"],
             "is": {**decisions.identity(store), "委托": cm.adopted_version(store, "commission"), **cm.stops(store)}}
@@ -306,21 +307,21 @@ def _opening(source: dict[str, Any], ask: dict[str, Any]) -> tuple[dict[str, Any
     basis = {"单子": "开书", **source["is"], "准许翻看": allowed, "试读": wanted or made["trial"], "试译": try_it, cm.SERVICE: plan, "价": pricing.rates_of(plan), "上限": cap, **guard["basis"]}
     first_pages = min(DEFAULT_CONFIG.scout_first_pages, len(allowed))
     more = min(DEFAULT_CONFIG.scout_more_pages, len(allowed) - first_pages)
-    why_not = [*([] if cap else ["先写这一次累计最多准用多少 Token"]), *guard["why"]]
+    why_not = [*([] if cap else ["请填写累计最多准用多少 Token"]), *guard["why"]]
     sheet = {
         "kind": OPENING, "money": guard["view"], "token": cm.token_of(basis), "can_sign": not why_not, "why_not": why_not,
         "name": source["name"], "pages": source["pages"], "format": source["format"], "encoding": source.get("encoding"), "allowed": allowed, "draft": source["draft"],
-        "trial": {"count": count, "pages": wanted, "words": f"试第 {'、'.join(map(str, wanted))} 页" if wanted else f"试 {count} 页，识书以后照难易挑，挑了哪几页会写明"},
+        "trial": {"count": count, "pages": wanted, "words": f"试第 {'、'.join(map(str, wanted))} 页" if wanted else f"试 {count} 页，识书以后按难易挑选，会写明是哪几页"},
         "sends_to": plans.sends_to(plan), "plan": {k: plan[k] for k in ("default", "processes", "second")}, "steps": _steps(plan, early),
         "may_see": {"pages": allowed, "scout_first": first_pages, "scout_more": more,
-                    "words": f"要认书，先看 {first_pages} 页，至多还可翻看 {more} 页，都在你写的范围里。核对接缝和对校会看相邻页，范围两头紧挨着的各一页也在内；也可能放大局部。同一页会送不止一次，次数已经算在里面"},
+                    "words": f"识书先看 {first_pages} 页，至多再看 {more} 页，都在选定的范围里。核对接缝和对校会看相邻页，包括范围两头紧挨着的各一页，也可能放大局部。同一页会发送不止一次，次数已经算在内"},
         "early": made["cost"]["early"], "early_split": early["分列"],
-        "try_translate": {"on": try_it, "cost": made["cost"]["try_translate"], "limit": tryout.LIMIT, "sends": 1, "words": "再试译试读页里能独立读完的段，最多发一次",
-                          "why": ["名字还没有定，正式办的时候可能要再译一遍", "按相似的两页推算，长段、图片和不同的型号会变", "没有完整的一段就不发，照样看照录", "坏了、缺了都不自动再试"]},
-        "whole": made["cost"]["whole"], "whole_split": whole["分列"], "whole_steps": _steps(plan, whole), "whole_words": "整本办完的粗估，含前面这一步；不进这一次的上限",
+        "try_translate": {"on": try_it, "cost": made["cost"]["try_translate"], "limit": tryout.LIMIT, "sends": 1, "words": "再试译试读页里能独立读完的段，最多发送一次",
+                          "why": ["译名还没有定，正式翻译时可能会再译一遍", "按相似的两页推算，长段、图片和不同的模型会有出入", "没有完整的一段就不发送，仍可查看照录", "没有译成或译文不全都不自动重试"]},
+        "whole": made["cost"]["whole"], "whole_split": whole["分列"], "whole_steps": _steps(plan, whole), "whole_words": "整本的粗估，含试读；不计入这一次的上限",
         "unknown": ["字的疏密：现在只知道页数", "图说、注释、名字各有多少", *early["words"]],
-        "cap": _cap_view(cap, 0, made["suggest_cap"]), "stop": cm.TO_TRIAL, "stop_words": "这一次只准办到试读结束，办完停下给你看",
-        "before_words": "原书仍在本机。确认发送以前，不会把书交出去", "money_notes": list(tokens.MONEY_NOTES), "words": made["words"],
+        "cap": _cap_view(cap, 0, made["suggest_cap"]), "stop": cm.TO_TRIAL, "stop_words": "这一次只到试读结束，完成后停下",
+        "before_words": "原书仍在本机，确认以前不会发送", "money_notes": list(tokens.MONEY_NOTES), "words": made["words"],
         "goes_out": trial_pages.goes_out(wanted, source["pages"], allowed, scout=(first_pages, more)),
     }
     sheet |= advised(plan, whole, source["pdf"](), allowed)
@@ -378,7 +379,7 @@ def _sign_opening(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[s
         source = _picked_source(desk, ask)
         picked, shelf = desk.picked, desk.shelf
     if not app_connect._unchanged(picked):
-        raise _refused("点选以后这份原书变了，或者读不到了。请重新点选一次，看过页数和估算再开。")
+        raise _refused("选择以后这份原书变了，或者读不到了。请重新选择，核对页数和估算以后再确认。")
     book, *more = picked["paths"]
     pictures = [*(["--编码", encoding] if (encoding := app_connect.told_encoding(picked)) else []), *(["--接着的图", *map(str, more)] if more else [])]
     if _flag(ask, "hold"):
@@ -387,13 +388,13 @@ def _sign_opening(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[s
         return desk._start(spot.name, "先收着", [str(book), str(spot), f"--当时选的={json.dumps(draft, ensure_ascii=False)}", *_ask_argv(ask, ("书名", "title")), *pictures])
     made, _ = _opening(source, ask)
     if made["token"] != w._token(ask):
-        raise _refused("单子和你看的时候不一样了：原书、页、服务、价或者上限变过。请看过新的一张再点。")
+        raise _refused("报价和你看的时候不一样：原书、页、服务、价格或上限变过。请核对新的报价再确认。")
     if made["why_not"]:
         raise _refused("；".join(made["why_not"]) + "。", HTTPStatus.BAD_REQUEST)
     # 先在同一把锁下用掉本次决定。排队失败也必须重新看单，重开工作台会重选随机的点选号。
     with desk._lock:
         if desk.picked is not picked or desk.shelf is not shelf or desk.opening_epoch != source["is"]["次"]:
-            raise _refused("这张单子已用过或换过书，请重新确认。")
+            raise _refused("这张报价已经用过，或者换过书，请重新确认。")
         spot = desk.new_place(ask.get("folder"))
         if spot.parent != shelf.root:
             raise _refused("书库已变，请重新确认。")
@@ -420,7 +421,7 @@ def _offer_view(store: Any, made: dict[str, Any], segments: dict[str, Any]) -> d
             "cost": tokens.cost(made["estimate"], connections.rates) if made["estimate"] else None,
             "cap": {**_cap_view(asked, granted, made.get("suggest_cap", granted), made["spent"]), "needed": made.get("cap_needed")}, "money": made["money"],
             "words": [f"送 {len(made['picked'])} 段，都在试读页里能独立读完" if made["picked"] else "没有能单独试译的段",
-                      "最多发一次；坏了、缺了都不自动再试", "名字还没有定，正式办的时候可能要再译一遍"]}
+                      "最多发送一次，没有译成或译文不全都不自动重试", "译名还没有定，正式翻译时可能会再译一遍"]}
 
 
 def _translation_view(store: Any, segments: dict[str, Any]) -> dict[str, Any] | None:
@@ -471,7 +472,7 @@ def _deal_argv(ask: dict[str, Any], stop: str) -> list[str]:
         raise _refused("上限写得不对。", HTTPStatus.BAD_REQUEST)
     cap = str(caps.get(stop) or "") if caps else w._text(ask, "cap")
     out = ["--办到", stop, *(f"--{flag}={value}" for flag, value in (("范围", w._text(ask, "pages")), ("上限", cap), ("书名", w._text(ask, "title"))) if value)]
-    for name, default, flag in (("notes", True, "--不要注"), ("guide", True, "--不要导读"), ("keep_missing", False, "--缺口照做"), ("front_matter", False, "--出版事务照译")):
+    for name, default, flag in (("notes", True, "--不要注"), ("guide", True, "--不要导读"), ("keep_missing", True, "--交书前问我"), ("front_matter", False, "--出版事务照译")):
         out += [flag] if _flag(ask, name, default) is not default else []
     return out + _guard_argv(ask) + app_connect.plan_argv(app_connect.asked_plan(ask))
 
@@ -479,14 +480,14 @@ def _deal_argv(ask: dict[str, Any], stop: str) -> list[str]:
 def _stop_view(offer: dict[str, Any], granted: int) -> dict[str, Any]:
     est, cap, spent, to_book = offer["estimate"], offer["cap_micros"], offer["spent"], offer["stop"] == cm.TO_BOOK
     low, high = spent + est["低"], spent + est["高"]
-    warn = [f"上限 {cap:,} 比累计约要用到的 {low:,} 还低，多半办到一半就停下问你"] if cap < low else \
-        [f"上限 {cap:,} 低于高的那一头 {high:,}，书难一些就会停下问你"] if cap < high else []
-    halts = ["上限不够发下一件", "有一件未收到有效响应，或者连着几件没办成"]
-    halts += [*(f"不符合：{x}" for x in front_desk.CONDITIONS), *([] if offer["chosen"]["缺口照做"] else ["交书前有没抄出来、没译成的"]), "交书前有没对校、没校完的"] if to_book \
+    warn = [f"上限 {cap:,} 低于预计累计用量 {low:,}，可能中途停下"] if cap < low else \
+        [f"上限 {cap:,} 低于较高的预计 {high:,}，书较难时会停下"] if cap < high else []
+    halts = ["上限不够发下一件", "有一件未收到有效响应，或者连续几件没有办成"]
+    halts += [*(f"不符合：{x}" for x in front_desk.CONDITIONS), *([] if offer["chosen"]["缺口照做"] else ["成书以前有没抄出来、没对校、没译成、没校完的，你选了先问"])] if to_book \
         else ["定完名，出正式报价"]
     return {"token": offer["token"], "money": offer["money"], "can_sign": not offer["why_not"], "why_not": offer["why_not"], "cost": tokens.cost(est, offer["rates"].get), "split": est["分列"], "steps": _steps(offer["plan"], est),
-            "expected_total": [low, high], "cap": _cap_view(cap if cap != granted else None, granted, offer["suggest_cap"], spent), "bound": offer["bound"], "warn": warn,
-            "words": f"会自动办到{'成书' if to_book else '定名，开译以前给你看报价'}；累计到 {tokens.short(low)} 至 {tokens.short(high)}，上限 {tokens.short(cap)}", "will_stop": halts}
+            "batch": offer["batch"], "expected_total": [low, high], "cap": _cap_view(cap if cap != granted else None, granted, offer["suggest_cap"], spent), "bound": offer["bound"], "warn": warn,
+            "words": f"会自动办到{'成书' if to_book else '定名，开译以前给出报价'}；累计到 {tokens.short(low)} 至 {tokens.short(high)}，上限 {tokens.short(cap)}", "will_stop": halts}
 
 
 def look_deal(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
@@ -498,11 +499,11 @@ def look_deal(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, 
 
     with book_app.reading(_need(folder)) as store:
         if not pricing.by_token(store):
-            raise _refused("这本书不是用你自己的连接办的，单子照原来的看。")
+            raise _refused("这本书不是用你自己的连接办理的，请看原来的报价。")
         if ask.get("version") is not None:
             old = next((r for r in quote.records(store) if r["version"] == ask["version"]), None)
             if old is None:
-                raise _refused("没有这一张报价的留底。", HTTPStatus.NOT_FOUND)
+                raise _refused("没有保存这张报价。", HTTPStatus.NOT_FOUND)
             return {**_quote_view(store, old["sheet"], None), "kind": "record", "version": old["version"], "at": old["at"], "through": old["through"]}
         step, granted = front_desk.step(store), store.get_book_meta()["budget_limit_micros"]
         try:
@@ -516,7 +517,7 @@ def look_deal(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, 
                 return {**_quote_view(store, offer, granted), "kind": QUOTE, "through": seen and {k: seen[k] for k in ("ok", "why", "lacks", "bound", "now", "asked")}}
         except ValueError as exc:
             raise _refused(f"{exc}。", HTTPStatus.BAD_REQUEST) from exc
-        raise _refused("现在没有等着你看的单子。")
+        raise _refused("现在没有等待确认的报价。")
 
 
 def _at_once(store: Any) -> int:
@@ -526,7 +527,7 @@ def _at_once(store: Any) -> int:
 def _deal_view(store: Any, ask: dict[str, Any], granted: int) -> dict[str, Any]:
     from . import workbench as w
 
-    halted = ["书停着，先点“查看继续清单”继续，再点头"] if store.get_book_meta()["run_state"] != "running" else []
+    halted = ["书停着，请先点“查看继续清单”继续，再确认"] if store.get_book_meta()["run_state"] != "running" else []
     offers = {stop: front_desk.start_offer(store, **w._parsed(_deal_argv(ask, stop), "开工单", pricing.TOKEN, store)) for stop in (cm.TO_BOOK, cm.TO_NAMES)}
     book, seen = offers[cm.TO_BOOK], scenes.seen_in(store, offers[cm.TO_BOOK]["plan"])
     plan, est, chosen = book["plan"], book["estimate"], book["chosen"]
@@ -537,22 +538,22 @@ def _deal_view(store: Any, ask: dict[str, Any], granted: int) -> dict[str, Any]:
         "title": {"source": book["title"], "author": book["author"], "chinese": book["reader_title"], "opinion": book["title_opinion"]},
         "hard": {"troubles": book["troubles"], "notes": book["notes"],
                  "examples": [{"page": p["no"], "issue": f["issue"], "quote": f["quote"], "result": f["result"]} for p in book["trial"] for f in p["found"]],
-                 "unknown": ["图说、注释、名字各有多少，读完全书才知道；现在照平常和偏多两种情形估",
-                             f"试读实收过的（{'、'.join(f'{k} {v['件数']} 件' for k, v in seen.items())}）照这本书估，别的还是照样本" if seen else "试读没有拿到可信的用量，各步都照样本估"]},
+                 "unknown": ["图说、注释、名字各有多少，读完全书才知道；现在按平常和偏多两种情形估算",
+                             f"试读实收过的（{'、'.join(f'{k} {v['件数']} 件' for k, v in seen.items())}）按这本书估算，其余按样本" if seen else "试读没有可靠的用量，各步按样本估算"]},
         "pages": [int(p[1:]) for p in book["pages"]], "all_pages": [int(p[1:]) for p in book["all_pages"]], "trial_pages": [p["no"] for p in book["trial"]],
         "chosen": {"notes": chosen["AI 注"], "guide": chosen["导读"], "keep_missing": chosen["缺口照做"], "front_matter": chosen["出版事务照译"]},
         "front_matter_words": "出版事务也译" if chosen["出版事务照译"] else "出版事务仅留原页和中文题名", "original_notes": "原注始终保留",
         "options": {name: {"on": book["options"][k]["on"], "low": book["options"][k]["低"], "high": book["options"][k]["高"], "money": _money_of(book["options"][k]["各件"], plan, book["rates"].get),
                            "words": f"多用 {tokens.short(book['options'][k]['低'])} 到 {tokens.short(book['options'][k]['高'])} Token"} for name, k in (("notes", "AI 注"), ("guide", "导读"))},
         "options_words": "两样共用一次复审，两个差额不能相加",
-        "missing_words": "没抄出或没译成的地方照做，交书前不再问；没对校或没校完仍会问" if chosen["缺口照做"] else "没抄出或没译成的地方，交书前问你；没对校或没校完仍会问",
+        "missing_words": "没抄出来、没对校、没译成、没校完的地方照实标在成书里，不再询问" if chosen["缺口照做"] else "没抄出来、没对校、没译成、没校完的地方，交书前问你",
         "parts": [{"name": "读完原书并定名", "tokens": [a + b for a, b in zip(parts["读页"], parts["定名"])], "money": cost_of("读页", "定名")},
                   {"name": "翻译、校定", "tokens": parts["译校"], "money": cost_of("译校")},
                   {"name": "注与导读", "tokens": parts["附项"], "money": cost_of("附项")}],
         "granted": granted, "spent": book["spent"], "stops": {stop: _stop_view(o, granted) for stop, o in offers.items()}, "conditions": list(front_desk.CONDITIONS),
-        "plan": {k: plan[k] for k in ("default", "processes", "second")}, "sends_to": plans.sends_to(plan), "model_advice": book["model_advice"],
-        "cache": cache_policy.outlook(plan, est, _at_once(store)), "advice": model_advice.for_book(store, plan, est, book["pages"]),
-        "history": _history(store), "money_notes": list(tokens.MONEY_NOTES), "stop_here_words": "就到这里，保留已有的：不再发任何请求，照录、试译和账都还在",
+        "plan": batches.shown(plan), "sends_to": plans.sends_to(plan), "model_advice": book["model_advice"],
+        "cache": cache_policy.outlook(plan, est, _at_once(store)), "batch": book["batch"], "advice": model_advice.for_book(store, plan, est, book["pages"]),
+        "history": _history(store), "money_notes": list(tokens.MONEY_NOTES), "stop_here_words": "就到这里，保留已有的：不再发送请求，照录、试译和费用记录都保留",
         "goes_out": trial_pages.goes_out([int(p[1:]) for p in book["pages"]], len(book["all_pages"]), [int(p[1:]) for p in book["pages"]]),
     }
 
@@ -573,19 +574,18 @@ def _history(store: Any) -> list[dict[str, Any]]:
                     for k, what in (("early", "开书时估的前期"), ("whole", "开书时粗估的整本"))]
         est = basis.get("预计") or {}
         if basis.get("单子") == "开工单" and "低" in est and all(x.get("token") != rec.content["token"] for x in out):
-            out.append({"what": f"点头办到{basis[cm.STOP_AT]}时估的", "low": est["低"], "high": est["高"], "spent": basis["已花"], "token": rec.content["token"]})
+            out.append({"what": f"确认办到{basis[cm.STOP_AT]}时的估算", "low": est["低"], "high": est["高"], "spent": basis["已花"], "token": rec.content["token"]})
     return out + [{"what": "正式报价", "version": r["version"], "at": r["at"], "low": r["sheet"]["estimate"]["低"], "high": r["sheet"]["estimate"]["高"],
                    "spent": r["sheet"]["spent"], "why": r["through"]["为什么停下"]} for r in quote.records(store)]
 
 
 def _quote_view(store: Any, offer: dict[str, Any], granted: int | None) -> dict[str, Any]:
     est, plan, names = offer["estimate"], offer["plan"], {quote.NOTES: "notes", quote.GUIDE: "guide", quote.KEEP_MISSING: "keep_missing"}
-    ways = [{"gaps": quote.KEEP_GAPS, "words": "带着已列的缺口办，成品里写明缺哪几页"}, {"gaps": quote.READ_AGAIN, "words": "只重读这些页并补定名，办完重新报价，再点头才开译"},
-            {"gaps": None, "words": "先停在这里"}]
+    ways = [{"gaps": None, "words": "照实标缺：带着已列的缺口办，成品里写明缺哪几页"}, {"gaps": quote.READ_AGAIN, "words": "只重读这些页并补定名，完成后重新报价，确认以后才开译"}]
     again = None
     if offer["pending"]:  # 重读会再发页图
         again = trial_pages.goes_out(offer["pending"], len(d.page_ids(store)), offer["numbers"])
-        again["words"] += "。补回来的页要是牵动了前后的段落，牵到的页会再核一遍，连同它后面一页也会发"
+        again["words"] += "。补回来的页影响前后段落的，相关的页会再核对一遍，连同后面一页也会发送"
     return {
         "money": offer.get("money"), **{k: offer[k] for k in ("token", "gaps", "pages", "numbers", "spent", "book_title", "author", "style", "toc", "names", "parts", "pending", "not_asked", "reused", "price")},
         "chosen": {name: offer["options"][k]["on"] for k, name in names.items()},
@@ -596,8 +596,8 @@ def _quote_view(store: Any, offer: dict[str, Any], granted: int | None) -> dict[
         "cap": None if granted is None else _cap_view(offer["cap_micros"] if offer["cap_micros"] != granted else None, granted, offer["suggest_cap"], offer["spent"]),
         "held": {"没抄出来": offer["pending"], "没对校": offer["unproofread"], "没对校的页界": offer["unchecked_boundaries"], "还没着落": offer["open_questions"]},
         "ways": ways if offer["pending"] else [], "lock_conflicts": quote.lock_conflicts(store), "sends_to": plans.sends_to(plan),
-        "plan": {k: plan[k] for k in ("default", "processes", "second")}, "history": _history(store), "money_notes": list(tokens.MONEY_NOTES),
-        "cache": cache_policy.outlook(plan, est, _at_once(store)),
+        "plan": batches.shown(plan), "history": _history(store), "money_notes": list(tokens.MONEY_NOTES),
+        "cache": cache_policy.outlook(plan, est, _at_once(store)), "batch": offer.get("batch"),
         "advice": None if granted is None else model_advice.for_book(store, plan, est, offer["pages"])}  # 翻看留底的，不拿现在的建议充当时的
 
 
@@ -618,9 +618,9 @@ def _sign(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]
     if kind == QUOTE:
         return desk._start(ask["book"], "确认报价", [str(_need(folder)), "--码", w._token(ask), *w._quote_argv(ask), *w._at_once(ask)], plan=plan)
     if kind != DEAL:
-        raise _refused("没有说是哪一张单子。", HTTPStatus.BAD_REQUEST)
+        raise _refused("没有指明是哪一张报价。", HTTPStatus.BAD_REQUEST)
     if (stop := ask.get("stop")) not in (cm.TO_NAMES, cm.TO_BOOK):
-        raise _refused("要说明只办到定名，还是办到成书。", HTTPStatus.BAD_REQUEST)
+        raise _refused("没有指明办到定名，还是办到成书。", HTTPStatus.BAD_REQUEST)
     return desk._start(ask["book"], "确认开工", [str(_need(folder)), "--码", w._token(ask), *_deal_argv(ask, stop), *w._at_once(ask)], plan=plan)
 
 
@@ -634,7 +634,7 @@ def stop_here(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, 
                 dispatcher.stop_book((meta["stop_reason"] if meta["run_state"] == "stopped" else None) or "stop_here")
             finally:
                 dispatcher.close()
-    return {"stopped": True, "words": "停在这里了。原书、照录、试译和账都留着，以后还可以接着办。"}
+    return {"stopped": True, "words": "已停在这里。原书、照录、试译和费用记录都保留，以后可以继续。"}
 
 
 LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"opening_deal": look_opening, "trial": look_trial, "deal": look_deal, "deals": look_deals}

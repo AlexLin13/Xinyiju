@@ -182,7 +182,7 @@ const follow = (e) => {
   if (!same && held && click && (clickable.has(by) || by.matches("button, a[href]"))) {
     stopHere(e);
     swap(was, x, false);
-    tell("这一块的内容刚刚更新了，请看过再点一次。");
+    tell("这里的内容刚刚更新，请核对以后再点一次。");
     return;
   }
   if (!to || (!same && !held && !by.dataset.k)) return;
@@ -269,17 +269,17 @@ const ask = (title, body, yes, look_ = "go") => new Promise((done) => {
 });
 /* words 头一段是问句，空一行以后是说明；look 写 "again" 的是红色描边 */
 export const sure = (words, yes, look_) => { const [title, ...rest] = words.split("\n\n"); return ask(title, rest.length ? el("p", { class: "said" }, rest.join("\n\n")) : null, yes, look_); };
-/* 发送确认：花钱的只从这里点出去。件数说在最前，哪一样没给就写“未知”，不替它猜，也不略去。
+/* 发送确认：花钱的只从这里点出去。件数说在最前。接收方、内容、预留、费用、范围和停止后一定列，没给的写“未知”；办理方式和不会发送的，有内容才列。
    items 是 [[哪一件, 是不是补发], …]；说不准件数的（试读、整本）给 title 和 count。 */
 export const STOP_WORDS = "不再开始新的请求。已经开始的请求不能撤回，可能仍会上传、返回并计费。";
-const SAYS = [["to", "接收方"], ["what", "内容"], ["hold", "新增预留"], ["cost", "费用"], ["scope", "授权范围"], ["not", "不会发送"], ["stop", "停止后"]];
+const SAYS = [["to", "接收方"], ["what", "内容"], ["hold", "新增预留"], ["cost", "费用"], ["way", "办理方式"], ["scope", "授权范围"], ["not", "不会发送"], ["stop", "停止后"]];
 export const askSend = ({ plain = 0, again = 0, title, count, items = [], yes, ...says }) => {
   const n = plain + again;
   if (!title && !n) return Promise.resolve(false);
-  return ask(title || `将发送 ${n} 项：普通 ${plain} 项，补发 ${again} 项`, [
-    again ? p(`其中 ${again} 项是补发。原请求可能已经计费，两次可能都收费。`, { class: "warnline bad" }) : null,
-    items.length ? el("ol", { class: "sendlist" }, items.map(([words, twice]) => el("li", { class: twice ? "bad" : null }, twice ? `补发　${words}，可能重复计费` : `普通　${words}`))) : null,
-    facts(title ? ["请求数", count ?? "未知"] : null, ...SAYS.map(([k, name]) => [name, says[k] ?? (k === "stop" ? STOP_WORDS : "未知")]))], yes || `确认发送这 ${n} 项`, again ? "again" : "go");
+  return ask(title || `将发送 ${n} 项${again ? `，其中补发 ${again} 项` : ""}`, [
+    again ? p("补发的原请求可能已经计费，两次可能都收费。", { class: "warnline bad" }) : null,
+    items.length ? el("ol", { class: "sendlist" }, items.map(([words, twice]) => el("li", { class: twice ? "bad" : null }, twice ? `补发　${words}` : words))) : null,
+    facts(title ? ["请求数", count ?? "未知"] : null, ...SAYS.filter(([k]) => !["way", "not"].includes(k) || says[k]).map(([k, name]) => [name, says[k] ?? (k === "stop" ? STOP_WORDS : "未知")]))], yes || `确认发送这 ${n} 项`, again ? "again" : "go");
 };
 export const notice = (words, look) => { const box = $(".notice"); box.className = `notice ${look || ""}`.trim(); box.textContent = named(words); box.hidden = !words; };
 export const down = () => $(".notice").classList.contains("down");
@@ -294,7 +294,7 @@ export const talk = async (path, ask) => {
     reply = await fetch(path, ask === undefined ? {} : {
       method: "POST", headers: { "Content-Type": "application/json", "X-Workbench": "1" }, body: JSON.stringify(ask) });
   } catch {
-    const gone = new Error("工作台已经关了，这个页面看到的是关掉以前的样子。正在办的书不会因此停下。重新启动工作台就能接着看。");
+    const gone = new Error("工作台已经关闭，这个页面显示的是关闭以前的内容。正在办理的书不受影响。重新启动工作台以后可以继续查看。");
     gone.closed = true;
     throw gone;
   }
@@ -314,7 +314,7 @@ export const fail = (e, by) => {
 
 /* --- 数目：两种单位各写各的，绝不混加、不互换 --- */
 export const num = (n) => String(Number(n.toFixed(6)));
-export const FAKE = "模拟单位，不是真钱";
+export const FAKE = "模拟单位，不产生费用";
 export const TOKEN = "Token 按响应报告的用量记录。金额按所填费率估算，不是实际扣费，实际扣费以服务商账单为准";
 export const unitOf = (x) => x?.unit || x?.currency || (x?.real ? "Token" : "模拟单位");
 export const perOf = (unit) => unit === "Token" ? 1 : 1e3;
@@ -369,7 +369,7 @@ export const copyRaw = async (text, node, done = `已复制：${text}`) => {
   try { await navigator.clipboard.writeText(text); tell(done); return; } catch { /* 下面替他选中 */ }
   node.textContent = text;
   getSelection().selectAllChildren(node);
-  tell("浏览器不允许直接复制，已经替你选中，请按 Ctrl+C。");
+  tell("浏览器不允许直接复制，已选中，请按 Ctrl+C。");
 };
 /* 精确数值：每块数字下面一个，rows 是 [[名目, 原整数], …]，逐项抄不带分隔的整数 */
 export const exactFold = (rows, key = "exact") => fold(key, "精确数值", el("div", { class: "exact" }, rows.map(([name, n]) => {
@@ -381,7 +381,7 @@ export const costTable = (rows, label = "费用估算") => el("table", { class: 
   el("tr", { class: i ? null : "sum" }, el("th", { scope: "row" }, name, more ? el("small", {}, more) : null), el("td", {}, value ?? UNKNOWN)))));
 /* 阻碍列表：一条原因配一个去处 { why, words, go, k }；没有去处的给 none 说明为什么 */
 export const fixList = (rows) => el("ul", { class: "fix" }, rows.filter(Boolean).map((x) => el("li", {}, el("span", {}, x.why),
-  x.go ? button(x.words, x.go, { "data-k": x.k }) : el("small", {}, x.none || "这一条现在没有可以直接去改的地方。"))));
+  x.go ? button(x.words, x.go, { "data-k": x.k }) : el("small", {}, x.none || "这一条没有可以直接修改的地方。"))));
 /* 逐项处理的一行。三个钮各办各的，点一个只动这一件；哪个不许就不给，三个都不给的只能看。more 放折叠一类 */
 export const itemRow = ({ id, title, words, rows = [], keep, decline, approve, more }) => el("li", { class: "item", tabindex: "-1", "data-k": `item-${id}` }, el("h4", {}, title), words ? p(words) : null, rows.length ? facts(...rows) : null,
   keep || decline || approve ? acts(keep ? button("暂留", keep, { "data-k": `keep-${id}`, "aria-label": `暂留 ${title}` }) : null,
@@ -440,7 +440,7 @@ export const act = async (ask_, note, by) => {
   at.making = null;  // 又办了别的，先前等着打开的那一次作罢
   try {
     const turn = at.turn, got = await talk("/do", ask_);
-    if (got.opened) tell(`已经在浏览器里打开。它是离线网页，关掉工作台也能看：\n${got.opened}`);
+    if (got.opened) tell(`已在浏览器里打开。离线网页，关闭工作台以后也能看：\n${got.opened}`);
     else if (got.said) tell(got.said, true);
     else if (note) tell(note);
     if (!still(turn)) return got;
@@ -527,13 +527,13 @@ export const scan = (no, b = thisBook()) => el("button", { type: "button", class
 
 /* --- 本机小窗 --- */
 export const popup = (words) => { const box = $(".popup"); box.textContent = words; box.hidden = !words; };
-const WINDOWS = { key: "填写 API 密钥", pdf: "选文件", source: "选文件", images: "选图片", ledger: "指定收件记录" };
+const WINDOWS = { key: "填写 API 密钥", pdf: "选文件", source: "选文件", images: "选图片", ledger: "指定收件记录", renew: "选资料文件" };
 let watching = false;
 /* 后台另起的小窗：一直看到它关掉，再说它的结果 */
 export const watchWindow = async (kind, after) => {
   if (watching) return;
   watching = true;
-  popup(`“${WINDOWS[kind] || kind}”的小窗开着，请到那边办。看不见的话，它可能压在别的窗口后面，看看任务栏。`);
+  popup(`“${WINDOWS[kind] || kind}”的窗口已打开，请在那里完成。看不到窗口时，请查看任务栏。`);
   try {
     for (;;) {
       await new Promise((r) => { setTimeout(r, 700); });
@@ -551,6 +551,6 @@ export const openWindow = async (ask, after) => {
 };
 /* 选文件夹的窗口：请求要等到选完才回来 */
 export const chooseFolder = async (ask_, words = "选文件夹", by) => {
-  popup(`${words}的窗口开着，请到那边选。看不见的话，它可能压在别的窗口后面，看看任务栏。`);
+  popup(`“${words}”的窗口已打开，请在那里选择。看不到窗口时，请查看任务栏。`);
   try { return await talk("/do", ask_); } catch (e) { fail(e, by); return null; } finally { popup(""); }
 };

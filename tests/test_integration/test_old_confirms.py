@@ -26,7 +26,7 @@ class OldConfirmsTest(ApiBookCase):
 
     def test_a_sheet_seen_before_a_stop_or_a_raise_is_dead(self) -> None:
         book = self.shelf / "书"
-        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, code=7)
+        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, "--批处理", "都即时", code=7)
         start = self.line("开工单", book)
         self.tell("停止", book, code=0)
         self.tell("继续", book, code=7)
@@ -55,7 +55,7 @@ class OldConfirmsTest(ApiBookCase):
         with mock.patch.object(app_connect.native_windows, "Window", Window):
             desk.do({"action": "pick_source"})
         self.pdf.write_bytes(BOOK.pdf + b"\n% changed\n")
-        with mock.patch.object(desk, "_start", side_effect=AssertionError("不该开书")), self.assertRaisesRegex(workbench.Refused, "重新点选"):
+        with mock.patch.object(desk, "_start", side_effect=AssertionError("不该开书")), self.assertRaisesRegex(workbench.Refused, "请重新选择"):
             asked = {"pdf": desk.picked["id"], "cap": "3M", "trial_pages": "1", "plan": {"default": self.ref["甲家"], "processes": {}, "second": ""}}
             seen = desk.ask({"what": "opening_deal", **asked})
             desk.do({"action": "sign", "sheet": "opening", "token": seen["token"], "title": "", "folder": "新书", **asked})
@@ -65,7 +65,7 @@ class EdgesOfTheCommission(ApiBookCase):
     def test_the_range_written_at_opening_stays_and_a_blank_book_is_not_a_dead_end(self) -> None:
         """开书时只写了第 3 到 6 页：开工单默认照它，不悄悄变回全书。识书说全是空白的，照样试读，不卡死。"""
         book = self.shelf / "几页"
-        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, "--范围", "3-6", code=7)
+        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, "--范围", "3-6", "--批处理", "都即时", code=7)
         self.assertIn("第 3-6 页，共 4 页", self.tell("开工单", book, code=0))
         self.assertIn("第 1-8 页，共 8 页", self.tell("开工单", book, "--范围", "1-8", code=0))
         self.tell(*f.spoken_args([x for x in self.tell("开工单", book, code=0).splitlines() if "--码" in x][-1]), code=7)
@@ -75,7 +75,7 @@ class EdgesOfTheCommission(ApiBookCase):
         self.service.answer = answering(open_book("空白", [[]]), self.hear)
         page = self.root / "空.pdf"
         page.write_bytes(make_pdf([[]]))
-        self.tell("委托", page, blank, "--型号", self.ref["甲家"], "--上限", "3M", code=7)
+        self.tell("委托", page, blank, "--型号", self.ref["甲家"], "--上限", "3M", "--批处理", "都即时", code=7)
         self.assertIn("照样抄了来看", self.tell("开工单", blank, code=0))
 
 

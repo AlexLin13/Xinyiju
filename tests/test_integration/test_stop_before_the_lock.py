@@ -1,15 +1,17 @@
 """点了头、命令还没拿到书锁，这时叫停：那条命令开不了工，旧清单作废，一件不发。M01-A 至 M01-F。
 
 先后由用例自己排死：工作台起的命令先截下来不跑，或者停在拿书锁的门口，停止办完再放行；不靠睡几秒碰运气。
-实收几件数离线服务收到的，不看书库自己的账。预计 40 秒。
+实收几件数离线服务收到的，不看书库自己的账。预计 50 秒。不开窗口：外壳那几个口子照真请求走，真窗口在 test_desktop_shell。
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 import threading
+import urllib.request
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -130,7 +132,7 @@ class TestStopBeforeTheLock(StoppedBook):
                 self.approve()  # 上一轮停过，准许作废了，重新点一次
                 code, said = self.at_the_door("继续", self.book_dir, *more)
                 self.nothing_went()
-                self.assertEqual((code, "点了停止" in said), (book_app.HALTED, True), said)
+                self.assertEqual((code, "发送就被停止" in said), (book_app.HALTED, True), said)
         self.assertEqual(f.rows(self.book_dir, META), meta)
 
     def test_a_in_real_processes(self) -> None:
@@ -174,6 +176,35 @@ class TestStopBeforeTheLock(StoppedBook):
                 stopping.join(120)
         self.assertEqual(held.let_go(), book_app.UNCONFIRMED, held.said)
         self.assertEqual(halted(), [])
+        self.nothing_went()
+
+    def test_b_the_tray_asks_stops_and_quits_for_real(self) -> None:
+        """照外壳退出那一段走真请求：问、停、一直问到停妥、退。停止记下以前不报停妥；退了后台真关门，那条还没开工的命令照样一件不发。"""
+        server = workbench.Server(self.desk)
+        key = json.loads(desk_host.announce(server))["shell_key"]
+        serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        serving.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        link = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        def shell(path: str, body: dict | None = None) -> dict:
+            asked = urllib.request.Request(f"http://{server.host}{path}", None if body is None else json.dumps(body).encode(),
+                                           {"X-Shell-Key": key, "Content-Type": "application/json"})
+            with link.open(asked, timeout=60) as got:
+                return json.load(got)
+
+        halted = lambda: [(b["name"], b["halted"]) for b in shell("/shell/busy")["books"]]
+        held = self.go()
+        self.assertEqual(halted(), [("混", False)])
+        self.assertEqual(shell("/shell/stop", {}), {"stopped": ["混"], "failed": []})
+        self.assertEqual(halted(), [("混", False)])  # 停止那条命令起了，还没记下
+        self.assertEqual(self.desk.jobs["混"][-1].let_go(), 3)
+        self.assertEqual(halted(), [("混", True)])  # 记下了；没开工的那条还在，可它已经办不成了
+        self.assertEqual(shell("/shell/quit", {}), {"quit": True})
+        serving.join(30)
+        self.assertFalse(serving.is_alive())
+        self.assertEqual(held.let_go(), book_app.UNCONFIRMED, held.said)
         self.nothing_went()
 
     def test_b_a_second_stop_is_not_turned_away(self) -> None:
@@ -257,6 +288,33 @@ class TestStopBeforeTheLock(StoppedBook):
         new = [r for r in f.rows(self.book_dir, MONEY) if r[0] not in before]
         self.assertEqual([(r[1], r[2]) for r in new], [("processed", "settled")])
         self.assertIsNotNone(new[0][4])
+
+
+class TestTheOneInHand(test_unanswered_desk.base.ApiBookCase):
+    def test_f_the_next_one_in_hand_stays_in_hand(self) -> None:
+        """两页照录一起开好、一件件发：头一页对方收到了、还没回话时叫停。第二页就在手上待发，没有发出去；再点继续，它才发出去。"""
+        book, stopped = self.shelf / "待发", []
+
+        def leave(seconds: float) -> None:
+            raise KeyboardInterrupt  # 停止记下就行，不等收完：那一件正等着这边回话
+
+        def trouble(request):
+            if request.process_name == "transcribe" and not stopped:
+                stopped.append(f.command("停止", book, seams=book_app.Seams(sleep=leave)))
+            return None
+
+        self.trouble = trouble
+        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读页", "1-2", "--同时", 1, "--批处理", "都即时", code=3)
+        self.assertEqual([code for code, _ in stopped], [book_app.HALTED], stopped)
+        copies = lambda: [r.units[0].unit_id for r in self.heard if r.process_name == "transcribe"]
+        (first,), sent = copies(), len(self.service.received)
+        orders = f.rows(book, "SELECT o.target_units_json, o.status, COUNT(a.attempt_id) FROM work_orders o LEFT JOIN send_attempts a USING (order_id) "
+                              "WHERE o.process_name = 'transcribe' GROUP BY o.order_id")
+        (left,) = [json.loads(units)[0]["unit_id"] for units, status, sends in orders if (status, sends) == ("pending", 0)]  # 手上真有一件，一次也没发过
+        self.assertEqual((len(orders), left != first, state_of(book)), (2, True, "stopped"))
+        self.assertEqual(sum(f.rows(book, "SELECT COUNT(*) FROM send_attempts")[0]), sent)  # 书里记的发送也没有多
+        self.tell("继续", book, code=7)
+        self.assertIn(left, copies())
 
 
 class TestTheStartLock(StoppedBook):

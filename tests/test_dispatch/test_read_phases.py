@@ -96,7 +96,7 @@ class TestTrialThenFormal(TrialCase):
         trial = self.read()
 
         # 只看了第 2、4 页，没有抄，也没有记成办过
-        self.assertEqual(orders(self.fake), ["seam_p2_p3", "seam_p3_p4", "tr_p3", "rv1a_p3", "pf_p3", "pf_p3"])
+        self.assertEqual(orders(self.fake), ["seam_p2_p3", "seam_p3_p4", "pf_p3", "tr_p3", "rv1a_p3", "pf_p3"])  # 先看原页和看接缝同一轮
         self.assertEqual(list(trial["page_progress"]), ["p3"])
         self.assertEqual([p["page_id"] for p in trial["pages"]], ["p3"])
         self.assertEqual({p for s in trial["segments"] for p in s["pages"]}, {"p3"})

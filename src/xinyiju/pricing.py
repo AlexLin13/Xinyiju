@@ -108,8 +108,6 @@ def _connector_name(store: Any) -> str:
 
 
 def money_named(connector_name: str) -> Money:
-    if connector_name == "deepseek":
-        raise ValueError("已停用按元计费的连接，请用原件按 Token 另建。")
     return TOKEN if connector_name == API else FAKE
 
 
@@ -142,8 +140,8 @@ def price_of(store: Any, model: str | None = None) -> dict[str, Any]:
     """单子上那一份计价，进确认码：价表变了，旧码就不认。"""
     if by_token(store):  # 美元费率只供参考，不进确认码：改了费率不算换了委托
         return {"名称": "按 Token 计量", "单位": TOKEN.unit, "每件最多发几次": SENDS_EACH,
-                "说明": "只数 Token：输入（连缓存）加输出（连思考），照各家回件里报的数记。每一件发出以前先照最坏的占住，占不下就不发。"
-                        "花多少钱以各家的账单为准。"}
+                "说明": "只数 Token：输入（连缓存）加输出（连思考），照各家回件里报的数记。每一件发送以前先按最高用量预留，留不下就不发送。"
+                        "费用以各家账单为准。"}
     return FAKE_PRICE
 
 

@@ -8,72 +8,79 @@ import threading
 import unittest
 from unittest import mock
 
-from tests.helpers import make_temp_dir, rmtree_safe
-from tests import old_price
-from tests.x_deepseek import FAKE_KEY, FakeWire, connector, refusal, reply
-from xinyiju import deepseek
+from tests import api_wires as w
+from tests.test_dispatch.test_token_gate import DEEPSEEK, UNITS, Ledger, on_the_wire
+from xinyiju import api_pace, connections, deepseek
+from xinyiju.api_connector import ApiConnector
 from xinyiju.config import FoundationConfig
 from xinyiju.connector import ConnectorRegistry, ConnectorResponse, FakeConnector, FakeScriptStep
+from xinyiju.credentials import Secret
 from xinyiju.dispatch import BookDispatcher, reissue_asked
+from xinyiju import plan as plans
 from xinyiju.registry import WorkUnit
 from xinyiju.resume import BookRunner
 from xinyiju.storage import BookStore
 
 GOOD = {"segments": [{"segment_id": "U0001", "translation": "第一段。", "new_names": []},
                      {"segment_id": "U0002", "translation": "第二段。", "new_names": []}]}
-UNITS = {"U0001": "First line.", "U0002": "Second line."}
+reply, refusal = w.ds, w.refusal
 
 
-class RealCase(unittest.TestCase):
+class RealCase(Ledger):
+    """书和账照 Ledger 那一套，发到 DeepSeek 写法的那个型号上。"""
+
     def setUp(self) -> None:
-        old_price.install(self)
-        self.root = make_temp_dir("real_")
-        self.addCleanup(rmtree_safe, self.root)
-        self.now = 1_800_000_000.0
+        super().setUp()
+        gate = api_pace.Gate()  # 这条连接当作已经收到过回话：不然头一件没回来以前不放第二件
+        gate.done(gate.admit("deepseek-flash", {}, clock=lambda: 0.0, sleep=lambda _: None, stopped=lambda: False), replied=True)
+        self.gates = {("deepseek", connections.OFFICIAL["deepseek"]["base"]): gate}
 
-    def book(self, name: str = "书", link: str = "deepseek", budget: int = 10_000_000) -> BookStore:
-        store = BookStore.create_book(self.root / name, book_id="b", title="t", selected_connector_name=link,
-                                      selected_model="deepseek-flash", budget_limit_micros=budget)
-        self.addCleanup(store.close)
-        return store
+    def book(self, name: str = "书", *, budget: int = 10_000_000) -> BookStore:
+        return super().book(name, default=DEEPSEEK, cap=budget)
 
-    def dispatcher(self, store: BookStore, link, **more) -> BookDispatcher:
-        if hasattr(link, "bind_book"):
-            link.bind_book(store)
-        made = BookDispatcher(store, ConnectorRegistry({link.name: link}), clock=lambda: self.now,
+    def link(self, wire: w.ApiWire, store: BookStore) -> ApiConnector:
+        link = ApiConnector(key=lambda f: Secret(k) if (k := self.keys.get((f["connection"], f["base"]))) else None,
+                            services=plans.services, rates=lambda ref: None, transport=wire, gates=self.gates)
+        link.bind_book(store)
+        return link
+
+    def dispatcher(self, store: BookStore, wire: w.ApiWire, **more) -> BookDispatcher:
+        made = BookDispatcher(store, ConnectorRegistry({"api": self.link(wire, store)}), clock=lambda: self.now,
                               config=FoundationConfig(uncertain_wait_seconds=10.0), **more)
         self.addCleanup(made.close)
         return made
 
     def order(self, disp: BookDispatcher, order_id: str = "tl_1", unit_ids=("U0001", "U0002")) -> None:
-        disp.create_work_order(order_id=order_id, round_no=11, process_name="translate", max_cost_micros=100_000,
-                               units=[WorkUnit(u, {"source_text": UNITS[u]}) for u in unit_ids])
+        super().order(disp, order_id, units=[u for u in UNITS if u.unit_id in unit_ids])
 
     def cost(self, store: BookStore) -> int:
-        """这张单子一次发送的最高：照同一套算法另开一本账外的书算。"""
-        wire = FakeWire(answer=lambda _: reply(GOOD))
-        disp = self.dispatcher(store, connector(wire))
+        """这张单子一次发送的最高：另开一本书发一次，照实收的字节手算。"""
+        wire = w.ApiWire(reply(GOOD))
+        disp = self.dispatcher(store, wire)
         self.order(disp)
         BookRunner(disp).run_until_idle()
-        return store.conn.execute("SELECT reserved_max_cost_micros FROM send_attempts").fetchone()[0]
-
-    def money(self, store: BookStore) -> tuple[int, int, int]:
-        s = store.recompute_summary()
-        return s["settled_micros"], s["reserved_micros"], s["uncertain_charged_micros"]
+        return on_the_wire(wire.sent[0])
 
 
 class SameOrderSameBook(RealCase):
     def test_the_two_connections_leave_the_same_book_behind(self) -> None:
         """同一张单子：先交坏件、再交齐。两条连接的落版、次数、单子状态都一样，账只差价钱。"""
         half = {"segments": GOOD["segments"][:1]}
-        wire = FakeWire(reply("乱写", prompt=1000, output=10), reply(half, prompt=1000, output=20), reply(GOOD))
-        real, fake = self.book("真"), self.book("假", "fake_main")
+        wire = w.ApiWire(reply("乱写", prompt=1000, output=10), reply(half, prompt=1000, output=20), reply(GOOD))
+        real = self.book("真")
+        fake = BookStore.create_book(self.root / "假", book_id="b2", title="t", selected_connector_name="fake_main",
+                                     selected_model="fake-m1", budget_limit_micros=10_000_000)
+        self.addCleanup(fake.close)
         link = FakeConnector("fake_main")
         self.addCleanup(link.close)
-        link.enqueue(*(FakeScriptStep(raw_text=t, actual_cost_micros=c) for t, c in (("乱写", 1040), (json.dumps(half, ensure_ascii=False), 1080))))
+        link.enqueue(*(FakeScriptStep(raw_text=t, actual_cost_micros=c) for t, c in (("乱写", 1010), (json.dumps(half, ensure_ascii=False), 1020))))
         seen = {}
-        for store, made in ((real, connector(wire)), (fake, link)):
-            disp = self.dispatcher(store, made)
+        for store in (real, fake):
+            if store is real:
+                disp = self.dispatcher(store, wire)
+            else:
+                disp = BookDispatcher(store, ConnectorRegistry({link.name: link}), clock=lambda: self.now)
+                self.addCleanup(disp.close)
             self.order(disp)
             BookRunner(disp).run_until_idle()
             seen[store.book_dir.name] = (
@@ -91,21 +98,21 @@ class TheMoneyGate(RealCase):
         need = self.cost(self.book("量"))
         for name, budget, sent in (("恰好", need, 1), ("差一", need - 1, 0)):
             with self.subTest(name):
-                wire = FakeWire(answer=lambda _: reply(GOOD, prompt=50, output=20))
+                wire = w.ApiWire(answer=lambda _: reply(GOOD, prompt=50, output=20))
                 store = self.book(name, budget=budget)
-                disp = self.dispatcher(store, connector(wire))
+                disp = self.dispatcher(store, wire)
                 self.order(disp)
                 BookRunner(disp).run_until_idle()
                 self.assertEqual(len(wire.sent), sent)
-                self.assertEqual(self.money(store), (50 + 80, 0, 0) if sent else (0, 0, 0))
+                self.assertEqual(self.money(store), (70, 0, 0) if sent else (0, 0, 0))
                 if not sent:
                     self.assertEqual(store.get_book_meta()["stop_reason"], "budget_exhausted")
 
     def test_missing_usage_keeps_the_dearest_and_reopening_does_not_reset(self) -> None:
         need = self.cost(self.book("量"))
-        wire = FakeWire(reply(GOOD, usage=None), reply(GOOD))
+        wire = w.ApiWire(reply(GOOD, usage=None), reply(GOOD))
         store = self.book(budget=2 * need - 1)
-        disp = self.dispatcher(store, connector(wire))
+        disp = self.dispatcher(store, wire)
         self.order(disp)
         self.order(disp, "tl_2")
         BookRunner(disp).run_until_idle()
@@ -114,16 +121,17 @@ class TheMoneyGate(RealCase):
         store.close()
         again = BookStore.open_book(store.book_dir)
         self.addCleanup(again.close)
-        disp = self.dispatcher(again, connector(wire))
+        disp = self.dispatcher(again, wire)
         disp.resume_book()
         BookRunner(disp).run_until_idle()
         self.assertEqual((len(wire.sent), self.money(again)), (1, (need, 0, 0)))
 
     def test_only_a_new_way_of_reckoning_lifts_a_broken_ceiling(self) -> None:
-        """用量超过上界的一件，空闲价便宜，花的钱没超过占额，也算失准；账重开、点继续都不解除，算法换了版才解除。"""
-        wire = FakeWire(reply(GOOD, prompt=12_000, output=20), answer=lambda _: reply(GOOD))
+        """输入超过上界的一件，连输出一起还没超过占额，也算失准；账重开、点继续都不解除，算法换了版才解除。"""
+        over = self.cost(self.book("量")) - 16384 + 1  # 占额里除掉输出封顶就是输入上界
+        wire = w.ApiWire(reply(GOOD, prompt=over, output=20), answer=lambda _: reply(GOOD))
         store = self.book()
-        disp = self.dispatcher(store, connector(wire))
+        disp = self.dispatcher(store, wire)
         for n in range(3):
             self.order(disp, f"tl_{n}")
         BookRunner(disp).run_until_idle()
@@ -131,11 +139,11 @@ class TheMoneyGate(RealCase):
         self.assertLess(first["actual_cost_micros"], first["reserved_max_cost_micros"])
         for _ in range(2):
             disp.close()
-            disp = self.dispatcher(store, connector(wire))
+            disp = self.dispatcher(store, wire)
             disp.resume_book()
             BookRunner(disp).run_until_idle()
             self.assertEqual((len(wire.sent), store.get_book_meta()["run_state"]), (1, "paused"))
-        self.assertIn("再点继续也不会发，要等程序换了算法", store.get_book_meta()["stop_reason"])
+        self.assertIn("继续也不会发送。请保留书文件夹", store.get_book_meta()["stop_reason"])
         with mock.patch.object(deepseek, "BOUND_RULES", "2"):
             disp.resume_book()
             BookRunner(disp).run_until_idle()
@@ -144,17 +152,15 @@ class TheMoneyGate(RealCase):
     def test_two_windows_racing_for_the_last_send(self) -> None:
         need = self.cost(self.book("量"))
         store = self.book(budget=need)
-        disp = self.dispatcher(store, connector(FakeWire()))
+        disp = self.dispatcher(store, w.ApiWire())
         self.order(disp, "tl_1")
         self.order(disp, "tl_2")
-        wires, gate, threads = [FakeWire(answer=lambda _: TimeoutError()) for _ in range(4)], threading.Barrier(4), []
+        wires, gate, threads = [w.ApiWire(answer=lambda _: TimeoutError()) for _ in range(4)], threading.Barrier(4), []
 
-        def window(wire: FakeWire) -> None:
+        def window(wire: w.ApiWire) -> None:
             mine = BookStore(store.book_dir)
             mine.open()
-            link = connector(wire)
-            link.bind_book(mine)
-            worker = BookDispatcher(mine, ConnectorRegistry({"deepseek": link}), clock=lambda: self.now)
+            worker = BookDispatcher(mine, ConnectorRegistry({"api": self.link(wire, mine)}), clock=lambda: self.now)
             gate.wait()
             claimed = worker.claim_next_attempt()
             if claimed is not None:
@@ -171,11 +177,15 @@ class TheMoneyGate(RealCase):
         self.assertEqual(self.money(store), (0, 0, need))
 
     def test_what_cannot_be_sent_pauses_without_reserving(self) -> None:
-        cases = ((connector(FakeWire(), key=None), "没有钥匙", "deepseek-flash", "source"), (connector(FakeWire()), "多了约", "deepseek-flash", "长" * 1_100_000))
-        for n, (link, words, model, text) in enumerate(cases):
+        cases = (("没有 API 密钥", "source"), ("多了约", "长" * 1_100_000))
+        held = dict(self.keys)
+        for n, (words, text) in enumerate(cases):
             with self.subTest(words):
+                self.keys.clear()
+                if n:
+                    self.keys.update(held)
                 store = self.book(f"书{n}")
-                disp = self.dispatcher(store, link)
+                disp = self.dispatcher(store, w.ApiWire())
                 disp.create_work_order(order_id="tl_1", round_no=11, process_name="translate", max_cost_micros=1, units=[WorkUnit("U0001", {"source_text": text})])
                 self.assertIsNone(disp.claim_next_attempt())
                 meta = store.get_book_meta()
@@ -186,9 +196,9 @@ class TheMoneyGate(RealCase):
 
 class StopAndBreak(RealCase):
     def one(self, *script, **more):
-        self.wire = FakeWire(*script, **more)
+        self.wire = w.ApiWire(*script, **more)
         self.store = self.book()
-        self.disp = self.dispatcher(self.store, connector(self.wire))
+        self.disp = self.dispatcher(self.store, self.wire)
         self.order(self.disp)
         return self.disp.claim_next_attempt()
 
@@ -221,7 +231,7 @@ class StopAndBreak(RealCase):
         claimed = self.one(reply(GOOD, prompt=50, output=20))
         self.wire.before_read = self.stop_from_another_window  # 写完了在等；这时别的窗口写得进书库，就是没占锁
         self.disp.execute_claimed_attempt(claimed)
-        self.assertEqual((len(self.wire.sent), self.money(self.store)), (1, (130, 0, 0)))
+        self.assertEqual((len(self.wire.sent), self.money(self.store)), (1, (70, 0, 0)))
         self.assertEqual(self.disp.get_work_order("tl_1")["status"], "completed")
         self.assertIsNone(self.disp.claim_next_attempt())
         self.assertEqual(self.store.get_book_meta()["stop_reason"], "user_stop")
@@ -230,7 +240,7 @@ class StopAndBreak(RealCase):
         self.one(TimeoutError(), reply(GOOD, prompt=50, output=20))
         self.disp.close()
         wire, store = self.wire, self.store
-        disp = self.dispatcher(store, connector(wire))
+        disp = self.dispatcher(store, wire)
         disp.mark_dead_in_flight_as_uncertain()  # 上面领了没发就关掉的，占着的不放
         (_, _, need) = self.money(store)
         self.assertGreater(need, 0)
@@ -240,7 +250,7 @@ class StopAndBreak(RealCase):
             runner.run_until_idle()
         meta = store.get_book_meta()
         self.assertEqual((wire.sent, meta["run_state"], self.money(store)), ([], "paused", (0, 0, need)))
-        self.assertRegex(meta["stop_reason"], f"没有自动重发；钱先按最高的 {need / 1e6:g} 元记着")
+        self.assertRegex(meta["stop_reason"], f"没有自动重发；用量先按最高的 {need} 个 Token 记着")
 
         disp.resume_book()  # 光点继续不算准补发：一个字也不发，又停下来问
         runner.run_until_idle()
@@ -274,7 +284,7 @@ class StopAndBreak(RealCase):
         self.disp.resume_book()
         runner.run_until_idle()
         self.assertEqual((len(self.wire.sent), self.disp.get_work_order("tl_1")["status"], self.store.get_book_meta()["run_state"]), (2, "failed", "running"))
-        self.assertEqual(self.money(self.store), (130, 0, first.reserved_max_cost_micros))
+        self.assertEqual(self.money(self.store), (70, 0, first.reserved_max_cost_micros))
         self.disp.close()
         self.store.prepare_for_backup()  # 都有了交代，可以整夹拷走
 
@@ -287,12 +297,12 @@ class StopAndBreak(RealCase):
         self.disp.resume_book()
         BookRunner(self.disp).run_until_idle()
         need = first.reserved_max_cost_micros
-        self.assertEqual(self.money(self.store), (130, 0, need))
+        self.assertEqual(self.money(self.store), (70, 0, need))
         before = {k: v.version_id for k, v in self.store.list_adopted_artifacts(artifact_kind="translation").items()}
         late = ConnectorResponse(first.attempt_id, "ok", raw_text="{}", actual_cost_micros=77)
         self.assertTrue(self.disp.deliver_external_response(late))
         self.assertFalse(self.disp.deliver_external_response(late))
-        self.assertEqual(self.money(self.store), (130 + 77, 0, 0))
+        self.assertEqual(self.money(self.store), (70 + 77, 0, 0))
         self.assertEqual({k: v.version_id for k, v in self.store.list_adopted_artifacts(artifact_kind="translation").items()}, before)
 
     def test_killed_after_reserving_keeps_the_money_through_reopening(self) -> None:
@@ -304,7 +314,7 @@ class StopAndBreak(RealCase):
         self.store.close()
         store = BookStore.open_book(self.store.book_dir)
         self.addCleanup(store.close)
-        disp = self.dispatcher(store, connector(self.wire))
+        disp = self.dispatcher(store, self.wire)
         BookRunner(disp).run_until_idle()
         self.assertEqual((self.wire.sent, self.money(store)), ([], (0, 0, need)))
 
@@ -325,9 +335,9 @@ class StopAndBreak(RealCase):
             ("429-rate-limited", refusal(429)),
         ):
             with self.subTest(label):
-                wire = FakeWire(bad_reply, reply(GOOD))
+                wire = w.ApiWire(bad_reply, reply(GOOD))
                 store = self.book(f"不明_{label}")
-                disp = self.dispatcher(store, connector(wire))
+                disp = self.dispatcher(store, wire)
                 self.order(disp)
                 claimed = disp.claim_next_attempt()
                 need = claimed.reserved_max_cost_micros
@@ -340,7 +350,7 @@ class StopAndBreak(RealCase):
                 store.close()
                 store = BookStore.open_book(store.book_dir)
                 self.addCleanup(store.close)
-                disp = self.dispatcher(store, connector(wire))
+                disp = self.dispatcher(store, wire)
                 self.now += 6
                 BookRunner(disp).run_until_idle()
                 self.assertEqual(len(wire.sent), 1)
@@ -390,9 +400,9 @@ class StopAndBreak(RealCase):
             ("cache-conflict", {"prompt_tokens": 100, "completion_tokens": 50, "prompt_cache_hit_tokens": 20, "prompt_tokens_details": {"cached_tokens": 40}}),
         ):
             with self.subTest(label):
-                wire = FakeWire(reply(GOOD, usage=bad_usage), reply(GOOD))
+                wire = w.ApiWire(reply(GOOD, usage=bad_usage), reply(GOOD))
                 store = self.book(f"账_{label}", budget=2 * need - 1)
-                disp = self.dispatcher(store, connector(wire))
+                disp = self.dispatcher(store, wire)
                 self.order(disp, "tl_1")
                 self.order(disp, "tl_2")
                 BookRunner(disp).run_until_idle()
@@ -412,10 +422,11 @@ class StopAndBreak(RealCase):
                 self.assertEqual(reopened.recompute_summary()["estimated_settled_micros"], need)
 
     def test_the_key_is_nowhere_in_the_book_after_every_kind_of_trouble(self) -> None:
-        wire = FakeWire(refusal(429), refusal(500), RuntimeError(FAKE_KEY), reply("乱"), reply(GOOD, finish="length"), refusal(401))
+        wire = w.ApiWire(refusal(429), refusal(500), RuntimeError(w.FAKE_KEY), reply("乱"), reply(GOOD, finish="length"), refusal(401),
+                         answer=lambda _: reply(GOOD))
         store = self.book()
         for n in range(6):
-            disp = self.dispatcher(store, connector(wire))
+            disp = self.dispatcher(store, wire)
             self.order(disp, f"tl_{n}")
             for _ in range(3):
                 self.now += 400
@@ -426,12 +437,12 @@ class StopAndBreak(RealCase):
                 BookRunner(disp).run_until_idle()
             disp.close()
         self.assertGreaterEqual(len(wire.sent), 6)
-        self.assertEqual({s["headers"]["Authorization"] for s in wire.sent}, {"Bearer " + FAKE_KEY})
+        self.assertEqual({s["headers"]["Authorization"] for s in wire.sent}, {"Bearer " + w.FAKE_KEY})
         store.checkpoint()
         copy = self.root / "备份"
         shutil.copytree(store.book_dir, copy, ignore=shutil.ignore_patterns(".locks"))
         for path in (p for root in (store.book_dir, copy) for p in root.rglob("*") if p.is_file() and ".locks" not in p.parts):
-            self.assertFalse(FAKE_KEY[3:15].encode() in path.read_bytes(), path.name)
+            self.assertFalse(w.FAKE_KEY[3:15].encode() in path.read_bytes(), path.name)
 
 
 if __name__ == "__main__":

@@ -223,7 +223,7 @@ def write_page(store, folder: Path, snapshot, states, *, title, figure_modes, co
 
     # 正文：没抄出来的页放在第一个首页不早于它的正文段前面
     waiting = [page_no[p] for p in snapshot["pending_pages"]]
-    main = '<main class="book">\n'
+    main = '<main class="book" id="text">\n'
     for seg in mains:
         while waiting and page_no[seg["pages"][0]] >= waiting[0]:
             main += lost_page(waiting.pop(0))
@@ -266,7 +266,7 @@ def write_page(store, folder: Path, snapshot, states, *, title, figure_modes, co
         if seg["role"] == "标题" and words(seg["segment_id"]):
             text = re.sub(r"\[\[注:[^\[\]]+\]\]", "", words(seg["segment_id"]))
             text = re.sub(r"\[\[缺:[^\[\]]+\]\]", "【此处识别不清晰】", text)
-            toc += f'<li><a class="toc-link" href="#s-{rank[seg["segment_id"]]}">{esc(text)}</a></li>\n'
+            toc += f'<li><a class="toc-link" href="#s-{rank[seg["segment_id"]]}">{esc(text)}</a>\n</li>\n'
     if toc:
         toc = f'<nav class="toc">\n<h2>目录</h2>\n<ol>\n{toc}</ol>\n</nav>\n'
 
@@ -308,18 +308,20 @@ def write_page(store, folder: Path, snapshot, states, *, title, figure_modes, co
     gaps_on = {n: sum(g["page_id"] == p for g in snapshot["gaps"]) for p, n in page_no.items()}
     unclear = [page_item(n, f"，{count} 处") for n, count in gaps_on.items() if count]
     kinds = [snapshot["page_progress"][p]["page_content_kind"] for p in page_no]
-    about = '<section class="about">\n<h2>关于这个中文版</h2>\n<dl>\n'
+    about = '<section class="about" id="about">\n<h2>关于这个中文版</h2>\n<dl>\n'
     for item, name, value in (
+        ("书名和作者", "书名和作者", esc(f"中文书名《{title}》，开书时写的，没有另外定名；原书名没有认出来；作者没有认出来")),
+        ("版次", "版次", "完整的一版。第几版写在文件夹或者文件的名字里"),
         ("原件", "原件", f"共 {len(page_no)} 页"),
+        ("没译成", "没译成的段", ul(seg_items("没译成"))),
         ("没抄出来", "没抄出来的页", ul([page_item(page_no[p]) for p in snapshot["pending_pages"]])),
         ("没对校", "没对校的页和接缝", ul(unchecked)),
-        ("没译成", "没译成的段", ul(seg_items("没译成"))),
         ("没校完", "没校完的段", ul(seg_items("没校完"))),
         ("看不清", "看不清的地方", f"<p>共 {len(snapshot['gaps'])} 处</p>{ul(unclear)}" if unclear else "没有"),
         ("空白和略过", "空白页和略过的内容",
          f"空白页 {kinds.count('空白')} 页；只有略过内容的页 {kinds.count('只有略过内容')} 页；"
          f"略过的内容 {len(snapshot['skipped_blocks'])} 处"),
-        ("没做的", "没做的事", "没有做通读，没有 AI 注，没有导读"),
+        ("没做的", "AI 翻译声明", "本书由 AI 翻译，建议联网查证。办的时候没有做通读，没有 AI 注，没有导读"),
     ):
         about += f'<dt>{name}</dt>\n<dd data-item="{item}">{value}</dd>\n'
     about += "</dl>\n</section>\n"
@@ -329,7 +331,8 @@ def write_page(store, folder: Path, snapshot, states, *, title, figure_modes, co
         '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{esc(title)}</title>\n<style>\n[hidden]{{display:none!important}}\n</style>\n</head>\n<body>\n"
-        f'<header class="front">\n<h1>{esc(title)}</h1>\n<p class="notice">本书由 AI 翻译，建议联网查证</p>\n</header>\n'
+        f'<header class="front">\n<h1>{esc(title)}</h1>\n<p class="notice">本书由 AI 翻译，建议联网查证</p>\n'
+        '<p class="ways"><a href="#text">直接读正文</a><a href="#about">关于这个中文版</a></p>\n</header>\n'
         + toc + main + notes_html + empty + about +
         '<div class="note-panel" role="dialog" aria-label="原注" hidden></div>\n'
         '<div class="viewer" role="dialog" aria-modal="true" aria-label="原书页" hidden>\n'

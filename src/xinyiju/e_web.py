@@ -7,11 +7,9 @@
 输入不齐、对不上就抛 WebBuildError，点名哪一段、原书第几页，不硬拼。
 
 AI 注和导读由调用的人给（edition.Edition 的 notes、guide），said 是书末“AI 注”“导读”两项照实写的话。
-三样都不给的是没做这道工艺的老书，拼出来和从前逐字节相同；样式只在用得着时另添。
+没做这道工艺的书三样都不给；样式只在用得着时另添。
 
-web_format 是网页的格式号，见 e_publish：LAYERED 起目录照层级排、卷首有两处捷径、先读的正文写明缺什么；
-TITLED 起目录不另编号、章号和章名并成一条，卷首写原书名和作者，有导读、AI 注的另给入口，书末说明换了次序。
-从前各号的拼法一字不许动，旧版丢了要照它逐字节重做。
+目录照层级排、章号和章名并成一条，卷首写原书名和作者、给几处捷径。
 """
 # 依 GNU AGPLv3 第 7 条，这里写进网页书的样式、脚本和说明文字另有附加许可，见 docs/许可/附加许可.txt。
 
@@ -39,8 +37,6 @@ from .storage import StorageError
 _ROLES = ("正文", "标题", "原注", "表", "图")
 _PROOFREAD_DONE = ("没发现疑问", "有疑问", "复看后仍拿不准")
 _MARKER_RE = re.compile(f"{NOTE_MARKER_RE.pattern}|{GAP_MARKER_RE.pattern}")
-LAYERED = 5  # 从这一号起，目录照层级套，卷首有捷径，先读的正文写明缺什么
-TITLED = 6   # 从这一号起，章号章名并成一条，卷首写原书名和作者，书末说明换了次序
 
 
 class WebBuildError(RuntimeError):
@@ -389,7 +385,7 @@ def _lost_page(page_no: int) -> Iterator[str]:
     yield "</section>"
 
 
-def _main(book: _Book, pending: list[int], ident: str = "") -> Iterator[str]:
+def _main(book: _Book, pending: list[int]) -> Iterator[str]:
     """没抄出来的页，放在第一个开头落在它那一页或以后的段前面；没有这样的段就放最后。"""
     left = list(pending)
     slots: dict[int, list[int]] = {}
@@ -398,7 +394,7 @@ def _main(book: _Book, pending: list[int], ident: str = "") -> Iterator[str]:
         first = book.page_nos(segment)[0]
         slots[i] = [no for no in left if no <= first]
         left = [no for no in left if no > first]
-    yield f'<main class="book"{ident}>'
+    yield '<main class="book" id="text">'
     for i, segment in enumerate(body):
         for no in slots[i]:
             yield from _lost_page(no)
@@ -462,11 +458,11 @@ def _notes(book: _Book) -> Iterator[str]:
 # --- AI 注和导读 ---
 
 
-def _ai_notes(book: _Book, ident: str = "") -> Iterator[str]:
+def _ai_notes(book: _Book) -> Iterator[str]:
     """书末把 AI 注列在一起，和原注分开；每条能跳回正文里的记号。"""
     if not book.ai_notes:
         return
-    yield f'<section class="ai-notes"{ident}>'
+    yield '<section class="ai-notes" id="ai-notes">'
     yield "<h2>AI 注</h2>"
     for n, note in enumerate(book.ai_notes, start=1):
         source = book.by_id[note.segment_id]
@@ -482,10 +478,10 @@ def _ai_notes(book: _Book, ident: str = "") -> Iterator[str]:
     yield "</section>"
 
 
-def _guide(guide: Any, ident: str = "") -> Iterator[str]:
+def _guide(guide: Any) -> Iterator[str]:
     """卷首导读：默认收着，标明是 AI 写的，读者不点开就直接看目录和正文。
 
-    ident 记在头一段上：从卷首点过来，落处在收着的里头，浏览器自己会把它展开，不靠脚本。
+    落脚的 id 记在头一段上：从卷首点过来，落处在收着的里头，浏览器自己会把它展开，不靠脚本。
     """
     if guide is None:
         return
@@ -495,28 +491,13 @@ def _guide(guide: Any, ident: str = "") -> Iterator[str]:
         if not words.strip():
             raise WebBuildError(f"导读第 {n} 段是空的")
         _require_storable(words, f"导读第 {n} 段")
-        yield f'<div class="guide-text"{ident if n == 1 else ""}>{_esc(words)}</div>'
+        ident = ' id="guide"' if n == 1 else ""
+        yield f'<div class="guide-text"{ident}>{_esc(words)}</div>'
     yield "</details>"
     yield "</section>"
 
 
 # --- 目录和书末 ---
-
-
-def _toc(book: _Book) -> Iterator[str]:
-    titles = [s for s in book.segments if s["role"] == "标题" and book.states[s["segment_id"]] != "无文字"
-              and s["segment_id"] not in book.aside]
-    if not titles:
-        return
-    yield '<nav class="toc">'
-    yield "<h2>目录</h2>"
-    yield "<ol>"
-    for segment in titles:
-        sid = segment["segment_id"]
-        words = _inline(book, book.shown[sid], lambda t, paired: "", lambda no: UNNUMBERED_GAP_TEXT)
-        yield f'<li><a class="toc-link" href="#{book.anchor[sid]}">{words}</a></li>'
-    yield "</ol>"
-    yield "</nav>"
 
 
 def _layers_of(book: _Book, outline: list[dict[str, Any]]) -> list[tuple[int, str, str]]:
@@ -648,7 +629,7 @@ def _fixed_by_reader(book: _Book) -> tuple[tuple[str, str, str], ...]:
 
 
 def _work_done(snapshot: dict[str, Any], book: _Book, said: dict[str, str] | None) -> tuple[tuple[str, str, str], ...]:
-    """做了哪些、没做哪些。没有做通读、AI 注、导读这几道的老书，照旧只有一句。"""
+    """做了哪些、没做哪些。没有做通读、AI 注、导读这几道的书，只有一句。"""
     if said is None:
         return (("没做的", "没做的事", "没有做通读，没有 AI 注，没有导读"),)
     nos = sorted({no for s in book.segments if s["segment_id"] in book.aside for no in book.page_nos(s)})
@@ -674,14 +655,14 @@ def _came_from(source: dict[str, Any] | None) -> tuple[str, str]:
     return words, _list([f"<li>第 {o['page']} 页：{_esc(o['from'])}</li>" for o in rows]) if rows else ""
 
 
-# TITLED 起书末说明的次序：先说这是什么书、哪一版、译了多少，再说缺在哪里，再说附带的和声明；逐页的来处最长，放最后
+# 书末说明的次序：先说这是什么书、哪一版、译了多少，再说缺在哪里，再说附带的和声明；逐页的来处最长，放最后
 _ABOUT_ORDER = ("书名和作者", "版次", "原件", "译了哪些", "没译成", "没抄出来", "没对校", "没校完", "看不清", "没有着落", "空白和略过",
-                "读者改定", "校对和通读", "AI 注", "导读", "没做的", "来处")
+                "定名", "读者改定", "校对和通读", "AI 注", "导读", "没做的", "来处")
 
 
 def _titled_about(book: _Book, items: list[tuple[str, str, str]], title: str, front: dict[str, Any], not_yet: tuple[str, ...], origins: str) \
         -> list[tuple[str, str, str]]:
-    """TITLED 起另添的几项，和全部各项的次序。"""
+    """书名和作者、版次、来处几项，和全部各项的次序。"""
     decided = {"读者": "读者定的", "定名": "定名时拟的"}.get(front.get("书名谁定", ""), "开书时写的，没有另外定名")
     page = book.page_no.get(front.get("原书名页", ""))
     original = f"原书名 {front['原书名']}{f'，印在原书第 {page} 页' if page else ''}" if front.get("原书名") else "原书名没有认出来"
@@ -691,13 +672,16 @@ def _titled_about(book: _Book, items: list[tuple[str, str, str]], title: str, fr
              for key, name, words in items]
     items += [("书名和作者", "书名和作者", _esc(f"中文书名《{title}》，{decided}；{original}；{author}")),
               ("版次", "版次", _esc(f"{scope}。第几版写在文件夹或者文件的名字里"))]
+    named = [f"签了办到成书以后，读者又定过：{front['签字以后定的名字']}。译名表照这些写"] if front.get("签字以后定的名字") else []
+    named += [f"开译时，{front['定名冲突']}"] if front.get("定名冲突") else []
+    items += [("定名", "读者定的名字", _esc("。".join(named)))] if named else []
     items += [("来处", "每一页从哪里来", origins)] if origins else []
     return sorted(items, key=lambda x: _ABOUT_ORDER.index(x[0]))
 
 
 def _about(snapshot: dict[str, Any], book: _Book, pending: list[int], said: dict[str, str] | None,
-           source: dict[str, Any] | None = None, ident: str = "", titled: Callable[[list[tuple[str, str, str]], str], list[tuple[str, str, str]]] | None = None) \
-        -> Iterator[str]:
+           source: dict[str, Any] | None,
+           arrange: Callable[[list[tuple[str, str, str]], str], list[tuple[str, str, str]]]) -> Iterator[str]:
     def page_item(no: int, tail: str = "") -> str:
         return f"<li>{_page_link(no, f'原书第 {no} 页')}{tail}</li>"
 
@@ -731,7 +715,7 @@ def _about(snapshot: dict[str, Any], book: _Book, pending: list[int], said: dict
     came_from, origins = _came_from(source)
     items = [
         ("原件", "原件", f"共 {len(book.pages)} 页" + (
-            f"，其中 {unasked} 页没有委托办" if (unasked := len(_pages_of_kind(snapshot, book, _NOT_ASKED))) else "") + came_from + ("" if titled else origins)),
+            f"，其中 {unasked} 页没有委托办" if (unasked := len(_pages_of_kind(snapshot, book, _NOT_ASKED))) else "") + came_from),
         ("没抄出来", "没抄出来的页", _list([page_item(no) for no in pending])),
         ("没对校", "没对校的页和接缝", _list(unchecked)),
         ("没译成", "没译成的段", segments_in("没译成")),
@@ -742,10 +726,10 @@ def _about(snapshot: dict[str, Any], book: _Book, pending: list[int], said: dict
         *_fixed_by_reader(book),
         *_work_done(snapshot, book, said),
     ]
-    yield f'<section class="about"{ident}>'
+    yield '<section class="about" id="about">'
     yield "<h2>关于这个中文版</h2>"
     yield "<dl>"
-    for item, name, words in titled(items, origins) if titled else items:
+    for item, name, words in arrange(items, origins):
         yield f"<dt>{name}</dt>"
         yield f'<dd data-item="{item}">{words}</dd>'
     yield "</dl>"
@@ -794,14 +778,14 @@ def build_web(
     title: str, figure_modes: dict[str, str],
     page_config: PageImageConfig = DEFAULT_PAGE_IMAGE_CONFIG, aside: frozenset[str] = frozenset(),
     notes: Any = (), guide: Any = None, said: dict[str, str] | None = None,
-    web_format: float = 0, outline: list[dict[str, Any]] | None = None, not_yet: tuple[str, ...] = (), loose: frozenset[str] = frozenset(),
+    outline: list[dict[str, Any]] | None = None, not_yet: tuple[str, ...] = (), loose: frozenset[str] = frozenset(),
     copy_pages: bool = True, front: dict[str, Any] | None = None,
 ) -> dict[str, bytes]:
     """拼出一版网页的全部文件：相对路径 → 字节。只读书库，不写任何东西。aside 是照委托不译、收在书末的段。
 
-    notes、guide 是现在在用的 AI 注和导读，said 是“关于这个中文版”里写这两样的话；没做这道工艺的老书三样都不给。
-    LAYERED 起的格式另要 outline：目录各项（segment_id、parent、text，text 为空的写整段的字；TITLED 起还有“连着”哪一段）。
-    front 是 TITLED 起卷首写的原书名、作者（contents.front）。not_yet 是先读的正文里
+    notes、guide 是现在在用的 AI 注和导读，said 是“关于这个中文版”里写这两样的话；没做这道工艺的书三样都不给。
+    outline 是目录各项（segment_id、parent、text，text 为空的写整段的字，并进来的记在“连着”里），见 contents.rows_of；
+    front 是卷首写的原书名、作者（contents.front），和书末要交代的读者定的名字（quote.told_in_book）。not_yet 是先读的正文里
     还没办齐的附项。loose 是读者改过译文以后挂不住的注，标明“待定位”。copy_pages 为假时，结果里不带整页原图，网页里的链接照旧。
     """
     if not isinstance(title, str) or not title.strip():
@@ -815,17 +799,14 @@ def build_web(
     book.aside = aside
     book.by_reader = snapshot.get("by_reader", {})
     _place_ai_notes(book, notes)
-    layered, titled = web_format >= LAYERED, web_format >= TITLED
-    if (not_yet or loose) and not layered:
-        raise WebBuildError("从前的网页格式写不下“先读”和“待定位”这回事")
     book.loose = loose
-    book.run_in = frozenset(n["segment_id"] for n in outline or () if n["text"] is not None) if layered else frozenset()
+    book.run_in = frozenset(n["segment_id"] for n in outline or () if n["text"] is not None)
     images = _image_files(store, snapshot, book, figure_modes, page_config, copy_pages)
     pending = sorted(book.page_no[p] for p in snapshot["pending_pages"])
     front = front or {}
     for name, words in front.items():
         _require_storable(words, name)
-    extras = "" if not titled else ('<a href="#guide">导读（AI 写的）</a>' if guide else "") + (
+    extras = ('<a href="#guide">导读（AI 写的）</a>' if guide else "") + (
         f'<a href="#ai-notes">AI 注（{len(book.ai_notes)} 条）</a>' if book.ai_notes else "")
     lines = [
         "<!DOCTYPE html>",
@@ -834,24 +815,24 @@ def build_web(
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         f"<title>{_esc(title)}</title>",
-        f"<style>{_STYLE}{_ASIDE_STYLE if aside else ''}{_NOTE_STYLE if notes or guide else ''}{_READER_STYLE if book.by_reader else ''}{_SOURCE_STYLE if store.get_book_meta()["selected_connector_name"] == "api" else ''}{_night_style(book, bool(notes or guide)) if layered else ''}{_TITLED_STYLE if titled else ''}{_TITLED_GUIDE_STYLE if titled and guide else ''}{''.join(_table_stops(book))}</style>",
+        f"<style>{_STYLE}{_ASIDE_STYLE if aside else ''}{_NOTE_STYLE if notes or guide else ''}{_READER_STYLE if book.by_reader else ''}{_SOURCE_STYLE if store.get_book_meta()["selected_connector_name"] == "api" else ''}{_night_style(book, bool(notes or guide))}{_TITLED_STYLE}{_TITLED_GUIDE_STYLE if guide else ''}{''.join(_table_stops(book))}</style>",
         "</head>",
         "<body>",
         '<header class="front">',
         f"<h1>{_esc(title)}</h1>",
-        *(_byline(front) if titled else ()),
+        *_byline(front),
         f'<p class="notice">本书由 AI 翻译{"并加注" if notes else ""}，建议联网查证{f"。{_esc(said['样书'])}" if said and "样书" in said else ""}</p>',
-        *(_ways_in(not_yet, extras) if layered else ()),
+        *_ways_in(not_yet, extras),
         "</header>",
-        *_guide(guide, ' id="guide"' if titled else ""),
-        *(_layered_toc(book, outline or []) if layered else _toc(book)),
-        *_main(book, pending, ' id="text"' if layered else ""),  # 正文在前、原注在后，注号照这个次序编
+        *_guide(guide),
+        *_layered_toc(book, outline or []),
+        *_main(book, pending),  # 正文在前、原注在后，注号照这个次序编
         *_aside(book),
         *_notes(book),
-        *_ai_notes(book, ' id="ai-notes"' if titled else ""),
+        *_ai_notes(book),
         *_empty_pages(snapshot, book),
-        *_about(snapshot, book, pending, said, sources.of(store), ' id="about"' if layered else "",
-                (lambda items, origins: _titled_about(book, items, title, front, not_yet, origins)) if titled else None),
+        *_about(snapshot, book, pending, said, sources.of(store),
+                lambda items, origins: _titled_about(book, items, title, front, not_yet, origins)),
         *_layers(book),
         f"<script>{_SCRIPT}</script>",
         "</body>",
@@ -984,7 +965,7 @@ _NOTE_STYLE = """
 .ref.ai { color: #7a4a00; white-space: nowrap; }
 """
 
-# LAYERED 起的版面：暖纸墨字，暗处换夜色；字大一些、行宽约三十四个汉字。只盖在上面几段样式后面，从前各号不带
+# 版面：暖纸墨字，暗处换夜色；字大一些、行宽约三十四个汉字。只盖在上面几段样式后面
 _LAYERED_STYLE = """
 html, body { background: #faf7f0; color: #252822; }
 body { font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif; font-size: 20px; line-height: 1.85; }
@@ -1016,7 +997,7 @@ summary { color: #5b5f55; border-color: #c9c3b4; }
 }
 """
 
-# TITLED 起：目录里写着章号，列表就不再自己编号；层级还是一层套一层的列表
+# 目录里写着章号，列表就不再自己编号；层级还是一层套一层的列表
 _TITLED_STYLE = """
 .origin, .author { margin: 0 0 4px; font-size: .85em; color: #5b5f55; text-align: center; }
 .origin { font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif; }

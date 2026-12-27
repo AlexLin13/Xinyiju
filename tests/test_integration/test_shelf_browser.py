@@ -88,7 +88,7 @@ class TestShelfOnTheScreen(unittest.TestCase):
             self.press("选另一个文件夹……")
             self.reads("书架“第二个 书架”")
         self.reads("1 件未收到有效响应，结果不明")
-        for words in (str(self.usual), "《灯塔》", "不会替它续办", "换到“新译局书架”"):
+        for words in (str(self.usual), "《灯塔》", "在这个书架里不会续办，也不会补发", "换到“新译局书架”"):
             self.assertIn(words, self.shown())
         self.looks("换走以后")
         for width in (320, 760):

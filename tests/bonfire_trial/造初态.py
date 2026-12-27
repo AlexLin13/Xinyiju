@@ -47,7 +47,7 @@ class Hand:
 
     def to_quote(self) -> None:
         pdf = self.run / "家" / "Notes from the Tide Mill.pdf"
-        self.tell("委托", pdf, self.book, "--型号", f"{self.connection}/moni-1", "--上限", "800K", "--试读", 2, code=7)
+        self.tell("委托", pdf, self.book, "--型号", f"{self.connection}/moni-1", "--上限", "800K", "--试读", 2, "--批处理", "都即时", code=7)
         self.confirm("开工单", self.book, code=7)
 
     def play(self, name: str) -> None:

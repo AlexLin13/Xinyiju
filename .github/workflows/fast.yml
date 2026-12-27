@@ -1,0 +1,43 @@
+# 收到推送和合并请求时，在 GitHub 的 Windows 机器上跑本机同一条快检命令。
+name: 快检
+
+on:
+  push:
+  pull_request:
+
+# 只读；不用任何密钥。外部分支的合并请求走 pull_request，拿不到更多权限。
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    name: 快检
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: 取代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 装 Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          architecture: x64
+
+      - name: 装依赖
+        run: python -m pip install -r requirements.txt
+
+      - name: 快检
+        run: python scripts/run_tests.py --tier fast
+        env:
+          # 这台机器的系统编码不是中文的，不开 UTF-8 模式，子进程打印中文会出错
+          PYTHONUTF8: '1'
+          # 默认的临时目录是八点三短名，换成长名的，免得路径比对对不上
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

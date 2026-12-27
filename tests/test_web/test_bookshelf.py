@@ -58,7 +58,7 @@ class TestWhichBook(ShelfCase):
         rows = self.shelf.rows()
         self.assertEqual({r["title"] for r in rows.values()}, {TITLE})
         self.assertEqual((rows["甲"]["same_book"], rows["甲"]["same_title"]), (["甲的拷贝"], ["乙"]))
-        self.assertIn("不要两处都办", " ".join(rows["甲的拷贝"]["notes"]))
+        self.assertIn("不要在两处办理，否则会各自计费", " ".join(rows["甲的拷贝"]["notes"]))
         self.assertEqual((rows["乙"]["same_book"], sorted(rows["乙"]["same_title"])), ([], ["甲", "甲的拷贝"]))
         row = rows["甲"]["book"]
         self.assertEqual((row["stage"], row["webs"], row["entry_exists"], row["commissions"]), ("办完了", ["v0001"], True, 0))
@@ -223,7 +223,7 @@ class TestTheList(ShelfCase):
             self.addCleanup(place.unlink)
         self.refused("没有这本书", self.desk.shelf.book, name)
         for name in bookshelf.RESERVED:
-            self.refused("书架自己要用", self.desk.shelf.place_for, name)
+            self.refused("书架保留的名称", self.desk.shelf.place_for, name)
 
 
 class TestHistory(ShelfCase):

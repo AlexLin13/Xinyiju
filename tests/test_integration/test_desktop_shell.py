@@ -1,6 +1,7 @@
 """桌面外壳整条走一遍：真打包、搬到带中文和空格的路径、真开窗口。
 
 数据目录、书架、用户目录全在临时夹里；办的是不花钱的样书。只停自己起的进程。
+跑的时候独占这块桌面：窗口会跳到最前，任务栏上多一个托盘图标，不能和别的开窗口的用例同时跑。不动鼠标键盘，消息直接发给窗口。
 有托盘的桌面上关窗收进托盘；没有托盘的（隔离跑测试用的后台桌面就是）关窗当成退出来问。两种都照实走。
 """
 
@@ -12,6 +13,7 @@ import http.server
 import json
 import os
 import shutil
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -376,9 +378,21 @@ class TestDesktopShell(ShellCase):
         time.sleep(4)  # 过一回轮询
         self.assertEqual({n: self.sent(n) for n in before}, before)  # 重开不等于继续：没有点继续，一件也不添
         worker = self.slow_book("快走")
+        backend = int(self.log().split("后台已起 pid=")[-1].split()[0])
         self.pipe("quit")
-        self.click(window, LEAVE_NOW)
+        until(lambda: child_named(window, LEAVE_NOW), 30, "先问")
+        # 占住书库，停止那条命令写不进去：没有记下以前，外壳不说停妥，也不走
+        hold = sqlite3.connect(self.shelf / "快走" / "book.sqlite3", isolation_level=None, timeout=30)
+        try:
+            hold.execute("BEGIN IMMEDIATE")
+            self.click(window, LEAVE_NOW)
+            time.sleep(4)
+            self.assertEqual((self.log().count("已确认停发"), app.poll(), alive(backend)), (1, None, True), self.log())
+            hold.execute("ROLLBACK")
+        finally:
+            hold.close()
         self.assertEqual(app.wait(60), 0)
+        until(lambda: not alive(backend), 15, "后台退出")  # 退出的调用真到了后台
         self.assertEqual(self.log().count("已确认停发"), 2)  # 两回退出都等到书里真记下停了
         self.assertIsNotNone(worker.wait(60))
         until(lambda: not running_from(self.root), 30, "零残留")

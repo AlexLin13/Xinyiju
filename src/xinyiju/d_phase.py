@@ -23,6 +23,7 @@ _STEPS = {WHOLE: (SEWN, CHECKED, RECHECKED), TRIAL: (SEWN, CHECKED, RECHECKED),
 
 # 轮号＝100×（第几趟－1）＋步号；11 至 16 归翻译。识书、试译、定名不分趟
 R_SEAM, R_COPY, R_SURVEY, R_SCOUT, R_TRY, R_NAMING = 1, 2, 21, 31, 36, 41
+R_LOOK = 24  # 对校的头一步和骑缝同一轮办；看进度时另列一行，用这个号，单子上不写它
 _R_CHECK = {CHECKED: 5, RECHECKED: 8}
 _R_REVIEW = {SEWN: (3, 4), CHECKED: (6, 7), RECHECKED: (9, 10), SURVEYED: (22, 23)}
 

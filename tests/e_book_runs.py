@@ -16,7 +16,7 @@ from tests import d_book_scripts as d_scripts
 from tests import e_book_scripts as e_scripts
 from tests.d_expected import assert_expected_draft
 from tests.test_integration.test_e_publish import files_of, main_order, shown_text, web_names
-from xinyiju import e_publish, e_state, e_store
+from xinyiju import e_state, e_store
 from xinyiju.config import FoundationConfig
 from xinyiju.connector import ConnectorRegistry, FakeConnector
 from xinyiju.d_deliver import read_snapshot
@@ -124,8 +124,7 @@ def assert_book_and_web(case: unittest.TestCase, book_dir: Path) -> None:
         folder = e_store.web_dir(store) / "v0001"
         files = files_of(folder)
         case.assertEqual(sorted(files), WEB_FILES)  # 原页图 5 张
-        check_web(store, folder, snapshot, record["segments"], web_format=e_publish.WEB_FORMAT,
-                  title=store.get_book_meta()["title"], figure_modes=record["figures"])
+        check_web(store, folder, snapshot, record["segments"], title=store.get_book_meta()["title"], figure_modes=record["figures"])
         assert_shown(case, files["index.html"].decode("utf-8"), snapshot)
     finally:
         store.close()

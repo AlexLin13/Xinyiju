@@ -1,7 +1,10 @@
 """读页的主入口：给一份 PDF，用派工一路办到一份原文底本。
 
-拆页出图 → 开骑缝 → 照录 → 缝书装底本 → 疑问复看、落笔 → 逐页对校 → 复看、落笔 →
+拆页出图 → 开骑缝、逐页先看原页 → 照录 → 缝书装底本 → 疑问复看、落笔 → 逐页对着底本核 → 复看、落笔 →
 受影响的页补查一次 → 复看、落笔 → 交底本。下一轮派什么每次从存下的事实算，强行关掉再开走同一条路。
+
+对校的头一步只看原图，不用底本，所以和开骑缝同一轮就看；第二步等底本装好，仍是那一张单子，用的就是那一次的观察。
+到时候该给看的和当时不一样了（后一页抄出来是空白，要接着往后看）的，那几页从头一步重办，不拿旧观察充数。
 
 分趟办的（见 d_phase）：试读只办挑出来的几页，办完钉一份试读的底本；正式读页接着办其余的页，
 缝好以后先通书、再对校。试读对校过的页，只有页上的内容或者后一页的有无变了，才再对校一次。
@@ -36,6 +39,8 @@ class ReadDriver(PageDriver):
 
     def plan(self) -> list[tuple[str, str]]:
         actions = super().plan()
+        if looks := self._looks_due():  # 和骑缝同一轮；上次开到一半断了的，也先补齐再派照录
+            return [*(a for a in actions if a[0] == "seam_observe"), *looks]
         if actions:
             return actions
         if any(self._order_status(self.copy_order(p)) not in TERMINAL_ORDER_STATUSES for p in self.phase.pages):
@@ -44,6 +49,23 @@ class ReadDriver(PageDriver):
         if self._replace_blanks():
             return self.plan()
         return self.plan_draft()
+
+    def _looks_due(self) -> list[tuple[str, str]]:
+        """这一趟新抄的页里，还没派“先看原页”的。照录已经派过的不补：等对校那一轮连着第二步一起办。前几趟对校过的也不先看，变没变要等缝好才知道。"""
+        cycle = self.phase.cycle(d_phase.CHECKED)
+        done = [past.cycle(d_phase.CHECKED) for past in d_phase.phases(self.store)[:-1]]
+        return [("look", p) for p in self.phase.pages
+                if self._order_status(self.copy_order(p)) is None and self._order_status(d_phase.check_order(cycle, p)) is None
+                and not any(self._order_status(d_phase.check_order(c, p)) == "completed" for c in done)]
+
+    def _dispatch_look(self, page_id: str) -> None:
+        cycle, images = self.phase.cycle(d_phase.CHECKED), {p["page_id"]: str(p["page_image_original_id"]) for p in self.manifest()["pages"]}
+        pair = d.pair_of(list(images), page_id)
+        shown = [images[p] for p in pair]
+        self.dispatcher.create_work_order(
+            order_id=d_phase.check_order(cycle, page_id), round_no=self.phase.round_no(d_phase.R_SEAM), later_round=self.phase.check_round(cycle),
+            process_name="proofread", units=[WorkUnit(page_id)], max_cost_micros=100_000,
+            step_materials={"step1": {"page_images": shown, "is_last_page": len(pair) == 1}}, **d.basis(shown))
 
     def _replace_blanks(self) -> bool:
         """试读抄出来是空白的不占名额，从备挑的页里补上；没有可补的就这样。"""
@@ -105,9 +127,11 @@ class ReadDriver(PageDriver):
     def dispatch(self, actions: list[tuple[str, str]], *, round_no: int | None = None) -> int:
         early = [a for a in actions if a[0] in ("seam_observe", "transcribe")]
         count = super().dispatch(early, round_no=round_no)
-        desk = self._desk() if len(early) < len(actions) else None
+        desk = self._desk() if any(a[0] not in ("seam_observe", "transcribe", "look") for a in actions) else None
         for kind, target in actions:
-            if kind in ("proofread", "recheck"):
+            if kind == "look":
+                self._dispatch_look(target)
+            elif kind in ("proofread", "recheck"):
                 self._dispatch_proofread(kind, target, desk)
             elif kind == "overview":
                 self._dispatch_overview()
@@ -165,6 +189,9 @@ class ReadDriver(PageDriver):
         draft = d.Draft(self.store)
         now = page_looks(self.store)
         fresh = d.Desk(self.store)  # 不限这一趟准办哪几页：只问事实变没变
+        # seen 是上次收场时这一页的样子，prior 是上次连着给看了什么。只先看过原页、没轮到对着底本核就收了场的单子没有第二步，
+        # 那时给看的不全，比不出什么，写空。这样的页从来没有对校过，页面情况上写着“没能办完”：扩书时一定重办；
+        # 只授权重读别的页时照旧不顺手办它（它自己的字变了才办），也绝不改口说对校过
         seen, prior = {}, {}
         for past in d_phase.phases(self.store)[:-1]:
             looks = page_looks(self.store, past.result_version_id)
@@ -173,12 +200,12 @@ class ReadDriver(PageDriver):
                 if self._order_status(order_id) in TERMINAL_ORDER_STATUSES:
                     seen[p] = looks.get(p)
                     materials = self.dispatcher.get_work_order(order_id)["step_materials"]
-                    prior[p] = (materials["step1"].get("later_pages", []), materials["step2"].get("far_links", []))
+                    prior[p] = (materials["step1"].get("later_pages", []), materials["step2"].get("far_links", [])) if "step2" in materials else None
         chosen = [p for p in copied
                   if p not in seen or (progress[p]["proofread_state"] == "没能办完" and self.phase.kind != d_phase.REREAD)
                   or now[p] != seen[p]
                   # 隔着空白页接下去的那一页，上次还没抄、没给看过，这次要连着看
-                  or (fresh.later_material(p).get("later_pages", []), self._far_links(draft, p).get("far_links", [])) != prior[p]]
+                  or prior[p] not in (None, (fresh.later_material(p).get("later_pages", []), self._far_links(draft, p).get("far_links", [])))]
         with d.writing(self.store) as w:
             for p in chosen:
                 w.save("page_progress", p, {**progress[p], "proofread_state": "还没对校"}, "phase")
@@ -198,7 +225,11 @@ class ReadDriver(PageDriver):
     def _page_round(self, cycle: int) -> tuple[list[tuple[str, str]], bool]:
         kind = "proofread" if d_phase.step_of(cycle) == d_phase.CHECKED else "recheck"
         orders = self._page_orders(cycle)
-        missing = [(kind, p) for p, order_id in orders if self._order_status(order_id) is None]
+        waiting = self._looked_already()
+        if kind == "proofread":
+            for order_id in waiting - {order_id for _, order_id in orders}:  # 先看过、后来没抄出来的页，没有底本可对
+                self.dispatcher.void_work_order(order_id, "这一页没有抄出来，先看的那一遍用不上")
+        missing = [(kind, p) for p, order_id in orders if self._order_status(order_id) is None or order_id in waiting]
         if missing:
             return missing, False
         if any(self._order_status(order_id) not in TERMINAL_ORDER_STATUSES for _, order_id in orders):
@@ -228,6 +259,12 @@ class ReadDriver(PageDriver):
                 w.save("page_progress", page_id, progress, kind)
         return [], True
 
+    def _looked_already(self) -> set[str]:
+        """这一趟里头一步早看过、等着补第二步材料的单子。"""
+        return {r[0] for r in self.store.conn.execute(
+            "SELECT order_id FROM work_orders WHERE process_name = 'proofread' AND status = 'pending' AND current_step = 2 AND later_round = ?",
+            (self.phase.check_round(self.phase.cycle(d_phase.CHECKED)),))}
+
     def _earlier_look(self, page_id: str) -> dict[str, str] | None:
         """前几趟对校这一页时，那一次独立看图的发送和它的单号；没有办齐的、信不过的交回空，照常重看。
 
@@ -255,7 +292,8 @@ class ReadDriver(PageDriver):
         prefixes = {name[:-1] for c in cycles for name in (
             d_phase.check_order(c, ""), doubts_mod.review_order_id(c, False, ""), doubts_mod.review_order_id(c, True, ""))}
         rows = self.store.conn.execute(
-            "SELECT order_id FROM work_orders WHERE process_name IN ('proofread', 'reading_review')")
+            "SELECT order_id FROM work_orders WHERE process_name IN ('proofread', 'reading_review') "
+            "AND (later_round IS NULL OR status IN ('completed', 'failed'))")  # 只先看过原页的还不算对校
         return Counter(page for r in rows for prefix, _, page in [r[0].partition("_")] if prefix in prefixes)
 
     def _record_handling(self) -> None:
@@ -295,6 +333,9 @@ class ReadDriver(PageDriver):
             **d.basis([*images, *(p["image"] for p in beyond.get("later_pages", []))], segment=[*shown, *(x["other_segment_id"] for x in links.get("far_links", []))],
                       skipped_block=aside, **({"overview": [d.BOOK_ID]} if links else {})),
         )
+        if sheet["order_id"] in self._looked_already():
+            self.dispatcher.finish_materials(sheet["order_id"], sheet["step_materials"], **{k: v for k, v in sheet.items() if k.startswith("basis_")})
+            return
         # 补查是结构动过以后专门再看一遍，不沿用
         if kind == "proofread" and (look := self._earlier_look(page_id)) is not None:
             try:

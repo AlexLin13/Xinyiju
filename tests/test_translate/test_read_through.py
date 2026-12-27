@@ -222,17 +222,21 @@ class TestQuoteOptions(NamesCase):
                 self.assertEqual((offer["options"]["AI 注"]["on"], offer["options"]["导读"]["on"]), (notes, guide))
         self.assertEqual(both["options"]["AI 注"]["预计"], costs[True, True] - costs[False, True])
         self.assertEqual(both["options"]["导读"]["预计"], costs[True, True] - costs[True, False])
-        for asked in ({"notes": False}, {"guide": False}, {"keep_missing": True}):
+        for asked in ({"notes": False}, {"guide": False}, {"keep_missing": False}):
             with self.subTest(asked=asked), self.assertRaises(quote.cm.StaleConfirmation):
                 quote.accept_quote(self.store, both["token"], gaps="照做", **asked)
 
-    def test_what_is_chosen_is_kept_and_keep_missing_covers_only_two_kinds(self) -> None:
-        self.opened(guide=False, keep_missing=True)
-        self.assertEqual(quote.cm.late_choices(self.store), {"AI 注": True, "导读": False})
+    def test_what_is_chosen_is_kept_and_keep_missing_covers_all_four_kinds(self) -> None:
         missing = {k: [] for k in ("没抄出来", "没对校", "没译成", "没校完")}
-        for kind, item, asks in (("没抄出来", {"page_id": "p7"}, False), ("没译成", {"segment_id": "U1"}, False),
-                                 ("没校完", {"segment_id": "U1"}, True), ("没对校", {"page_id": "p1"}, True)):
-            self.assertIs(quote.cm.still_to_ask(self.store, {**missing, kind: [item]}), asks, kind)
+        one = (("没抄出来", {"page_id": "p1"}), ("没译成", {"segment_id": "U1"}), ("没校完", {"segment_id": "U1"}), ("没对校", {"page_id": "p1"}))
+        for asked, asks in (({}, False), ({"keep_missing": False, "gaps": None}, True)):  # 默认照实标出；选了交书前问的四种都问
+            with self.subTest(asked=asked):
+                self.setUp()
+                self.opened(guide=False, **asked)
+                self.assertEqual(quote.cm.late_choices(self.store), {"AI 注": True, "导读": False})
+                self.assertFalse(quote.cm.still_to_ask(self.store, missing))
+                for kind, item in one:
+                    self.assertIs(quote.cm.still_to_ask(self.store, {**missing, kind: [item]}), asks, kind)
 
 
 class TestChapters(unittest.TestCase):

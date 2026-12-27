@@ -1,4 +1,4 @@
-"""对方交回怪东西：大得离谱的用量、换了写法抄回来的钥匙、没说长度又断在半路的拒绝。全用假钥匙、假传输和本机回环。
+"""对方交回怪东西：大得离谱的用量、换了写法抄回来的钥匙、写坏了或者断在半路的拒绝。全用假钥匙、假传输和本机回环。
 
 预期手写：回件里的数和字都是手填的，占额照实收的请求字节手算。
 """
@@ -139,8 +139,13 @@ class TheKeyComesBack(Ledger):
 
 class ARefusalCutShort(Ledger):
     def test_no_length_and_half_a_json_is_not_a_plain_no(self) -> None:
+        """像 JSON 却读不懂的拒绝，收没收齐都照占着；读得懂的、空的、普通网页的照放。"""
         kept, freed = ("uncertain_charged", "uncertain"), ("released", "pending")
         half, odd = b'{"error":{"message":"bad', b"{error: bad}"
+
+        def full(status: int, body: bytes) -> bytes:
+            return b"HTTP/1.1 %d No\r\nContent-Length: %d\r\n\r\n" % (status, len(body)) + body
+
         for name, raw, want in (
                 ("没说长度，断在半路", b"HTTP/1.1 400 Bad\r\n\r\n" + half, kept),
                 ("没说长度，数组断在半路", b"HTTP/1.1 403 No\r\n\r\n[" + half, kept),
@@ -148,8 +153,17 @@ class ARefusalCutShort(Ledger):
                 ("没说长度，钥匙不对", b'HTTP/1.1 401 No\r\n\r\n{"error":{"message":"bad key"}}', freed),
                 ("没说长度，网页", b"HTTP/1.1 403 No\r\n\r\n<html><body>Forbidden", freed),
                 ("没说长度，空的", b"HTTP/1.1 404 No\r\n\r\n", freed),
-                ("说了长度也收齐了，本来就写坏", b"HTTP/1.1 400 Bad\r\nContent-Length: 12\r\n\r\n" + odd, freed),
-                ("分块收齐了，本来就写坏", b"HTTP/1.1 400 Bad\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n" + odd + b"\r\n0\r\n\r\n", freed),
+                ("说了长度也收齐了，本来就写坏", b"HTTP/1.1 400 Bad\r\nContent-Length: 12\r\n\r\n" + odd, kept),
+                ("分块收齐了，本来就写坏", b"HTTP/1.1 400 Bad\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n" + odd + b"\r\n0\r\n\r\n", kept),
+                ("收齐了，坏的里头写着用量", full(400, b'{"usage":{"input_tokens":9000},,}'), kept),
+                ("收齐了，钥匙不对的话少了一半", full(401, b' \r\n{"error":{"message":"bad key"'), kept),
+                ("收齐了，一串里有两样", full(400, b'[{"usage":{"input_tokens":9000}},{"error":{}}]'), kept),
+                ("收齐了，读得懂的拒绝", full(400, b'{"error":{"message":"bad field"}}'), freed),
+                ("收齐了，外头套一层的拒绝", full(400, b'[{"error":{"message":"bad field"}}]'), freed),
+                ("收齐了，读得懂的钥匙不对", full(401, b'{"error":{"message":"bad key"}}'), freed),
+                ("收齐了，网页", full(403, b"<html><body>Forbidden</body></html>"), freed),
+                ("收齐了，一句平常话", full(404, b"not found"), freed),
+                ("收齐了，空的", full(401, b""), freed),
                 ("限流，照旧说不清", b"HTTP/1.1 429 Slow\r\n\r\n{}", kept)):
             with self.subTest(name):
                 server = t.Server(self, raw)

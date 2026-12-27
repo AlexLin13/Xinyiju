@@ -23,7 +23,7 @@ NAME = "book"  # open_web_book 把书放在临时目录的 book 里，那个临�
 def publish(book: WebBook, production: str = "M0001", edit: Any = None, extra: dict | None = None, **more: Any) -> str:
     """照产品的两步把小书出成一版网页。edit 改一改要发布的文件、extra 多记几段，只给摆大书用。"""
     files = e_web.build_web(book.store, book.snapshot, book.states, title=book.title, figure_modes=book.figure_modes,
-                            page_config=book.page_config, **more)
+                            page_config=book.page_config, **book.laid(), **more)
     if edit:
         files = edit(files)
     from dataclasses import asdict
@@ -31,11 +31,22 @@ def publish(book: WebBook, production: str = "M0001", edit: Any = None, extra: d
     def save(kind, key, content):
         return book.store.save_and_adopt_artifact(artifact_id=key, artifact_kind=kind, content=content)
 
-    notes = [[n.note_id, save("ai_note", n.note_id, asdict(n))] for n in more.get("notes", ())]
-    guide = save("guide_text", "book", asdict(more["guide"])) if more.get("guide") else None
+    def kept(kind, key, content):  # 过登记处的校验再存，字段和办出来的一样齐
+        return book.store.save_program_artifact(artifact_id=key, artifact_kind=kind, content=content)
+
+    draft = book.snapshot["snapshot_version_id"]
+    notes = [[n.note_id, kept("ai_note", n.note_id, {
+        "note_id": n.note_id, "segment_id": n.segment_id, "quote": n.quote, "text": n.text, "by": n.by, "state": "在用", "why": "",
+        "translation_version_id": book.states[n.segment_id]["translation_version_id"], "draft_version_id": draft, "verdict_version_id": 0})]
+        for n in more.get("notes", ())]  # 样书没有复审记录，verdict 记 0
+    guide = kept("guide_text", "book", {
+        "paragraphs": list(more["guide"].paragraphs), "why_not": "", "by": more["guide"].by, "name_table_version_id": None,
+        "draft_version_id": draft, "verdict_version_id": None}) if more.get("guide") else None
+    # 目录以外，题名区、书末那两句也和办出来的依据一样钉住
+    pinned = {**({"题名区": book.front} if book.front else {}), **({"注和导读的交代": more["said"]} if more.get("said") else {})}
     save("web_basis", production, {"production_id": production, "draft_version_id": book.snapshot["snapshot_version_id"], "revision": 0,
         "title": book.title, "states": book.states, "figures": book.figure_modes, "marks": {}, "aside": sorted(more.get("aside", ())),
-        "basis": {"注": notes, "导读": guide}, "pointers": r_state.pointers(book.store), "closed_gaps": [], "page_config": asdict(book.page_config)})
+        "basis": {"注": notes, "导读": guide, "目录": book.outline, **pinned}, "pointers": r_state.pointers(book.store), "closed_gaps": [], "page_config": asdict(book.page_config)})
     return e_store.publish_web(
         book.store, e_store.stage_web(book.store, files), production_id=production,
         snapshot_version_id=book.snapshot["snapshot_version_id"], segments={**book.states, **(extra or {})}, figures=book.figure_modes)
@@ -95,7 +106,7 @@ class TestWhatIsServedAndKept(unittest.TestCase):
             self.get("/read/text", id="另一本")
         self.addCleanup((self.web / picture).write_bytes, (self.web / picture).read_bytes())
         (self.web / picture).write_bytes(b"changed")
-        with self.assertRaisesRegex(workbench.Refused, "不一样"):
+        with self.assertRaisesRegex(workbench.Refused, "和发布时的记录不同"):
             self.get("/read/file", f=picture)
 
     def test_where_you_were_and_how_it_looks(self) -> None:

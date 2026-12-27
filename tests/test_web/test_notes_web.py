@@ -137,8 +137,7 @@ class TestThePage(WebCase):
                 self.assertNotEqual(broken, html)
                 self.result.index_path.write_bytes(broken.encode("utf-8"))
                 found = web_problems(self.store, self.result.index_path.parent, now.snapshot, states, recheck_pages=False, title=now.title,
-                                     figure_modes=e_publish.figure_modes(self.store, now.snapshot), aside=now.aside,
-                                     web_format=e_publish.WEB_FORMAT)
+                                     figure_modes=e_publish.figure_modes(self.store, now.snapshot), aside=now.aside)
                 self.assertTrue(any(p.startswith("K16 ") and "没有着落" in p for p in found), found)
         # 拼网页的那一方自己归漏了一道缝：网页前后一致，核对从底本另归一遍，照样不让出
         real = e_web.open_questions
@@ -192,7 +191,7 @@ class TestTheLayeredToc(WebCase):
                 self.assertNotEqual(broken, html)
                 self.result.index_path.write_bytes(broken.encode("utf-8"))
                 found = web_problems(self.store, self.result.index_path.parent, now.snapshot, states, recheck_pages=False, title=now.title,
-                                     figure_modes=e_publish.figure_modes(self.store, now.snapshot), aside=now.aside, web_format=e_publish.WEB_FORMAT)
+                                     figure_modes=e_publish.figure_modes(self.store, now.snapshot), aside=now.aside)
                 self.assertTrue(found and all(p.startswith("K15 ") for p in found), found)
 
 
@@ -215,7 +214,7 @@ class TestAHeadingInsideAParagraph(WebCase):
         states = {k: {"state": v.state, "translation_version_id": v.translation_version_id} for k, v in now.states.items()}
         self.result.index_path.write_bytes(html.replace(frame, frame.replace(line.group(0), f'<h2 class="text">{line.group(1)}</h2>')).encode("utf-8"))
         found = web_problems(self.store, self.result.index_path.parent, now.snapshot, states, recheck_pages=False, title=now.title,
-                             figure_modes=e_publish.figure_modes(self.store, now.snapshot), aside=now.aside, web_format=e_publish.WEB_FORMAT)
+                             figure_modes=e_publish.figure_modes(self.store, now.snapshot), aside=now.aside)
         self.assertTrue(any(p.startswith("K8 ") and sid in p and "<div.text>" in p for p in found), found)
         # 拼网页的一方把它当成整段题名：前后一致，核对的一方照目录的事实另判，不让出
         self.patch(contents, "rows_of", lambda *given: [{"segment_id": n["segment_id"], "parent": n["parent"], "text": None} for n in rows])
@@ -246,7 +245,7 @@ class TestBasis(WebCase):
         self.assertIn('aria-label="原注"', html)
         self.assertFalse(self.publish(new=False).made_now)  # 旧版照样认得出，不逼着重出
 
-    def test_a_page_begun_by_an_older_version_of_the_program_is_finished(self) -> None:
+    def test_a_page_cut_off_halfway_is_finished(self) -> None:
         """网页做到一半中断，书没变：接着出得来。真改过东西的，照旧停下说明。"""
         self.open_noted(done=True)
 
@@ -312,8 +311,7 @@ class TestTheCheckCatches(WebCase):
         self.folder = self.result.index_path.parent
         now = edition.current(self.store)
         self.now, self.states = now, {k: {"state": v.state, "translation_version_id": v.translation_version_id} for k, v in now.states.items()}
-        self.given = {"title": now.title, "figure_modes": e_publish.figure_modes(self.store, now.snapshot), "aside": cm.set_aside(self.store),
-                      "web_format": e_publish.WEB_FORMAT}
+        self.given = {"title": now.title, "figure_modes": e_publish.figure_modes(self.store, now.snapshot), "aside": cm.set_aside(self.store)}
 
     def problems(self) -> list[str]:
         return web_problems(self.store, self.folder, self.now.snapshot, self.states, recheck_pages=False, **self.given)

@@ -11,7 +11,7 @@ import sqlite3
 import time
 from typing import Any
 
-from . import api_pace, commission, connections, decisions, deepseek, money_guard, place, pricing
+from . import api_pace, batches, commission, connections, decisions, deepseek, money_guard, place, pricing
 from .config import DEFAULT_CONFIG
 from .connector import CannotSend, ConnectorRequest
 from .registry import PROCESS_REGISTRY, ProcessRegistry, WorkUnit
@@ -93,9 +93,12 @@ def outdated(store: Any, rows: list[Any]) -> set[str]:
 # --- 哪几张单子轮得到发：派工的闸和“继续以前看清单”用同一套筛法 ---
 
 
+NOT_YET_DUE = "(later_round IS NOT NULL AND current_step > 1)"  # 头一步早办过、第二步的材料还没有的单子：等它那一轮到了再算
+
+
 def active_round(conn: sqlite3.Connection) -> int | None:
     """正在办的那一轮：一轮全部有了交代（已交、没办成、作废）才开下一轮。都交代完了是空的。"""
-    found = conn.execute("SELECT MIN(round_no) FROM work_orders WHERE status NOT IN ('completed', 'failed', 'voided')").fetchone()[0]
+    found = conn.execute(f"SELECT MIN(round_no) FROM work_orders WHERE status NOT IN ('completed', 'failed', 'voided') AND NOT {NOT_YET_DUE}").fetchone()[0]
     return None if found is None else int(found)
 
 
@@ -126,7 +129,7 @@ def pending_rows(conn: sqlite3.Connection, round_no: int, now: float | None) -> 
         SELECT * FROM work_orders
         WHERE round_no = ? AND status = 'pending'
           AND (? IS NULL OR not_accepted_next_retry_at IS NULL OR not_accepted_next_retry_at <= ?)
-        ORDER BY created_at ASC, order_id ASC
+        ORDER BY created_at ASC, rowid ASC
         """, (round_no, now, now)).fetchall()
 
 
@@ -176,37 +179,38 @@ def items(store: Any, *, now: float | None = None, wait_seconds: float = DEFAULT
           connector: Any = None, registry: ProcessRegistry = PROCESS_REGISTRY) -> list[dict[str, Any]]:
     """没有回音、还没有交代的每一件。只看，不写，不要钥匙，也不碰网络。connector 不给就照书里点名的那条自己配一个只会算的。"""
     rows = store.conn.execute(
-        f"SELECT o.*, a.attempt_id, a.sent_at, a.reserved_max_cost_micros, a.request_payload_json, a.part_index, a.error_detail {_OPEN} ORDER BY a.sent_at"
+        f"SELECT o.*, a.attempt_id, a.sent_at, a.reserved_max_cost_micros, a.request_payload_json, a.part_index, a.error_detail, a.batch_id {_OPEN} ORDER BY a.sent_at"
     ).fetchall()
     if not rows:
         return []
     now, link, money = time.time() if now is None else now, connector or _reckoner(store), pricing.money(store)
     left, held, open_ = store.recompute_summary()["remaining_micros"], set(kept(store.conn)), set(asked(store.conn))
-    old = outdated(store, rows)
-    return [_item(store, registry, row, link, money, left, now - float(row["sent_at"]), wait_seconds, row["attempt_id"] in held, row["attempt_id"] in open_, row["order_id"] in old) for row in rows]
+    old, sums = outdated(store, rows), money_guard.standing(store)  # 一批没有回音就是几百件，账只读一遍
+    return [_item(store, registry, row, link, money, left, now - float(row["sent_at"]), wait_seconds, row["attempt_id"] in held, row["attempt_id"] in open_, row["order_id"] in old, sums) for row in rows]
 
 
-def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pricing.Money, left: int, age: float, wait: float, held: bool, open_: bool, old: bool) -> dict[str, Any]:
+def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pricing.Money, left: int, age: float, wait: float, held: bool, open_: bool, old: bool,
+          sums: money_guard.Sum | None) -> dict[str, Any]:
     """old 是点头以后书又改过的改书单子。held 是读者说先留着的，open_ 是问过以后还没有（重新）准许的：换走型号又换回来，码会碰巧一样，先前那次准许也不能跟着回来。"""
     attempt_id, reserved, ready = row["attempt_id"], int(row["reserved_max_cost_micros"]), age >= wait
     asks = link is not None and link.reissue_question(reserved, "") is not None
     again, why, bound = _again(store, registry, row, link, attempt_id)
     if row["single_send"]:
-        why = "这一件说好只发送一次，不能补发"
+        why = "这一件限定只发送一次，不能补发"
     elif int(row["reissue_used"]):
         why = "补发的机会已经用过了"
     elif old:
-        why = "请模型看过以后，书又改过了，补发回来的建议也用不上，不能补发"
+        why = "核对以后书又改过，补发的建议不能采用，不能补发"
     elif not asks:
-        why = "这条连接会自己查清，不用你定"
+        why = "这条连接会自动查清，不需要处理"
     elif not ready:
         why = f"还在等，最多再等 {max(1, round(wait - age))} 秒"
     elif why is None and (moved := place.words(store)):
         why = moved
     elif why is None and again > left:
-        why = f"还能占用 {money.words(max(left, 0))}，不够再占 {money.words(again)}；要补发得先加上限"
-    elif why is None and bound is not None and (dear := money_guard.gate(store, row["model_name"], link, bound)).why:
-        why = "金额保护里剩的钱不够再占这一件，要补发得先加金额" if dear.short else dear.why
+        why = f"剩余额度 {money.words(max(left, 0))}，不够再预留 {money.words(again)}；要补发请先提高上限"
+    elif why is None and bound is not None and (dear := money_guard.gate(store, row["model_name"], link, bound, seen=sums)).why:
+        why = "金额保护的剩余金额不够这一件，要补发请先提高金额" if dear.short else dear.why
     can, code = why is None, token(store, attempt_id, model=row["model_name"], reserved=reserved, again=again)
     said_yes = consent(store.conn, attempt_id)
     granted = said_yes is not None and said_yes.token == code and not held and not open_ and not old
@@ -214,9 +218,9 @@ def _item(store: Any, registry: ProcessRegistry, row: Any, link: Any, money: pri
     may = ready and asks  # 没等到头、连接会自己查清的，都还轮不到读者定
     over = bool(row["single_send"]) or int(row["reissue_used"]) == 1  # 不能再补发了，等到头自己记没办成，不催
     actions = [name for name, on in (("keep_waiting", may and not over and choice in ("none", "stale")), ("decline_reissue", may), ("reissue", can and not granted)) if on]
-    words = (f"对方可能已经收费，先保留 {money.words(reserved)}。不会自动再发。"
-             + (f"要是同意这一次再付，会另外占 {money.words(again)}，对方两次都收的话就付了两份。" if can else f"{why}。"))
-    return {"attempt": attempt_id, "order": row["order_id"], "process": row["process_name"], "label": registry.get(row["process_name"]).display_name,
+    words = (f"服务商可能已经计费，预留 {money.words(reserved)}。不会自动重发。"
+             + (f"批准补发另外预留 {money.words(again)}，两次可能都收费。" if can else f"{why}。"))
+    return {"attempt": attempt_id, "batch": row["batch_id"], "order": row["order_id"], "process": row["process_name"], "label": registry.get(row["process_name"]).display_name,
             "units": [u["unit_id"] for u in json.loads(row["target_units_json"])], "model": row["model_name"], "sent_at": float(row["sent_at"]),
             "age_seconds": age, "ready": ready, "reserved": reserved, "again": again, "can_reissue": can, "can_decline": ready and asks,
             "choice": choice, "prompt": may and not over and choice in ("none", "stale"), "actions": actions, **told(store, attempt_id),
@@ -288,7 +292,7 @@ def tally(store: Any, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for i in found:
         seen.setdefault(i["order"], set()).add("to_decide" if i["prompt"] else i["choice"] if i["choice"] in ("kept", "approved") else "waiting")
     rounds: dict[int, dict[str, Any]] = {}
-    for order, number, status in store.conn.execute("SELECT order_id, round_no, status FROM work_orders WHERE status != 'voided' ORDER BY round_no, created_at, order_id"):
+    for order, number, status in store.conn.execute(f"SELECT order_id, round_no, status FROM work_orders WHERE status != 'voided' AND NOT {NOT_YET_DUE} ORDER BY round_no, created_at, order_id"):
         if status == "uncertain":  # 拆成几份的单子可能有几份都不明：最要紧的那一样说了算
             where = next(k for k in ("to_decide", "waiting", "kept", "approved") if k in seen.get(order, {"waiting"}))
         else:
@@ -344,39 +348,44 @@ def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DE
     again = [] if round_no is None else [r for r in reissue_rows(conn, round_no, now, wait_seconds)
                                          if (i := known[r["uncertain_attempt_id"]])["granted"] or not i["asks"]]
     gone = outdated(store, conn.execute("SELECT order_id, process_name FROM work_orders WHERE status = 'pending'").fetchall())  # 书又改过的查错、牵连，一开工就作废
-    plain = [] if round_no is None else [r for r in pending_rows(conn, round_no, None) if r["order_id"] not in back | gone]
+    sorting = None if round_no is None else batches.sort_out(store, round_no, None)
+    undecided = sorting.undecided if sorting else set()  # 整批没有结果、等读者定的：光点继续不会发
+    by_batch = (sorting.hold - undecided) if sorting else set()  # 这几件走批处理；探路的、零星的不在里面
+    plain = [] if round_no is None else [r for r in pending_rows(conn, round_no, None) if r["order_id"] not in back | gone | undecided]
     guard = money_guard.current(store) if link is not None else None
     blocked = place.words(store) or ""
     if not blocked and link is not None and deepseek.broken_ceiling(store, link.name):
-        blocked = "先前有一件的用量超过了发出以前算的最高数，这本书不再用真连接发"
+        blocked = "先前有一件的用量超过了发送前计算的最高数，这本书不再向外发送"
     lines, models = [], {}  # 型号 → （价，金额保护说的话，保护里还剩几纳元）
     for row, old in [(r, r["uncertain_attempt_id"]) for r in again] + [(r, None) for r in plain]:
         to_send = parts_to_send(registry, row, row["uncertain_part_index"] if old else None)
         if to_send is None:
             continue  # 后补的材料还没到，闸也是跳过它
-        model = row["model_name"]
+        model, batch = row["model_name"], row["order_id"] in by_batch
         hold, cannot, bound = _again(store, registry, row, link, old)
-        if model not in models:  # 过钱那道闸要重读整本账：同一个型号只问头一件，钱够不够往下按合计说
+        if batch and not cannot and link is not None:
+            cannot = link.batch_why_not(row["model_name"])
+        if (model, batch) not in models:  # 过钱那道闸要重读整本账：同一个型号只问头一件，钱够不够往下按合计说
             stale = link.refuses(model) if link is not None and not cannot else ""  # 和真去领活一个次序：先看资料、价、缓存条件变没变，再看钱
-            dear = money_guard.gate(store, model, link, bound) if link is not None and not (cannot or stale) else money_guard.Verdict()
+            dear = money_guard.gate(store, model, link, bound, batch=batch) if link is not None and not (cannot or stale) else money_guard.Verdict()
             rates = (guard or {"rates": {}})["rates"].get(model) or (link.rates(model) if link is not None else None)
-            models[model] = rates, stale or ("金额保护里剩的钱不够占这一件" if dear.short else dear.why), \
+            models[model, batch] = connections.batch_price(rates) if batch else rates, stale or ("金额保护的剩余金额不够这一件" if dear.short else dear.why), \
                 dear.detail["cap_nano"] - dear.detail["spent_nano"] - dear.detail["held_nano"] if dear.detail else None
-        rates, dear_why, _ = models[model]
+        rates, dear_why, _ = models[model, batch]
         nano = money_guard.worst(rates, bound.input_tokens, bound.output_tokens) if bound is not None and money_guard.full(rates) else None
         lines.append({"order": row["order_id"], "process": row["process_name"], "label": registry.get(row["process_name"]).display_name,
                       "units": [u.unit_id for u in to_send[1]], "model": model, "hold": hold, "money": money_guard.text(nano),
-                      "currency": None if nano is None else money_guard.currency_of(rates),
+                      "currency": None if nano is None else money_guard.currency_of(rates), "way": "批处理" if batch else "即时",
                       **({"attempt": old, "old_reserved": int(row["uncertain_reserved"])} if old else {}),
                       "_nano": nano, "_why": commission.refusal(store, row["process_name"], [u.unit_id for u in to_send[1]], to_send[2])
                       or commission.model_refusal(store, model) or cannot or dear_why or ""})
     cap = store.get_book_meta()["budget_limit_micros"] if cap is None else cap
     left = cap - store.recompute_summary()["committed_micros"]
-    stuck = conn.execute("SELECT COUNT(*) FROM work_orders WHERE status IN ('in_progress', 'uncertain')").fetchone()[0] + len(back) - len(again)
+    stuck = conn.execute(f"SELECT COUNT(*) FROM work_orders WHERE status IN ('in_progress', 'uncertain') AND NOT {batches.IS_OUT}").fetchone()[0] + len(back) - len(again)
     for n, line in enumerate(lines):  # 领活是一件件往下领的：哪一件过不了闸，书就停在它那里，后面的也不发
-        why = blocked or line["_why"] or ("" if n or line["hold"] <= left else f"还能占用 {money.words(max(left, 0))}，不够占 {money.words(line['hold'])}")
+        why = blocked or line["_why"] or ("" if n or line["hold"] <= left else f"剩余额度 {money.words(max(left, 0))}，不够预留 {money.words(line['hold'])}")
         if not why and "attempt" not in line and stuck >= most_out:
-            why = f"同时在途至多 {most_out} 件，名额都被未收到有效响应的占着，要先逐件决定"
+            why = f"同时在途至多 {most_out} 件，都被未收到有效响应的占用，要先逐件决定"
         if why:
             lines, blocked = lines[:n], why
             break
@@ -389,24 +398,28 @@ def go_on_list(store: Any, *, now: float | None = None, wait_seconds: float = DE
             sums[x["currency"]] = sums.get(x["currency"], 0) + nano
     spare = min((m[2] for m in models.values() if m[2] is not None), default=None)
     going = {x["attempt"] for x in reissue}
-    later = int(conn.execute("SELECT COUNT(*) FROM work_orders WHERE status = 'pending'").fetchone()[0]) - len(back | gone) - len(ordinary)
+    later = int(conn.execute(f"SELECT COUNT(*) FROM work_orders WHERE status = 'pending' AND NOT {NOT_YET_DUE}").fetchone()[0]) - len(back | gone | undecided) - len(ordinary)
     code = commission.token_of({**decisions.identity(store), **commission.stops(store), "单子": "继续清单", "上限": cap,
-                                "件": [[x["order"], x.get("attempt", ""), x["model"], x["hold"], x["units"]] for x in lines], **money_guard.mark(store)})
-    return {"ordinary": ordinary, "reissue": reissue, "counts": {"ordinary": len(ordinary), "reissue": len(reissue)}, "waiting": [i["attempt"] for i in found if i["attempt"] not in going],
+                                "件": [[x["order"], x.get("attempt", ""), x["model"], x["hold"], x["units"], *(["批处理"] if x["way"] == "批处理" else [])] for x in lines], **money_guard.mark(store)})
+    return {"ordinary": ordinary, "reissue": reissue, "by_batch": sum(x["way"] == "批处理" for x in lines), "undecided": len(undecided), "counts": {"ordinary": len(ordinary), "reissue": len(reissue)}, "waiting": [i["attempt"] for i in found if i["attempt"] not in going],
             "hold": hold, "left": left, "cap": cap, "may_run_short": hold > left or (spare is not None and sum(sums.values()) > spare), "money": {k: money_guard.text(n) for k, n in sums.items()}, "money_unknown": unpriced,
             "old_reserved": sum(x["old_reserved"] for x in reissue), "later": later, "later_new": None, "blocked": blocked, "token": code,
-            "words": _list_words(money, ordinary, reissue, hold, later, blocked)}
+            "words": _list_words(money, ordinary, reissue, hold, later, blocked, sum(x["way"] == "批处理" for x in lines), len(undecided))}
 
 
-def _list_words(money: pricing.Money, ordinary: list[Any], reissue: list[Any], hold: int, later: int, blocked: str) -> str:
-    said = [f"这次会发普通任务 {len(ordinary)} 件、你准许过的补发 {len(reissue)} 件，最多另占 {money.words(hold)}" if ordinary or reissue else "眼下没有会发出去的件"]
+def _list_words(money: pricing.Money, ordinary: list[Any], reissue: list[Any], hold: int, later: int, blocked: str, by_batch: int = 0, undecided: int = 0) -> str:
+    said = [f"这次会发送普通任务 {len(ordinary)} 件、已批准的补发 {len(reissue)} 件，最多另外预留 {money.words(hold)}" if ordinary or reissue else "现在没有可以发送的件"]
+    if by_batch:
+        said.append(f"其中 {by_batch} 件用批处理：先即时办理一件试探，再整批提交")
+    if undecided:
+        said.append(f"另有 {undecided} 件整批没有结果，要先由你决定，这次不会发送")
     if reissue:
-        said.append(f"补发的那 {len(reissue)} 件，先前占着的 {money.words(sum(x['old_reserved'] for x in reissue))} 照旧占着；对方要是两次都收，就付了两份")
+        said.append(f"补发的 {len(reissue)} 件，原预留 {money.words(sum(x['old_reserved'] for x in reissue))} 仍保留，两次可能都收费")
     if later:
-        said.append(f"另有 {later} 件已经开好、还没轮到")
+        said.append(f"另有 {later} 件已经安排、还没有轮到")
     if blocked:
-        said.append(f"办到这里会停下：{blocked}")
-    return "；".join(said) + "。照委托往下办还会生出多少件，现在说不出。"
+        said.append(f"到这里会停下：{blocked}")
+    return "；".join(said) + "。之后还会生成多少件，现在无法确定。"
 
 
 def upcoming(store: Any, *, registry: ProcessRegistry = PROCESS_REGISTRY) -> dict[str, Any] | None:
@@ -421,7 +434,7 @@ def upcoming(store: Any, *, registry: ProcessRegistry = PROCESS_REGISTRY) -> dic
     old = next((i["attempt"] for i in items(store, connector=link, registry=registry) if i["granted"]), None) if agreed(conn) else None
     back = {r["order_id"] for r in unsent_reissues(conn)}
     row = next((r for r in reissue_rows(conn, round_no, time.time(), 0.0) if r["uncertain_attempt_id"] == old) if old
-               else (r for r in pending_rows(conn, round_no, None) if r["order_id"] not in back), None)
+               else (r for r in pending_rows(conn, round_no, None) if r["order_id"] not in back and r["batch_hold"] is None), None)
     if row is None:
         return None
     _, why, bound = _again(store, registry, row, link, old)

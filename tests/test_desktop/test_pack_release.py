@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import sys
 import unittest
@@ -43,6 +45,12 @@ class TestPackRelease(unittest.TestCase):
         change = patch.object(pack_release, "LOCK", self.lock)
         change.start()
         self.addCleanup(change.stop)
+        # 用自编的假词表，绝不去读跑测试这台电脑上的那一份
+        self.words = self.home / "夹" / "词表.txt"
+        self.words.write_text("# 假的\nzzqq-secret\n", encoding="utf-8")
+        named = patch.dict("os.environ", {"XINYIJU_PRIVATE_WORDS": str(self.words)})
+        named.start()
+        self.addCleanup(named.stop)
         self.put({**texts, "先读说明.txt": b"hello", "程序/a.py": b"x = 1\n", ABOUT: self.about()})
 
     @staticmethod
@@ -92,11 +100,38 @@ class TestPackRelease(unittest.TestCase):
         self.put({}, 含未提交的改动=True)
         self.refused("含未提交的改动")
         for name, data, words in (("外壳.log", b"", "不该带的文件"), ("b.txt", b"sk-ant-" + b"Q7" * 20, "像是钥匙"),
+                                  ("d.txt", b"msg" + b"batch_" + b"01Hk" * 6, "服务端编号"),
                                   ("c.txt", str(Path.home()).encode("utf-16-le"), "名字或目录")):
             with self.subTest(name):
                 self.put({name: data})
                 self.refused(words)
                 (self.made / name).unlink()
+
+    def test_private_words_stop_the_pack_without_being_repeated(self) -> None:
+        for name, data in (("程序/c.txt", b"a\nsee ZZQQ-Secret here\n"), ("程序/zzqq-secret.txt", b"x"),
+                           ("程序/d.exe", b"MZ\0\0" + "zzqq-secret".encode("utf-16-le"))):
+            with self.subTest(name):
+                self.put({name: data})
+                with self.assertRaises(build_desktop.BuildError) as caught:
+                    pack_release.pack(self.made, self.home / "试.zip")
+                said = str(caught.exception)
+                self.assertIn("对上词表第 2 行", said)
+                self.assertNotIn("zzqq", said.lower())
+                self.assertNotIn("see ", said)
+                self.assertEqual([], [p.name for p in self.home.iterdir() if p.is_file()])
+                (self.made / name).unlink()
+                self.put({})
+
+    def test_without_a_word_list_it_stops_unless_said_so(self) -> None:
+        self.words.unlink()
+        self.refused("没有找到私人词表")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            pack_release.pack(self.made, self.home / "试.zip", allow_missing=True)
+        self.assertIn("这一步没有做", out.getvalue())
+        self.words.write_text("# 只有注释\n", encoding="utf-8")  # 空的词表不是“没有词表”
+        with self.assertRaisesRegex(build_desktop.BuildError, "空的"):
+            pack_release.pack(self.made, self.home / "又.zip", allow_missing=True)
 
     def test_license_missing_even_from_build_record(self) -> None:
         """构建记录里也没有登记的，照样要发现少了。"""

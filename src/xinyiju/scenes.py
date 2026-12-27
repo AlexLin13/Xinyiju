@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from . import tokens
+from . import api_protocols, deepseek, tokens
 from .config import DEFAULT_CONFIG
 
 FIXED, PAGED, GLOSSARY, REWORK, ANNEX = COLUMNS = ("固定", "随页", "词表重复", "改稿", "附项")
@@ -73,6 +73,13 @@ STEPS: dict[str, tuple[str, str, str]] = {
 EARLY_STEPS = ("识书", "看接缝", "照录", "先看原页", "对着底本核", "读页复看")
 READING_STEPS = (*EARLY_STEPS[1:], "通书", "定名")
 MAKING_STEPS = ("翻译", "译文校对", "译文复看", "改名复看", "整段重译", "通读", "注释统筹", "写注", "写导读", "注释导读复审")
+
+
+# 七轮：一轮里走批处理的件同时在外。(轮的叫法, 里面的件)；试读、复看、重译、补查、附项的别的几步一律即时，不在里面
+ROUNDS = (("看接缝和先看原页", ("看接缝", "先看原页")), ("照录", ("照录",)), ("对着底本核", ("对着底本核",)), ("翻译", ("翻译",)),
+          ("译文校对", ("译文校对",)), ("译文复看", ("译文复看",)), ("写注和导读", ("写注", "写导读")))
+# 件 → 读者选办理方式时的工序名，见 batches.STEPS
+CHOICE = {"看接缝": "接续", "照录": "照录", "先看原页": "对校", "对着底本核": "对校", "翻译": "翻译", "译文校对": "校对", "译文复看": "译文复看", "写注": "写注", "写导读": "导读"}
 
 
 def _up(value: float) -> int:
@@ -196,10 +203,11 @@ Counts = Callable[[Scene], dict[str, int]]
 
 
 def estimate(plan: dict[str, Any], book: Book, counts: Counts, *, notes: bool = True, guide: bool = True, page_count: int | None = None,
-             whole: tuple[int, int] | None = None, largest_bound: tokens.LargestBound | None = None) -> dict[str, Any]:
+             whole: tuple[int, int] | None = None, largest_bound: tokens.LargestBound | None = None, by_batch: bool = True) -> dict[str, Any]:
     """两种情景的数合成单子上的一份估计。
 
     低、高是两头；预计取正中，只用来定建议上限和“还要用多少”。最高、单件最大照老办法（每件发满、写满）算，是防备用的数。
+    派单里选了走批处理的几件另成一行，照批处理价估；by_batch 为假的是试读、重读这些一律即时的段。
     """
     from . import capacity
     warnings = []
@@ -212,12 +220,13 @@ def estimate(plan: dict[str, Any], book: Book, counts: Counts, *, notes: bool = 
             warnings.append(f"{s.name}情形估计统筹 {jobs['注释统筹']} 件，按型号试装，候选齐后重算{'。' if warning else ''}{warning.rstrip('。')}")
         made[s] = lines(book, s, jobs, notes, guide)
     low, high = ({r["件"]: r for r in made[s]} for s in (LOW, HIGH))
-    rows: dict[tuple[str, str], dict[str, Any]] = {}
+    rows: dict[tuple[str, str, bool], dict[str, Any]] = {}
     old: dict[str, int] = {}
+    batched = {x for x, name in CHOICE.items() if by_batch and name in (plan.get("批处理") or ())}
     for label in (x for x in STEPS if x in low or x in high):
         process, name, _ = STEPS[label]
         ref = tokens._ref(plan, name, process)
-        row = rows.setdefault((process, ref), {"工序": process, "型号引用": ref, "件数": 0, "预计输入": 0, "预计输出": 0,
+        row = rows.setdefault((process, ref, label in batched), {"工序": process, "型号引用": ref, **({"批处理": True} if label in batched else {}), "件数": 0, "预计输入": 0, "预计输出": 0,
                                                **{k: 0 for k in ("低输入", "低输出", "高输入", "高输出")}})
         for side, found in (("低", low.get(label)), ("高", high.get(label))):
             for k in ("输入", "输出"):
@@ -233,7 +242,14 @@ def estimate(plan: dict[str, Any], book: Book, counts: Counts, *, notes: bool = 
     size = {} if whole is None else {"whole": whole[0], "whole_chars": whole[1]}
     guard = tokens.estimate(old, plan, page_count or book.pages, largest_bound=largest_bound, **size)
     parts = list(rows.values())
+    waves = []
+    for name, labels in ROUNDS:
+        inside = [{"件": x, "型号引用": tokens._ref(plan, STEPS[x][1], STEPS[x][0]), "批处理": True, "件数": high[x]["件数"], "单件最大": guard["各件最大"][STEPS[x][1]],
+                   "输入上界": guard["各件最大"][STEPS[x][1]] - _written(plan, STEPS[x][1], STEPS[x][0])} for x in labels if x in batched and x in high]
+        if inside:
+            waves.append({"轮": name, "各件": inside, "占用": sum(r["件数"] * r["单件最大"] for r in inside)})
     return {
+        **({"批处理各轮": waves, "批处理占用": max(x["占用"] for x in waves)} if waves else {}),
         "件数": guard["件数"], "低": sum(total(made[LOW])), "高": sum(total(made[HIGH])),
         "预计": sum(r["预计输入"] + r["预计输出"] for r in parts), "最高": guard["最高"], "单件最大": guard["单件最大"], "分项": parts,
         "分列": {c: [sum(r["分列"][c] for r in made[s]) for s in (LOW, HIGH)] for c in COLUMNS},
@@ -247,6 +263,13 @@ def estimate(plan: dict[str, Any], book: Book, counts: Counts, *, notes: bool = 
     }
 
 
+def _written(plan: dict[str, Any], label: str, process: str) -> int:
+    """占额里留给回件的那一截（连关不掉的思考）；减掉它就是输入的上界。"""
+    fact = plan["services"][tokens._ref(plan, label, process)]
+    room = api_protocols.output_bound(fact, deepseek.max_tokens(process))
+    return min(room, fact.get("max_output_tokens") or room)
+
+
 def before_opening(plan: dict[str, Any], page_count: int, trial_pages: int, cap: int | None = None, rates: tokens.Rates | None = None, *,
                    trial_translate: bool = False, largest_bound: tokens.LargestBound | None = None) -> dict[str, Any]:
     """开书以前的单子：前期（识书、试读，勾了的再加一笔试译）要多少，整本粗估，和只管前期的建议上限。"""
@@ -254,20 +277,20 @@ def before_opening(plan: dict[str, Any], page_count: int, trial_pages: int, cap:
 
     trial = min(trial_pages, page_count)
     book = Book(page_count, image=images_of(plan), trial=trial)
-    early = estimate(plan, book, lambda s: early_counts(trial, page_count, s), notes=False, guide=False, largest_bound=largest_bound)
+    early = estimate(plan, book, lambda s: early_counts(trial, page_count, s), notes=False, guide=False, largest_bound=largest_bound, by_batch=False)
     whole = estimate(plan, book, lambda s: {**reading_counts(book, s), **making_counts(book, s, True, True)}, largest_bound=largest_bound)
     likely = tryout.early_range(trial)
     extra = tryout.estimate(tokens._ref(plan, "", "translate"), likely["低"], likely["高"])
     asked = early["预计"] + (extra["预计"] if trial_translate else 0)
     suggested = tokens.suggest_cap(0, asked, max(early["单件最大"], tryout.LIMIT if trial_translate else 0))
     words = [
-        f"开书先办前期（识书，试读 {trial} 页）：预计 {_words(early)}，最坏每件都重办、都写满，{tokens.short(early['最高'])}。办完停下给你看，你点头才往下办",
-        *([f"再试译试读页里独立读得完的段：另加 {_words(extra)}，最多发一次"] if trial_translate else []),
-        f"{page_count} 页整本办完粗估 {_words(whole)}，含前面这一步，两项附项都算在内。这个数很粗：现在只知道页数，按平常和图说、名字、毛病都多两种情形估，"
-        "字的疏密还不知道，字比样本密一倍，随页的那几项也跟着翻倍。读过试读页会照实际再估",
-        f"建议上限 {tokens.short(suggested)} Token，只管到试读结束，不含往下办的。实际扣费看供应商", *early["words"]]
+        f"开书先办前期（识书，试读 {trial} 页）：预计 {_words(early)}，最高（每件都重办、都写满）{tokens.short(early['最高'])}。完成后停下，确认以后才继续",
+        *([f"再试译试读页里能独立读完的段：另加 {_words(extra)}，最多发送一次"] if trial_translate else []),
+        f"{page_count} 页整本粗估 {_words(whole)}，含试读和两项附项。现在只知道页数，按平常和偏多两种情形估算，"
+        "误差较大：文字比样本密一倍，随页的几项也会翻倍。试读以后按实际重新估算",
+        f"建议上限 {tokens.short(suggested)} Token，只管到试读结束，不含之后的。实际扣费以服务商账单为准", *early["words"]]
     if cap is not None and cap < asked:
-        words.append(f"你写的上限是 {tokens.short(cap)} Token，比前期约要用的还低，多半办到一半就停下问你")
+        words.append(f"你填写的上限是 {tokens.short(cap)} Token，低于试读的预计用量，可能中途停下")
     cost = {k: tokens.cost(v, rates) for k, v in (("early", early), ("try_translate", extra), ("whole", whole))}
     money = cost["whole"]["money"]
     return {"unit": tokens.UNIT, "pages": page_count, "trial": trial, "early": {"likely": early["预计"], "low": early["低"], "high": early["高"], "most": early["最高"]},

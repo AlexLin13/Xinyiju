@@ -95,7 +95,7 @@ class TestStrongerModel(StagedBook):
         self.staged(pages=["p3", "p4"])
         plain = self.to_start_offer()  # 试读第 3 页有四处缺口，复看都答拿不准；前期没选，没有换过
         self.assertEqual((plain["second_model"], self.seconds()), ("", {}))
-        with self.assertRaisesRegex(ValueError, "一样"):
+        with self.assertRaisesRegex(ValueError, "相同"):
             front_desk.start_offer(self.store, second="fake-m1")
         asked = {"pages": ["p3", "p4"], "second": "fake-m2"}
         offer = front_desk.start_offer(self.store, **asked)
@@ -146,7 +146,7 @@ class TestStrongerModel(StagedBook):
         asked = {"pages": ["p3", "p4"], "model": "fake-m2"}
         offer = front_desk.start_offer(self.store, **asked)
         self.assertEqual([(p["no"], p["read_by"]) for p in offer["trial"]], [(3, "fake-m1")])
-        self.assertIn("第 3 页是 fake-m1 试读时抄的，照旧留用，不重抄", offer["model_advice"])
+        self.assertIn("第 3 页是 fake-m1 试读时照录的，继续使用", offer["model_advice"])
         self.assertIn("拿不准", offer["model_advice"])  # 试读里实际遇到的，照实说
         front_desk.accept_start(self.store, offer["token"], **asked)
         self.read()

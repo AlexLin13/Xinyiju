@@ -232,7 +232,7 @@ namespace Xinyiju2.Shell
             if (exiting) return;
             if (why != "")
             {
-                Say("新译局没有启动起来。\n" + why, new Choice("再试一次", Launch), new Choice("退出", RequestQuit));
+                Say("新译局没有启动。\n" + why, new Choice("再试一次", Launch), new Choice("退出", RequestQuit));
                 return;
             }
             poll.Start();
@@ -285,10 +285,10 @@ namespace Xinyiju2.Shell
         void BrowserPage()
         {
             string head = browserOpened
-                ? "已经在浏览器里打开。关掉浏览器那一页只是不看了，不影响办书。"
+                ? "已在浏览器里打开。关闭浏览器页面不影响正在办理的书。"
                     + (TrayHolds() ? "关掉这个窗口，新译局会收进托盘。" : "关掉这个窗口就是退出，还有书在办会先问你。")
                     + (cfg.Apart == null ? "" : "\n用的是系统浏览器，它的历史记录不归这套独立环境管。")
-                : "这台电脑缺 Microsoft Edge WebView2 运行时（或者它坏了），窗口里显示不了工作台。\n装上以后重开新译局即可；现在也可以先用浏览器打开，功能一样。";
+                : "这台电脑缺 Microsoft Edge WebView2 运行时，或者它已损坏，窗口里不能显示工作台。\n安装以后重新打开新译局；现在也可以用浏览器打开，功能相同。";
             Say(head, new Choice(browserOpened ? "再打开一次" : "用浏览器打开", () => OpenInBrowser("")), new Choice("退出", RequestQuit));
         }
 
@@ -398,7 +398,7 @@ namespace Xinyiju2.Shell
                     {
                         webReady = false;
                         Log.Write("头一页没打开：" + e.WebErrorStatus + "，端口 " + backend.Port);
-                        Say("工作台的页面没有打开。书和账都没有动，也没有替你办任何一本。\n请点“再试一次”，会换一个端口重新启动；还是不行，退出以后重启电脑再开。",
+                        Say("工作台的页面没有打开。书和费用记录都没有改动，也没有继续办理任何一本。\n请点“再试一次”，会换一个端口重新启动；仍然不行的，退出以后重启电脑再开。",
                             new Choice("再试一次", Relaunch), new Choice("退出", RequestQuit));
                         return;
                     }
@@ -464,7 +464,7 @@ namespace Xinyiju2.Shell
                 webReady = false;
                 backend.Close(0);
                 ShowShell();
-                Say("新译局的后台停了。已经在办的书各自照办，账和稿子都在书里。", new Choice("再试一次", Launch), new Choice("退出", RequestQuit));
+                Say("新译局的后台已停止。正在办理的书会继续，费用记录和书稿都已保存。", new Choice("再试一次", Launch), new Choice("退出", RequestQuit));
                 return;
             }
             polling = true;
@@ -591,7 +591,7 @@ namespace Xinyiju2.Shell
                 {
                     settings.toldTray = true;
                     SaveSettings();
-                    Tell(null, "新译局收进了托盘", "在办的书照办，电脑睡眠时会中断。要退出，请在托盘图标上点右键。");
+                    Tell(null, "新译局收进了托盘", "正在办理的书会继续，电脑睡眠时会中断。要退出，请在托盘图标上点右键。");
                 }
                 return;
             }
@@ -662,7 +662,7 @@ namespace Xinyiju2.Shell
             var books = Books(told);
             if (books.Count == 0) { Exit(); return; }
             ShowShell();
-            Say("还有书在办：\n\n" + Lines(books) + "\n停止后不再开始新的请求。在途的请求不能撤回，可能仍会上传、返回并计费。",
+            Say("还有书正在办理：\n\n" + Lines(books) + "\n停止以后不再开始新的请求。在途的请求不能撤回，可能仍会上传、返回并计费。",
                 new Choice("停止发送，等在途的返回后再退出", () => StopThen(true)),
                 new Choice("停止发送，马上退出", () => StopThen(false)),
                 new Choice("不退了", Stay));
@@ -703,7 +703,7 @@ namespace Xinyiju2.Shell
                     else NotSure("停止发送以后，下面这些书还没有都停下来。", books);
                     return;
                 }
-                string text = "已停止发送，不再开始新的请求。正在等在途的返回：\n\n" + Lines(books);
+                string text = "已停止发送，不再开始新的请求。正在等待在途的请求返回：\n\n" + Lines(books);
                 if (halted && text != last)
                 {
                     last = text;

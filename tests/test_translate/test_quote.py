@@ -167,13 +167,20 @@ class TestLostPages(QuoteCase):
         self.assertIn(7, offer["unproofread"])
         self.assertIn([6, 7], offer["unchecked_boundaries"])
 
-    def test_the_reader_must_choose_then_reread_only_that_page(self) -> None:
+    def test_a_lost_page_is_marked_without_a_choice(self) -> None:
+        """没抄出来的页不必选也能签，照实标缺；四种缺口默认都不再问。"""
+        offer = self.at_quote()
+        self.assertEqual((offer["pending"], offer["gaps"]), ([7], None))
+        self.assertTrue(quote.accept_quote(self.store, offer["token"]))
+        chosen = cm.current(self.store)["choices"]
+        self.assertEqual((front_desk.step(self.store), chosen["缺页照做"], chosen["缺口照做"]), (front_desk.TRANSLATE, False, True))
+        missing = e_state.missing_items(self.store, read_snapshot(self.store), self.translate())
+        self.assertEqual([x["page_id"] for x in missing["没抄出来"]], ["p7"])
+        self.assertFalse(cm.still_to_ask(self.store, missing))
+
+    def test_the_reader_may_reread_only_that_page(self) -> None:
         offer = self.at_quote()
         self.assertEqual(offer["pending"], [7])
-        before = self.tables()
-        with self.assertRaisesRegex(ValueError, "第 7 页没有抄出来"):
-            quote.accept_quote(self.store, offer["token"])
-        self.assertEqual(self.tables(), before)
 
         again = quote.make_quote(self.store, gaps="重读")
         quote.accept_quote(self.store, again["token"], gaps="重读")
@@ -182,7 +189,8 @@ class TestLostPages(QuoteCase):
         old_ids = {s["segment_id"]: s["text"] for s in read_snapshot(self.store)["segments"]}
         full = self.read()
         # 只重抄那一页，补看它的前缝；别的页、别的缝、通书都不再发
-        self.assertEqual(orders(self.fake)[sent:], ["tr3_p7", "pf3_p6", "pf3_p7", "pf3_p7"])
+        # 补抄的那一页和看缝同一轮先看原页，抄完、缝好才对着底本核；先开的单子先办
+        self.assertEqual(orders(self.fake)[sent:], ["pf3_p7", "tr3_p7", "pf3_p7", "pf3_p6"])
         # 第 6 页看图的那一步：单位、说明、型号、第 6、7 页两张图和上次发的一字不差，沿用上次的观察；对着新底本查的那一步照发
         got = {(r["order_id"], r["request_payload"]["step_no"]): r["request_payload"] for r in self.fake.get_received_requests()}
         then, now = got["pf2_p6", 1], self.disp.get_work_order("pf3_p6")
@@ -218,8 +226,9 @@ class TestLostPages(QuoteCase):
         self.assertTrue(quote.accept_quote(self.store, last["token"]))
 
     def test_going_ahead_is_not_asked_twice_but_other_gaps_are(self) -> None:
-        offer = self.at_quote(gaps="照做")
-        quote.accept_quote(self.store, offer["token"], gaps="照做")
+        asked = {"gaps": "照做", "keep_missing": False}  # 选了交书前问的
+        offer = self.at_quote(**asked)
+        quote.accept_quote(self.store, offer["token"], **asked)
         states = self.translate()
         snapshot = read_snapshot(self.store)
         missing = e_state.missing_items(self.store, snapshot, states)

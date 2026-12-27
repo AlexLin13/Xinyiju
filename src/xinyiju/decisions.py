@@ -20,7 +20,8 @@ SIGN = "签单"               # subject：开工单、正式报价等单子的�
 REISSUE = "补发"            # subject：结果不明的那一次发送号
 DECLINE = "不补发"          # subject：同上
 REDO_ANNEX = "补办附项"     # subject：AI 注、导读；detail 里点名哪张单的哪几件
-KINDS = frozenset({TRY_TRANSLATE, SIGN, REISSUE, DECLINE, REDO_ANNEX})
+BATCH = "整批去留"          # subject：批号；整批没有结果的再交一批还是改即时。整批没有回音的，准许仍逐件记成补发
+KINDS = frozenset({TRY_TRANSLATE, SIGN, REISSUE, DECLINE, REDO_ANNEX, BATCH})
 
 
 @dataclass(frozen=True)

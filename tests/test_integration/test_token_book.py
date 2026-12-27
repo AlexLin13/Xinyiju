@@ -115,7 +115,7 @@ class StopThenConfirm(ApiBookCase):
 
     def test_codes_seen_before_the_stop(self) -> None:
         book = self.shelf / "停"
-        said = self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, code=7)
+        said = self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, "--批处理", "都即时", code=7)
         start = self.last_command(self.tell("开工单", book, code=0))
         self.tell("停止", book, code=0)
         sent = len(self.service.received)
@@ -124,7 +124,7 @@ class StopThenConfirm(ApiBookCase):
 
         other = self.shelf / "换"
         self.trouble = lambda r: "503" if r.process_name == "transcribe" else None
-        self.tell("委托", self.pdf, other, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, code=3)
+        self.tell("委托", self.pdf, other, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, "--批处理", "都即时", code=3)
         swap = self.last_command(self.tell("换服务", other, "--型号", self.ref["甲家"], "--工序型号", f"translate={self.ref['乙家']}", code=0))
         self.tell("停止", other, code=3)  # 有一件结果不明的，停了但报“没收清”
         sent = len(self.service.received)

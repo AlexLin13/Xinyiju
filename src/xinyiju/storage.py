@@ -37,8 +37,8 @@ VALID_ORDER_STATUSES = frozenset(
 )
 TERMINAL_ORDER_STATUSES = frozenset({"completed", "failed", "voided"})
 VALID_RUN_STATES = frozenset({"running", "stopped", "paused"})
-CURRENT_SCHEMA_VERSION = 4
-GUARDED_SCHEMA_VERSION = 5  # 表一样，只是开着金额保护：不认得保护的旧程序打不开，免得照样发，见 money_guard
+CURRENT_SCHEMA_VERSION = 6
+GUARDED_SCHEMA_VERSION = 7  # 表一样，只是开着金额保护，见 money_guard
 KEEP_FREE_BYTES = 1024 ** 3  # 大批写盘前仍须保留至少 1 GiB
 
 
@@ -47,7 +47,7 @@ class StorageError(Exception):
 
 
 class UnsupportedSchemaError(StorageError):
-    """打开旧结构或不支持结构的书库时抛出（不做旧库转换，也不留两套读法）。"""
+    """打开不认识结构号的书库时抛出（只认上面两个号，不做转换）。"""
 
 
 class StoredSegmentError(StorageError, ValueError):
@@ -509,7 +509,32 @@ CREATE TABLE IF NOT EXISTS work_orders (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     single_send INTEGER NOT NULL DEFAULT 0 CHECK (single_send IN (0, 1)),
-    reused_json TEXT
+    reused_json TEXT,
+    later_round INTEGER,
+    batch_hold TEXT,
+    way TEXT CHECK (way IS NULL OR way IN ('now', 'batch'))
+);
+
+CREATE TABLE IF NOT EXISTS batches (
+    batch_id TEXT PRIMARY KEY,
+    round_no INTEGER NOT NULL,
+    connector_name TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('building', 'submitting', 'submitted', 'unsure', 'lost', 'fetched', 'dropped')),
+    item_count INTEGER NOT NULL,
+    queue_tokens INTEGER NOT NULL DEFAULT 0,
+    owner_token TEXT,
+    remote_id TEXT,
+    remote_state TEXT,
+    remote_counts_json TEXT,
+    words TEXT,
+    created_at REAL NOT NULL,
+    submitted_at REAL,
+    checked_at REAL,
+    next_check_at REAL NOT NULL DEFAULT 0,
+    cancel_asked_at REAL,
+    cancel_sent_at REAL,
+    ended_at REAL
 );
 
 CREATE TABLE IF NOT EXISTS send_attempts (
@@ -517,7 +542,7 @@ CREATE TABLE IF NOT EXISTS send_attempts (
     order_id TEXT NOT NULL REFERENCES work_orders(order_id),
     part_index INTEGER,
     step_no INTEGER NOT NULL DEFAULT 1 CHECK (step_no >= 1),
-    attempt_reason TEXT NOT NULL CHECK (attempt_reason IN ('initial', 'retry_with_feedback', 'split', 'reissue')),
+    attempt_reason TEXT NOT NULL CHECK (attempt_reason IN ('initial', 'retry_with_feedback', 'split', 'reissue', 'refill')),
     sent_units_json TEXT NOT NULL,
     request_payload_json TEXT NOT NULL,
     connector_name TEXT NOT NULL,
@@ -533,8 +558,14 @@ CREATE TABLE IF NOT EXISTS send_attempts (
         'not_accepted',
         'connector_unavailable',
         'uncertain',
-        'late_archived'
+        'late_archived',
+        'awaiting_batch',
+        'failed_in_batch'
     )),
+    round_no INTEGER,
+    batch_id TEXT REFERENCES batches(batch_id),
+    batch_key TEXT UNIQUE,
+    refill_of TEXT,
     awaiting_receipt_for TEXT,
     is_superseded INTEGER NOT NULL DEFAULT 0 CHECK (is_superseded IN (0, 1)),
     owner_pid INTEGER,
@@ -581,6 +612,7 @@ CREATE TABLE IF NOT EXISTS order_events (
 CREATE INDEX IF NOT EXISTS idx_work_orders_round_status ON work_orders(round_no, status);
 CREATE INDEX IF NOT EXISTS idx_send_attempts_order ON send_attempts(order_id, sent_at);
 CREATE INDEX IF NOT EXISTS idx_send_attempts_outcome ON send_attempts(outcome, response_processed);
+CREATE INDEX IF NOT EXISTS idx_send_attempts_batch ON send_attempts(batch_id);
 CREATE INDEX IF NOT EXISTS idx_findings_order ON findings_records(order_id);
 """
 
@@ -876,6 +908,8 @@ class BookStore:
         ).fetchone()
         if busy_attempt and int(busy_attempt["cnt"]) > 0:
             raise BookBusyError("书尚有在途发送或未处理回件，不能直接打包备份")
+        if self.conn.execute("SELECT 1 FROM batches WHERE state IN ('building', 'submitting', 'submitted', 'unsure') LIMIT 1").fetchone():
+            raise BookBusyError("书还有交出去、没有取回的批，此时整夹拷走不是完整备份，请先取回再备份")
         busy_order = self.conn.execute(
             "SELECT COUNT(*) AS cnt FROM work_orders WHERE status = 'in_progress'"
         ).fetchone()

@@ -23,7 +23,7 @@ from xinyiju.config import FoundationConfig
 from xinyiju.storage import BookStore
 
 BOOK = next(b for b in ANSWERS.values() if b.name == "海港小书")
-KEYS = {"甲家": "sk" + "-fakeONE0123456789abcdef", "乙家": "sk" + "-fakeTWO0123456789abcdef"}
+KEYS = {"甲家": "sk" + "-fakeONENOTREAL0123456789abcdef", "乙家": "sk" + "-fakeTWONOTREAL0123456789abcdef"}
 
 
 class ApiBookCase(unittest.TestCase):
@@ -83,11 +83,11 @@ class TestFromCommissionToThePage(ApiBookCase):
         self.assertIn("最多准用多少 Token", said)
         self.assertIn("不能看图", self.tell("委托", self.pdf, book, "--型号", self.ref["乙家"], "--上限", "2M", code=2))
         self.assertFalse(book.exists())
-        said = self.tell("委托", self.pdf, book, *plan, "--上限", "2M", "--试读", 1, code=7)
+        said = self.tell("委托", self.pdf, book, *plan, "--上限", "2M", "--试读", 1, "--批处理", "都即时", code=7)
         self.assertIn(f"127.0.0.1:{self.service.port}", said)  # 发出以前先说清发到哪里
 
         said = self.confirm(book, "开工单", "--上限", "3M", code=7)
-        for words in ("授权上限（连已经花掉的）：3,000,000 Token", "建议上限", "花多少钱以各家的账单为准"):
+        for words in ("累计上限（含已用）：3,000,000 Token", "建议上限", "费用以各家账单为准"):
             self.assertIn(words, said)
         self.assertRegex(said, r"整本办到成书还要 ?约?[0-9.]+[KM] 到 约?[0-9.]+[KM] Token")  # 这一张只办到定名，整本另说，给低高两头
         self.assertNotIn(" 元", said)
@@ -100,19 +100,22 @@ class TestFromCommissionToThePage(ApiBookCase):
         shown = desk.look(book.name)
         self.assertEqual((shown["stage"], shown["account"]["expect_unsent"]), ("办完了", None))
 
-        # 带走：没选地方就照实说没有存；存了的整夹逐字相同；不许存进书自己的文件夹
-        ask = {"action": "take_away", "book": book.name, "book_id": shown["book_id"], "version": "v0001", "kind": "folder"}
+        # 带走：没选地方就照实说没有存；存了的核过、同名另取、书里那一版不动；不许存进书自己的文件夹
+        ask = {"action": "take_away", "book": book.name, "book_id": shown["book_id"], "version": "v0001", "content": "zh", "format": "epub"}
         away, web = self.root / "别处", book / "web" / "v0001"
         away.mkdir()
+        published = lambda: {p.relative_to(web).as_posix(): p.read_bytes() for p in web.rglob("*") if p.is_file()}  # noqa: E731
+        kept = published()
         with mock.patch.object(takeaway, "_chosen", side_effect=[None, away, away, book]):
             got = desk.do(ask)
-            self.assertEqual((got["taken"], "没有存" in got["said"], list(away.iterdir())), (None, True, []))
-            for name in ("海港书 v0001", "海港书 v0001（2）"):
-                self.assertEqual(Path(desk.do(ask)["taken"]), away / name)
-                files = [{p.relative_to(top).as_posix(): p.read_bytes() for p in top.rglob("*") if p.is_file()} for top in (web, away / name)]
-                self.assertEqual(files[0], files[1])
+            self.assertEqual((got["taken"], "没有保存" in got["said"], list(away.iterdir())), (None, True, []))
+            for name in ("海港书 v0001 纯中文.epub", "海港书 v0001 纯中文（2）.epub"):
+                got = desk.do(ask)
+                self.assertEqual(Path(got["taken"]), away / name)
+                self.assertIn("没有外链，断网也能看", got["checked"])
             with self.assertRaisesRegex(workbench.Refused, "自己的文件夹"):
                 desk.do(ask)
+        self.assertEqual(published(), kept)
 
         html = (book / "web" / "v0001" / "index.html").read_text(encoding="utf-8")
         self.assertIn("第七页", BOOK.data["通书"]["notes"][0]["text"] + "第七页")
@@ -147,10 +150,10 @@ class TestFromCommissionToThePage(ApiBookCase):
         """不补发也逐件：两件不明时不点名不算；账上看得到各占多少。"""
         book = self.shelf / "不补"
         self.trouble = lambda r: "503" if r.process_name in ("seam_observe", "transcribe") else None
-        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 2, code=3)
+        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 2, "--批处理", "都即时", code=3)
         lost = f.rows(book, "SELECT attempt_id, reserved_max_cost_micros FROM send_attempts WHERE outcome = 'uncertain' ORDER BY sent_at")
         self.assertGreater(len(lost), 1)
-        self.assertIn(f"有 {len(lost)} 件没有回音，请点名哪一件不补发", self.tell("继续", book, "--不补发", code=2))
+        self.assertIn(f"有 {len(lost)} 件未收到有效响应，请写明哪一件不补发", self.tell("继续", book, "--不补发", code=2))
         sent = len(self.heard)
         turned = [x for x in self.tell("没回音", book, code=0).splitlines() if " 不补发 " in x and lost[0][0] in x]
         self.tell(*f.spoken_args(turned[0]), code=0)
@@ -158,13 +161,13 @@ class TestFromCommissionToThePage(ApiBookCase):
         self.assertEqual(f.rows(book, "SELECT COUNT(*) FROM send_attempts WHERE outcome = 'uncertain' AND is_superseded = 0"), [(len(lost) - 1,)])
         self.assertEqual(len(self.heard), sent)
         said = self.tell("账", book, "--逐件", code=0)
-        self.assertEqual(said.count("结果不明，按最高占着"), len(lost))  # 不补发的那一件，占着的照留
+        self.assertEqual(said.count("结果不明，按最高用量预留"), len(lost))  # 不补发的那一件，占着的照留
 
     def test_change_service_halfway(self) -> None:
         """发出去没有下文的，停下来换一家再办：旧件照原样记着，新件用新型号，旧码不认。"""
         book = self.shelf / "换"
         self.trouble = lambda r: "503" if r.process_name == "transcribe" else None
-        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, code=3)
+        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 1, "--批处理", "都即时", code=3)
         held = f.rows(book, "SELECT reserved_max_cost_micros FROM send_attempts WHERE outcome = 'uncertain'")
         self.assertEqual(len(held), 1)
         other = connections.save("丙家", "gemini", self.service.url + "/v1beta", [{
@@ -183,9 +186,9 @@ class TestFromCommissionToThePage(ApiBookCase):
         said = self.tell("没回音", book, code=0)
         (again,) = [x for x in said.splitlines() if " 补发 " in x]
         self.tell(*f.spoken_args(re.sub(r"--码 [0-9a-f]{12}", "--码 000000000000", again)), code=5)
-        self.assertIn("只补发“照录”这一件", self.tell(*f.spoken_args(again), code=0))
+        self.assertIn("批准“照录”这一件补发一次。现在没有发送", self.tell(*f.spoken_args(again), code=0))
         count = len(self.heard)
-        self.assertIn("已经同意再付一次", self.tell("没回音", book, code=0))
+        self.assertIn("已批准补发", self.tell("没回音", book, code=0))
         self.assertEqual(len(self.heard), count)  # 点头那一下不发
         self.tell("继续", book, code=7)
         self.assertIn(("transcribe", "gemini"), {(r.process_name, r.protocol) for r in self.heard})

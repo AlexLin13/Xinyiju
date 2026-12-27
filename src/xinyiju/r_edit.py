@@ -882,18 +882,18 @@ def gate(store: Any) -> dict[str, Any]:
         r_state.check_open(store)
     except ValueError as exc:
         return said(NOT_YET, str(exc))
-    mine = f"round_no NOT IN ({','.join('?' * len(r_state.ROUNDS))})"
+    mine = f"work_orders.round_no NOT IN ({','.join('?' * len(r_state.ROUNDS))})"
     rounds = tuple(r_state.ROUNDS.values())
     kept = {x.subject for x in decisions.listed(store, decisions.DECLINE)}  # 读者说过不补发的，算有了交代
     out = [r["attempt_id"] for r in store.conn.execute(
-        "SELECT attempt_id FROM send_attempts JOIN work_orders USING (order_id) WHERE (outcome IN ('in_flight', 'received_unprocessed') "
+        "SELECT attempt_id FROM send_attempts JOIN work_orders USING (order_id) WHERE (outcome IN ('in_flight', 'awaiting_batch', 'received_unprocessed') "
         f"OR (outcome = 'uncertain' AND is_superseded = 0)) AND {mine}", rounds) if r["attempt_id"] not in kept]
     if store.get_book_meta()["run_state"] == "running" and store.conn.execute(
             f"SELECT 1 FROM work_orders WHERE status NOT IN ({','.join('?' * len(TERMINAL_ORDER_STATUSES))}) AND {mine} LIMIT 1",
             (*TERMINAL_ORDER_STATUSES, *rounds)).fetchone():
-        return said(STOP_FIRST, "附项还在办。要改书请先点“停止发送”，等在途的请求有了结果再改；现在可以先存成草稿")
+        return said(STOP_FIRST, "注和导读还在办理。要修改请先点“停止发送”，等在途的请求有了结果再改；现在可以保存为草稿")
     if out:
-        return said(WAIT_FOR, f"还有 {len(out)} 件发出去没有交代，等它们回来或者你处置过再改；现在可以先存成草稿")
+        return said(WAIT_FOR, f"还有 {len(out)} 件发送以后还没有结果，等它们返回或者处理以后再改；现在可以保存为草稿")
     return said(CAN)
 
 

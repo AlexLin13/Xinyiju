@@ -558,6 +558,17 @@ class TestPageImages(unittest.TestCase):
             store.close()
 
 
+class TestFigureShare(unittest.TestCase):
+    def test_share_follows_the_pixels_at_the_line(self) -> None:
+        """裁图占整页几成，照扩边后实际裁的像素边界算，临界上下各一档分得开，换清晰度不变。"""
+        for side in (1000, 2000):
+            config = PageImageConfig(page_image_long_side_px=side, crop_scale_factor=1)
+            page = page_images.PdfPageInfo(1, 500, 500, 0)
+            for right, share in ((0.769, 0.799), (0.770, 0.8), (0.771, 0.801)):
+                with self.subTest(side=side, right=right):
+                    self.assertEqual(page_images.figure_share([0, 0, right, 1], page, config), share)
+
+
 class TestSlimmer(unittest.TestCase):
     """嫌图大的服务：像素一个不少，字节减下来。"""
 

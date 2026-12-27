@@ -1,9 +1,11 @@
 """主动缓存：哪些件带断点、凭什么带、值不值。只做本地决定，不发请求，也不为了攒缓存多发一件。
 
-- **方案**签在派单里（plan 的 cache：型号引用 → 条件和当时的价）。读者没有确认过的书没有这一项，一律不带。
+- **方案**签在派单里（plan 的 cache：型号引用 → 条件和当时的价）。新开的单子默认用，读者说不用的照办；签过的派单里没有这一项的，一律不带。
 - **断点只有一处**：放在说明（system）那一整块的末尾。说明的字一个不改，材料、图、次序、输出封顶都不动，所以回件不受影响。
-- **逐件决定**在领活过闸时做，和占额记在同一条事件里；真发时照那一条办，说明变过一个字就不发。
-- 占额不因为有缓存而少占：照输入里最贵的一档占，全部没命中、过期重写都在里面。
+- **逐件决定**在领活过闸时做，和占额记在同一条事件里；真发时照那一条办，说明变过一个字就不发。写缓存比平常贵，
+  所以只有后面确有一件会照一字不差的说明再问时才带。
+- 占额不因为有缓存而少占：照输入里最贵的一档占（一小时的写价也在里面），全部没命中、过期重写都够。
+- 期限两档都认得：过闸时定下哪一档，请求、核对、记账都照它。单子上现在只签五分钟的，一小时的留给隔得久的办法用。
 
 条件的依据：https://platform.claude.com/docs/en/build-with-claude/prompt-caching 和 …/about-claude/pricing，2026-12-26 核。
 有效期从写或者读的那次请求开始算；要等头一件开始回话，后面的才读得到。没有真发过，命中多少待真验。
@@ -13,17 +15,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from typing import Any
 
-from . import api_protocols, connections, deepseek
+from . import api_protocols, connections, connector, deepseek
 from .registry import PROCESS_REGISTRY
 
 FIELD, OFF = "cache", "off"  # 派单里的那一项；读者说不用
-TTL, SECONDS = "5m", 300
-MARK = api_protocols.CACHE_MARK
+TTL = "5m"  # 单子上签的那一档
+SECONDS = {"5m": 300, "1h": 3600}  # 每一档管多久
 CHECKED, SOURCE = "2026-12-26", "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
-# 只给没有 cache 这一项的旧快照兜底（连接表格式 1 时签的书）：核过条件的型号 → 说明至少多少 Token 才缓存。有这一项的一律照它，不看名字
-_LEAST = {"claude-opus-5-6": 512, "claude-sonnet-5-6": 512}
 # 报价表上的一件 → 这道工序的第几步。只办一两件、下一件又不会照同样的说明问的，不列
 _STEPS = {"看接缝": ("seam_observe", 1), "照录": ("transcribe", 1), "先看原页": ("proofread", 1), "对着底本核": ("proofread", 2),
           "读页复看": ("reading_review", 1), "翻译": ("translate", 1), "译文校对": ("copyedit", 1), "译文复看": ("translation_review", 1),
@@ -33,22 +34,20 @@ _STEPS = {"看接缝": ("seam_observe", 1), "照录": ("transcribe", 1), "先看
 # --- 方案 ---
 
 
-def least(fact: dict[str, Any]) -> int | None:
-    """说明至少多少 Token 才缓存得了；没有核过、不是靠标记缓存的、没有五分钟这一档的是空。"""
-    if "cache" not in fact:
-        return _LEAST.get(fact.get("model"))
-    able = fact["cache"] or {}
-    good = able.get("mode") == "marker" and TTL in (able.get("ttls") or ()) and (able.get("marks") or 0) >= 1
+def least(fact: dict[str, Any], ttl: str = TTL) -> int | None:
+    """说明至少多少 Token 才缓存得了；没有核过、不是靠标记缓存的、没有这一档期限的是空。"""
+    able = fact.get("cache") or {}
+    good = able.get("mode") == "marker" and ttl in (able.get("ttls") or ()) and (able.get("marks") or 0) >= 1
     return able.get("min_tokens") if good else None
 
 
-def unsupported(fact: dict[str, Any]) -> str:
+def unsupported(fact: dict[str, Any], ttl: str = TTL) -> str:
     """这份服务说明能不能用；能的是空的，不能的说为什么。"""
     who, mode = f"{fact.get('host') or ''} 的 {fact.get('model') or ''}".strip(), (fact.get("cache") or {}).get("mode")
-    if words := {"none": "没有缓存", "auto": "由对方自动缓存，这里不加标记，也估不出省多少"}.get(mode):
+    if words := {"none": "没有缓存", "auto": "由服务商自动缓存，不需要标记，省多少无法估算"}.get(mode):
         return f"{who} {words}"
-    if fact.get("protocol") != "anthropic" or not api_protocols.official(fact) or not least(fact):
-        return f"{who} 没有核过缓存的条件和收费"
+    if fact.get("protocol") not in connections.MARKED_CACHE or not api_protocols.official(fact) or not least(fact, ttl):
+        return f"{who} 的缓存条件和收费没有核对过"
     return ""
 
 
@@ -59,14 +58,14 @@ def why_not(ref: str, fact: dict[str, Any], rates: dict[str, Any] | None) -> str
     if words := unsupported(fact):
         return words
     if mg.tiered(rates):
-        return f"{ref} 的价分档，省不省要看每一件多大，没有核过"
+        return f"{ref} 是阶梯价，能否省钱取决于每一件的大小，没有核对过"
     if not mg.full(rates):
         return f"{ref} 缺{'、'.join(mg.lacking(rates))}价，算不出写进缓存要多花多少"
     plain, write, read = (mg.cells(rates[k]) for k in ("input", "cache_write", "cache_read"))
     if read >= plain:
-        return f"{ref} 填的缓存读价不比输入价低，用了不会省"
+        return f"{ref} 填写的缓存读价不低于输入价，不能省钱"
     if write - plain > plain - read:
-        return f"{ref} 填的缓存写价太高，写一次、读一次还收不回来"
+        return f"{ref} 填写的缓存写价太高，写一次、读一次不能省钱"
     return ""
 
 
@@ -77,9 +76,10 @@ def scheme(fact: dict[str, Any], rates: dict[str, Any]) -> dict[str, Any]:
 
 
 def choose(given: dict[str, Any], was: dict[str, Any] | None, services: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """拼派单时定这一项，交回要并进派单的。三种样子：没有这一项（没有确认过，一律不带）、空表（读者说不用）、写着型号和条件（用）。
+    """拼派单时定这一项，交回要并进派单的。三种样子：没有这一项（一律不带）、空表（读者说不用）、写着型号和条件（用）。
 
-    given 里明说 on、off 的照办；没有提的，照书里现在那一种，新书就是没有：省不省还没有真验过，不替读者开，单子上写明能省多少由他定。
+    given 里明说 on、off 的照办；没有提的，照书里现在那一种。新开的单子默认用：省不省还没有真验过，单子上写明两头的估计，读者可以关掉。
+    书里签过、没有这一项的，本来用得上却没有用，就照旧不用，不替读者改；签的时候一个型号都用不上的，谈不上选过，另选型号时照新开的办。
     照旧要用的也照此刻的价重拼：价变过，单子就和签的不一样，要重新看过。
     """
     asked = given.get(FIELD)
@@ -88,7 +88,7 @@ def choose(given: dict[str, Any], was: dict[str, Any] | None, services: dict[str
     now = asked if asked in ("on", OFF) else (was or {}).get(FIELD)
     if now == OFF or now == {}:
         return {FIELD: {}}
-    if now is None:
+    if now is None and was is not None and (given is was or any(not why_not(ref, fact, fact.get("rates")) for ref, fact in was["services"].items())):
         return {}
     prices = {ref: connections.rates(ref) for ref in services}
     made = {ref: scheme(fact, prices[ref]) for ref, fact in services.items() if not why_not(ref, fact, prices[ref])}
@@ -106,9 +106,9 @@ def signed(store: Any, ref: str) -> dict[str, Any] | None:
 # --- 一件 ---
 
 
-def prefix(fact: dict[str, Any], system: str) -> str:
-    """前缀的记号：连接、地址、型号、思考写法、说明，哪一样变了都不是同一份。"""
-    basis = [fact["connection"], fact["base"], fact["model"], api_protocols.thinking(fact)[0], system, MARK]
+def prefix(fact: dict[str, Any], system: str, ttl: str = TTL) -> str:
+    """前缀的记号：连接、地址、型号、思考写法、说明、期限，哪一样变了都不是同一份。"""
+    basis = [fact["connection"], fact["base"], fact["model"], api_protocols.thinking(fact)[0], system, api_protocols.CACHE_MARKS[ttl]]
     return hashlib.sha256(json.dumps(basis, ensure_ascii=False, sort_keys=True).encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
@@ -121,34 +121,54 @@ def stale(terms: dict[str, Any], rates: dict[str, Any] | None) -> bool:
 
 def broken(terms: dict[str, Any], fact: dict[str, Any], now: dict[str, Any] | None) -> str:
     """签过的办法还作不作数，作数是空的。fact 是书里签的那份说明，now 是这台电脑上此刻的快照；能力放宽不拦。"""
-    if words := unsupported(fact):
+    if words := unsupported(fact, terms["ttl"]):
         return words
     if now is None:
-        return "这台电脑上已经没有这个型号的资料和价，核不了缓存怎样收费"
-    if words := unsupported(now):
+        return "本机已经没有这个型号的资料和费率，不能核对缓存的收费"
+    if words := unsupported(now, terms["ttl"]):
         return words
-    if least(now) > terms["least"]:
-        return f"现在要满 {least(now)} 个 Token 才缓存，你确认时是 {terms['least']}"
-    return "现在填的价和你确认缓存办法时的不一样了" if stale(terms, now.get("rates")) else ""
+    if least(now, terms["ttl"]) > terms["least"]:
+        return f"现在要满 {least(now, terms['ttl'])} 个 Token 才缓存，你确认时是 {terms['least']}"
+    return "现在的费率和确认时不同" if stale(terms, now.get("rates")) else ""
 
 
 def decide(store: Any, terms: dict[str, Any], fact: dict[str, Any], request: Any, system: str, now: float) -> dict[str, Any] | None:
     """这一件带不带断点；带的交回要记进过闸事件的那几样。不够长的、写了没有下一件会读的不带。
 
-    只看本书：同一份前缀五分钟里带着发过（多半读得到），或者还有同一道工序、同一型号的单子等着派（写了有人读）。
+    只看本书：同一份前缀在期限里带着发过（多半读得到），或者还有等着派的单子会照同样的说明问（写了有人读）。
     """
-    size = deepseek.fit_tokens(system)
+    size, ttl = deepseek.fit_tokens(system), ttl_for(terms, fact, request.way)
     if size < terms["least"]:
         return None
-    mark = prefix(fact, system)
+    mark = prefix(fact, system, ttl)
     warm = store.conn.execute(
         "SELECT 1 FROM order_events WHERE event_type = 'gate_passed_and_reserved' AND created_at > ? AND json_extract(detail_json, '$.cache.prefix') = ? LIMIT 1",
-        (now - SECONDS, mark)).fetchone() is not None
-    if not warm and store.conn.execute(
-            "SELECT 1 FROM work_orders WHERE process_name = ? AND model_name = ? AND status = 'pending' AND order_id != ? LIMIT 1",
-            (request.process_name, request.model_name, request.order_id)).fetchone() is None:
+        (now - SECONDS[ttl], mark)).fetchone() is not None
+    if not warm and not _asked_again(store, request, system):
         return None
-    return {"prefix": mark, "ttl": terms["ttl"], "tokens": size, "expect": "read" if warm else "write"}
+    return {"prefix": mark, "ttl": ttl, "tokens": size, "expect": "read" if warm else "write"}
+
+
+def ttl_for(terms: dict[str, Any], fact: dict[str, Any], way: str) -> str:
+    """这一件带哪一档。批里的件隔多久办说不准，用一小时那一档；先即时探路的那一件跟它一样，好让整批读得到它写的。没有这一档的照签的。"""
+    return "1h" if way != connector.NOW and not unsupported(fact, "1h") and least(fact, "1h") <= terms["least"] else terms["ttl"]
+
+
+def _asked_again(store: Any, request: Any, system: str) -> bool:
+    """等着派的单子里，还有没有一件会照一字不差的说明问到这一步。同一道工序也不一定一样：有表、有图说、合了几组的，说明里另有话。"""
+    from . import unanswered
+
+    step = request.step_no
+    for row in store.conn.execute(
+            "SELECT * FROM work_orders WHERE process_name = ? AND model_name = ? AND status = 'pending' AND order_id != ? AND current_step <= ? ORDER BY round_no, created_at, order_id",
+            (request.process_name, request.model_name, request.order_id, step)):
+        if (made := unanswered.parts_to_send(PROCESS_REGISTRY, row, None)) is None:
+            continue  # 材料还没有齐，这会儿发不了
+        # 还没办到这一步的，单位和材料先照它现在这一步的认：办过去以后问的就是这一步的说明
+        its = unanswered.request(PROCESS_REGISTRY, row, "", request.attempt_reason, made[1], made[2], None)
+        if deepseek.instructions(replace(its, step_no=step, format_instructions=PROCESS_REGISTRY.build_format_instructions(request.process_name, step_no=step))) == system:
+            return True
+    return False
 
 
 def reserved(store: Any, attempt_id: str) -> dict[str, Any] | None:
@@ -185,7 +205,7 @@ def outlook(plan: dict[str, Any], est: dict[str, Any], at_once: int) -> dict[str
         if terms and size < terms["least"]:
             why = f"说明约 {size} 个 Token，不到 {terms['least']}，缓存不了"
         elif terms and max(count) < 2:
-            why = "只有一件，写了没有下一件读"
+            why = "只有一件，写入以后没有下一件可用"
         made = {"step": row["件"], "process": process, "model": ref, "count": list(count), "prefix_tokens": size, "able": not why, "why": why}
         if not why:
             price = {k: mg.cells(terms["rates"][k]) for k in ("input", "cache_write", "cache_read")}
@@ -197,7 +217,7 @@ def outlook(plan: dict[str, Any], est: dict[str, Any], at_once: int) -> dict[str
     off = [{"model": ref, "why": lost[ref] or ("你选了不用" if FIELD in plan else "你还没有选用")} for ref in plan["services"] if ref not in schemes]
     return {"on": bool(schemes), "can": bool(could), "choice": OFF if plan.get(FIELD) == {} else "on" if schemes else None, "ttl": TTL, "steps": rows, "off": off,
             "saving": [{"currency": c, "worst": mg.text(x[0]), "best": mg.text(x[1])} for c, x in totals.items()],
-            "assume": ["同一步的说明逐字相同，隔不到五分钟再问才读得到", f"顺着办的那一头按同时发 {at_once} 件算，头几件都要各写一次", "没有命中过，不算进预计，也不少占上限"],
+            "assume": ["同一步的说明逐字相同，五分钟内再次发送才能命中", f"正常命中按同时发送 {at_once} 件计算，头几件各写入一次", "没有实际命中的记录，不计入预计，也不减少上限的占用"],
             "checked": CHECKED, "source": SOURCE}
 
 

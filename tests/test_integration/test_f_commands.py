@@ -170,15 +170,15 @@ class TestTwoWindows(CommandCase):
         with_ledger = ("--收件记录", self.ledger)
         code, said = f.run("进度", book, *with_ledger)
         self.assertEqual(code, 0, said)
-        self.assertIn("现在没有窗口在办", said)
+        self.assertIn("现在没有在办理", said)
         self.assertIn(f"发出 {len(f.received(self.ledger))} 次，其中在途 1 件", said)
         self.assertIn("照录：办了 2 件，共 5 件", said)
         self.assertNotIn("对校", said)  # 照录没办完，还不知道对校共几页
         self.assertIn("开办时用 --收件记录 指过别处的，继续时照样带上", said)
         code, said = f.run("停止", book)
         self.assertEqual(code, 3, said)
-        self.assertIn("还有 1 件没收清", said)
-        self.assertIn("先别拷", said)
+        self.assertIn("还有 1 件没有收尾", said)
+        self.assertIn("请先不要拷贝", said)
 
     def check_move(self, book, working, entered, release, *, catalog=False):
         with_ledger = ("--收件记录", self.ledger)
@@ -196,7 +196,7 @@ class TestTwoWindows(CommandCase):
         if catalog:
             f.assert_progress(self, book, self.ledger, "：正在办", "办到哪一步：翻译", out=1)
         stopping = self.window("停止", book, catalog={} if catalog else None)
-        self.assertIn("在外的还有 1 件", stopping.wait_line("先别拷"))
+        self.assertIn("在途的还有 1 件", stopping.wait_line("请先不要拷贝"))
         self.assertIn("还在收尾", f.run("进度", book)[1])
         self.assertIsNone(stopping.process.poll())
         release.write_text("", encoding="utf-8")
@@ -205,7 +205,7 @@ class TestTwoWindows(CommandCase):
         self.assertIn("已停", said)
         code, said, err = stopping.finish()
         self.assertEqual(code, 0, err)
-        self.assertIn("可以整个文件夹拷走", said)
+        self.assertIn("可以拷走整个文件夹", said)
 
         # 停止以后没有新发送；在外那件收下、结了账
         self.assertEqual(len(f.received(self.ledger)), count)
@@ -260,7 +260,7 @@ class TestRefusals(CommandCase):
         (shelf / "有书" / "book.sqlite3").write_bytes(b"")
         named = ("--书名", "名")
         new = shelf / "新 书"
-        self.refused("开办", shelf / "别的 书.pdf", new, *named, says="只备了这一份")
+        self.refused("开办", shelf / "别的 书.pdf", new, *named, says="它只能办这一份")
         self.refused("开办", shelf / "没有.pdf", new, *named, says="找不到这份 PDF")
         self.refused("开办", shelf, new, *named, says="找不到这份 PDF")
         self.refused("开办", f.PDF, shelf / "不空", *named, says="要是空的")
@@ -486,15 +486,15 @@ class TestContinue(CommandCase):
             if len(slept) == 3:
                 code, said = f.run("停止", book, sleep=mock.Mock(side_effect=KeyboardInterrupt))
                 self.assertEqual(code, 3, said)
-                self.assertIn("先别拷", said)
+                self.assertIn("请先不要拷贝", said)
 
         code, said = self.go_on(book, sleep=sleep, wait_seconds=60.0)
         self.assertEqual(code, 3, said)
-        self.assertIn("没有回音", said)
+        self.assertIn("未收到有效响应", said)
         self.assertIn("你停止了发送", said)
         code, said = f.run("停止", book)
         self.assertEqual(code, 3, said)
-        self.assertIn("还有 1 件没收清", said)
+        self.assertIn("还有 1 件未收到有效响应", said)
         self.assertIn("结果不明 1 件", f.run("进度", book)[1])
         code, said = self.go_on(book, wait_seconds=0.2)
         self.assertEqual(code, 0, said)
@@ -512,7 +512,7 @@ class TestContinue(CommandCase):
         self.assertIn("暂停着，原因：额度不够再发下一件", f.run("进度", book)[1])
         for _ in range(2):
             self.assertEqual(f.run("停止", book)[0], 0)
-            self.assertIn("停着，原因：你停止了发送；在那以前已经暂停，因为额度不够再发下一件", f.run("进度", book)[1])
+            self.assertIn("停着，原因：你停止了发送；此前已经暂停，因为额度不够再发下一件", f.run("进度", book)[1])
         self.assertEqual(f.rows(book, "SELECT run_state FROM book_meta"), [("stopped",)])
         code, said = self.go_on(book)
         self.assertEqual(code, 0, said)
@@ -568,7 +568,7 @@ class TestWeb(CommandCase):
         before = f.book_digest(book)
         code, said = self.go_on(book, "--确认缺项", "000000000000")
         self.assertEqual(code, 5, said)
-        self.assertIn("对不上", said)
+        self.assertIn("确认码不对，没有生成阅读版", said)
         code, said = f.run("网页", book, "--整页", "U0021")
         self.assertEqual(code, 5, said)
         full_token = re.search(r"--确认缺项 (\w+) --整页 U0021", said)[1]

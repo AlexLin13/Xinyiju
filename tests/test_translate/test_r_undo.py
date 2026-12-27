@@ -108,7 +108,7 @@ class TestBeforeWriting(ReviseBook):
         self.assertTrue(r_edit.gate(store)["can"])
         seen = self.seen(sid)
         order, attempt = store.conn.execute(
-            "SELECT order_id, attempt_id FROM send_attempts JOIN work_orders USING (order_id) WHERE round_no = 72 LIMIT 1").fetchone()
+            "SELECT order_id, attempt_id FROM send_attempts JOIN work_orders USING (order_id) WHERE work_orders.round_no = 72 LIMIT 1").fetchone()
         with store.immediate_transaction() as conn:
             conn.execute("UPDATE work_orders SET status = 'in_progress' WHERE order_id = ?", (order,))
             conn.execute("UPDATE send_attempts SET outcome = 'uncertain', is_superseded = 0 WHERE attempt_id = ?", (attempt,))
@@ -116,7 +116,7 @@ class TestBeforeWriting(ReviseBook):
         with store.immediate_transaction() as conn:
             conn.execute("UPDATE book_meta SET run_state = 'stopped'")
         self.assertEqual(r_edit.gate(store)["state"], "等在途")
-        with self.assertRaisesRegex(ValueError, "没有交代"):
+        with self.assertRaisesRegex(ValueError, "还没有结果"):
             r_edit.edit(store, [{"do": "改译文", "id": sid, "seen": seen, "text": "抢着改。"}])
         # 这时能存草稿：书库一个字没动，同一处只留最后一份
         for text in ("草稿一", "草稿二"):

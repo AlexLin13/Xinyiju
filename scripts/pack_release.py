@@ -1,14 +1,17 @@
 """把 build_desktop.py 做好的目录打成可以发布的 ZIP。全程不联网。
 
-用法：python scripts/pack_release.py <做好的目录> <输出.zip>
+用法：python scripts/pack_release.py <做好的目录> <输出.zip> [--words 词表] [--没有词表照样打包]
 
 只收构建记录里登记过、散列对得上的文件，多一件少一件都不打。许可全文、声明、取得源码的说明缺了或者变了，版本和地址没有填好，
 也不打。ZIP 里只有一个最外层文件夹，名字和 ZIP 一样。
+打包以前照私人词表扫一遍（词表和写法见 scan_private.py），命中不打。没有词表也不打；自己从源码打包、本来就没有词表的，
+加 --没有词表照样打包。
 同一份目录两次打出来逐字节相同。写完逐件读回，旁边另写 .sha256。已有的 ZIP 不覆盖。
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -19,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scan_private  # noqa: E402
 from build_desktop import ABOUT, AGPL, BLANKS, BuildError, about, outdated, unfilled, verify  # noqa: E402
 
 WHEN = (2026, 1, 1, 0, 0, 0)
@@ -46,8 +50,10 @@ def look_over(folder: Path, names: list[str]) -> list[str]:
         data = (folder / name).read_bytes()
         if BAD_NAMES.search(name):
             wrong.append(f"不该带的文件：{name}")
-        if BAD_BYTES.search(data):
-            wrong.append(f"像是钥匙：{name}")
+        # 运行环境是别人的原件，里面像编号的字样多，只查钥匙那两样
+        ours = not name.startswith("运行环境/") and b"\0" not in data
+        if BAD_BYTES.search(data) or ours and scan_private.find_secrets(data.decode("utf-8", errors="replace")):
+            wrong.append(f"像是钥匙或服务端编号：{name}")
         if any(w in data for w in words):
             wrong.append(f"写着这台电脑的名字或目录：{name}")
     return wrong
@@ -87,7 +93,30 @@ def check_public(folder: Path, record: dict[str, Any]) -> None:
         raise BuildError("公开信息还没有填好：\n" + "\n".join(wrong))
 
 
-def pack(folder: Path, target: Path) -> str:
+def look_for_private_words(folder: Path, top: str, words: Path | None, allow_missing: bool) -> None:
+    """放在最前面：别的关会照录文件名，名字里带私人字样的要先在这里停下。"""
+    try:
+        listed = scan_private.load(words or scan_private.word_list())
+    except scan_private.NoList as exc:
+        if not allow_missing:
+            raise BuildError(f"{exc}。自己从源码打包、本来就没有词表的，加 --没有词表照样打包。") from None
+        print("注意：没有私人词表，这一步没有做，照样打包。")
+        return
+    except scan_private.NotDone as exc:
+        raise BuildError(str(exc)) from None
+    wrong = [f"ZIP 的名字：对上词表第 {line} 行" for _, line in scan_private.hits(listed, top)]
+    names = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+    for number, name in enumerate(names, start=1):
+        in_name = scan_private.hits(listed, name)
+        wrong += [f"第 {number} 个文件的名字：对上词表第 {line} 行" for _, line in in_name]
+        where = f"第 {number} 个文件" + ("" if in_name else f"（{name}）")
+        wrong += scan_private.look(listed, (folder / name).read_bytes(), where)
+    if wrong:
+        raise BuildError("包里有词表上的字样（文件按相对路径排序数）：\n" + "\n".join(wrong[:20]))
+
+
+def pack(folder: Path, target: Path, words: Path | None = None, allow_missing: bool = False) -> str:
+    look_for_private_words(folder, target.stem, words, allow_missing)
     if wrong := verify(folder):
         raise BuildError("和构建记录对不上：\n" + "\n".join(wrong[:20]))
     record = json.loads((folder / "构建记录.json").read_text(encoding="utf-8"))
@@ -122,16 +151,22 @@ def pack(folder: Path, target: Path) -> str:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print(__doc__)
-        return 2
-    folder, target = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("folder", help="build_desktop.py 做好的目录")
+    parser.add_argument("target", help="输出的 ZIP")
+    parser.add_argument("--words", help="私人词表，缺省是用户主目录下的 .private-words.txt")
+    parser.add_argument("--没有词表照样打包", dest="allow_missing", action="store_true")
+    args = parser.parse_args()
+    folder, target = Path(args.folder).resolve(), Path(args.target).resolve()
     try:
-        digest = pack(folder, target)
-    except (BuildError, OSError, ValueError, KeyError) as exc:
+        digest = pack(folder, target, Path(args.words) if args.words else None, args.allow_missing)
+    except OSError as exc:  # 原话里带完整路径，只报种类和文件名
+        print(f"没有打成：{type(exc).__name__} {Path(str(exc.filename or '')).name}")
+        return 1
+    except (BuildError, ValueError, KeyError) as exc:
         print(f"没有打成：{exc}")
         return 1
-    print(f"打好了：{target}（{target.stat().st_size / 1e6:.1f} MB）\n{digest}")
+    print(f"打好了：{target.name}（{target.stat().st_size / 1e6:.1f} MB）\n{digest}")
     return 0
 
 

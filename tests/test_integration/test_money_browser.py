@@ -75,14 +75,14 @@ class TestWhetherItCanBeFinished(pages.PageCase):
         page, points = self.page, "[...document.querySelectorAll('[data-key=three] li')].map((x) => x.innerText.trim())"
         dense = {**capacity.by_pages(PLAN, 600), "space": SPACE}
         self.assertEqual(dense["risky"], ["通书", "定名"])
-        self.assertIn("书比估的更密时", self.fit(dense))
+        self.assertIn("文字比估计更密时", self.fit(dense))
         self.assertEqual(page.run(points), ["通书", "定名"])
         short = {**poor(), "space": SPACE}
         self.assertGreater(len(short["short_of_money"]), 5)
-        self.assertIn("授权占不住的（加授权就能接着办）", self.fit(short))
+        self.assertIn("上限不够的（提高上限就能继续）", self.fit(short))
         self.assertEqual(page.run(points), short["short_of_money"])
         shown = self.fit({**capacity.by_pages(PLAN, 1500), "space": {"ok": False, "words": "盘上不够。"}})
-        self.assertIn("装不下的（加授权没有用）", shown)
+        self.assertIn("装不下的（提高上限没有用）", shown)
         self.assertIn("盘上不够。", shown)
         self.assertNotIn("", page.run(points))
 
@@ -92,12 +92,12 @@ class TestWhetherItCanBeFinished(pages.PageCase):
         self.open("#/new", "document.querySelector('.priceline.total')")
         page.run("(() => { const e = document.querySelector('[data-k=cap]'); e.value = '250000'; e.dispatchEvent(new Event('input')); })()")
         page.wait(f"!{start}")
-        for key, bad, name in (("blocked", ["通书"], "装不下的步"), ("short_of_money", [{"words": "x"}], "授权占不占得住"), ("space", {"words": "够"}, "盘上够不够"), ("blocked", None, "装不下的步")):
+        for key, bad, name in (("blocked", ["通书"], "装不下的步"), ("short_of_money", [{"words": "x"}], "上限够不够"), ("space", {"words": "够"}, "磁盘空间"), ("blocked", None, "装不下的步")):
             with self.subTest(key=key, bad=bad):
-                self.assertIn(f"“{name}”这一项读不出来，弄清以前不能签", self.fit({**fine, key: bad}))
+                self.assertIn(f"“{name}”这一项读不出来，暂时不能确认", self.fit({**fine, key: bad}))
                 time.sleep(0.2)
                 self.assertTrue(page.run(start))
-        self.assertIn("“书更密时的风险”这一项读不出来。", self.fit({**fine, "risky": [{"words": "x"}], "largest": None}))
+        self.assertIn("“文字更密时的风险”这一项读不出来。", self.fit({**fine, "risky": [{"words": "x"}], "largest": None}))
         page.wait(f"!{start}")
         self.assertEqual([x for x in self.desk.asked if x["action"] == "sign"], [])
         self.assertEqual(page.troubles, [])
@@ -112,7 +112,7 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
                                                "CNY": {"recorded": "3", "backfilled": "0", "held": "0", "unknown_items": 2, "expect": None, "total": None}}, "unpriced": 2, "no_split": 0, "words": "来处。"}
         account = {**b["account"], "uncertain": 50, "money": money, "next": {"tokens": 105_378, "input": 40_000, "output": 65_378, "label": "翻译", "model": "jia/see-1", "money": "2.036", "currency": "USD"},
                    "guard": {"on": True, "cap": "30", "currency": "USD"}, "tariffs": [{"model": "jia/see-1", "label": "甲家中转", "host": "h", "unit": "每百万 Token", "currency": "USD", "prices": {"input": "4", "output": "20"}, "names": NAMES, "conditions": "标准", "checked": "2026-12-25", "source": "价目页", "missing": ["缓存读"]}],
-                   "stop": {"kind": "token", "words": "Token 上限不够再发下一件", "done": "已经办好 129 件：照录 38", "short_tokens": 79_999, "short_money": None, "can_continue": False, "needs": ["Token 上限至少加到 1,680,000"], "resign": True, "kept": "已经办好的都留用"}}
+                   "stop": {"kind": "token", "words": "Token 上限不够再发下一件", "done": "已经办好 129 件：照录 38", "short_tokens": 79_999, "short_money": None, "can_continue": False, "needs": ["Token 上限至少加到 1,680,000"], "resign": True, "kept": "已完成的都沿用"}}
         real, now = self.desk.ask, {"m": guard(on=True, now=True, granted="30", will_be="30", left="10.7")}
         self.desk.ask = lambda want: copy.deepcopy({**now["m"], "token": None}) if want["what"] == "money_guard" else real(want)
         with mock.patch.dict(b, account=account):
@@ -120,8 +120,8 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
             cost = self.block("cost")
             # 总额在前；缺价的写“至少”，不给上头那一端，免得当成封顶
             self.assertEqual(sorted(("预计总费用（含预留）", "已用费用估算", "未结清预留", "后续费用估算"), key=cost.index), ["预计总费用（含预留）", "已用费用估算", "未结清预留", "后续费用估算"])
-            for words in ("2 项请求缺少费率", "不等于没有花钱", "至少 $27.94", "至少 $19.26", "其中发出时就有价的 $18.65", "补算的 $0.60", "至少 ¥3.00", "至少 $0.004", "$8.69–$14.79", "无法给出", "$2.04", "约105.38K Token",
-                          "实际扣费以服务商账单为准", "预留不代表已扣费", "几种币分别列出，没有相加", "在途 0 Token，结果不明 50 Token"):
+            for words in ("2 项请求缺少费率", "不等于没有产生费用", "至少 $27.94", "至少 $19.26", "其中发送时有费率的 $18.65", "补算的 $0.60", "至少 ¥3.00", "至少 $0.004", "$8.69–$14.79", "无法给出", "$2.04", "约105.38K Token",
+                          "实际扣费以服务商账单为准", "预留不代表已扣费", "不同币种分别列出，没有相加", "在途 0 Token，结果不明 50 Token"):
                 self.assertIn(words, cost)
             for wrong in ("22.26", "$34.05"):
                 self.assertNotIn(wrong, cost)
@@ -129,7 +129,7 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
             self.assertIn("105,378", page.run("document.querySelector('[data-k=cost-exact]').textContent"))  # 原整数在“精确数值”里
             self.assertIn("已启用 · $30.00", self.block("guard"))
             stop = self.block("stop")
-            for words in ("停在 Token 上限", "已经办好 129 件", "约80K Token", "至少加到 1,680,000", "先前的同意不会自动延续"):
+            for words in ("停在 Token 上限", "已经办好 129 件", "约80K Token", "至少加到 1,680,000", "先前的确认不会延续"):
                 self.assertIn(words, stop)
             self.assertIn("79,999", page.run("document.querySelector('[data-k=stop-exact]').textContent"))
         none = {**account, "money": {"known": False, "currencies": {}, "unpriced": 13, "no_split": 0, "words": ""}, "guard": None, "next": None, "stop": {**account["stop"], "kind": "money", "short_tokens": None, "short_money": "1.5"}}
@@ -147,7 +147,7 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
     def test_every_obstacle_has_somewhere_to_go(self) -> None:
         """启用不了：一条原因一个去处。缺价的停在那个型号要填的那一格，换模型的停在更换的地方，没有就地办法的照实说；后台没有分条的，原因照样列出来。"""
         name, page, real = "钱不够", self.page, self.desk.ask
-        b, says = self.desk.books[name], ("see-1 还没有填齐：缺缓存写（一小时）价", "see-2 暂不支持金额保护", "先前有一件的用量超过了发出以前算的最高数")
+        b, says = self.desk.books[name], ("see-1 还没有填齐：缺缓存写（一小时）价", "see-2 不支持金额保护", "先前有一件的用量超过了发送前计算的最高数")
         blocks = [{"kind": "missing_price", "model": "jia/see-1", "lacking": ["cache_write_1h"], "words": says[0], "fix": "price"}, {"kind": "unsupported", "model": "jia/see-2", "lacking": [], "words": says[1], "fix": "model"},
                   {"kind": "ceiling", "model": None, "lacking": [], "words": says[2], "fix": None}]
         now = {"m": guard(can=False, why_not=list(says), blocks=blocks, prices=[])}
@@ -160,7 +160,7 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
             self.assertEqual([x[1] for x in got], ["补全费率", "更换模型", ""])
             for (text, _), words in zip(got, says):
                 self.assertIn(words, text)
-            self.assertIn("没有就地的办法", got[2][0])
+            self.assertIn("不能在这里解决", got[2][0])
             self.assertIn("启用前需解决 3 项", self.block("guard"))
             self.assertTrue(page.run("document.querySelector('[data-k=guard-go]').disabled"))
             time.sleep(0.45)
@@ -194,17 +194,17 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
         with mock.patch.object(self.desk, "ask", ask):
             self.book("等着看", "document.querySelector('[data-k=sign]:not(:disabled)')")
             self.assertFalse(page.run("document.querySelector('[data-k=deal-money-on]').checked"))
-            self.assertIn("不是服务商账单上限", self.shown())
+            self.assertIn("不是服务商账单的上限", self.shown())
             page.run("document.querySelector('[data-k=deal-money-on]').click()")
             page.run("(() => { const e = document.querySelector('[data-k=deal-money-cap]'); e.value = '30'; e.dispatchEvent(new Event('input')); })()")
             page.wait("document.querySelector('[data-k=deal-money-read]')")
-            for words in ("缓存写（五分钟）", "缓存写（一小时）", "先前有 13 件发出时没有记全价"):
+            for words in ("缓存写（五分钟）", "缓存写（一小时）", "先前有 13 件发送时费率不全"):
                 self.assertIn(words, self.shown())
             time.sleep(0.8)
             self.assertTrue(page.run(sign))
             page.run("document.querySelector('[data-k=deal-money-read]').click()")
             page.wait(f"!{sign}")
-            self.press("同意按这张单办到成书")
+            self.press("同意按这张报价办到成书")
             self.agree("确认翻译整书")
             self.assertEqual(self.sent("sign")[0]["money"], {"on": True, "cap": "30"})
             kept = self.desk.drafts["等着看", "deal"]["fields"]
@@ -217,7 +217,7 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
             self.book("等着看", f"document.querySelector('[data-k=sign]') && !{sign}")
             page.run("document.querySelector('[data-k=deal-money-on]').click()")
             page.wait(f"!{sign}")
-            self.press("同意按这张单办到成书")
+            self.press("同意按这张报价办到成书")
             page.wait("document.querySelector('dialog.ask').open")
             self.assertIn("解除金额保护", page.run("document.querySelector('dialog.ask').innerText"))
             self.assertTrue(page.run("document.querySelector('dialog.ask .yes').matches('.again')"))
@@ -230,7 +230,7 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
             self.open("#/", "document.querySelector('.books')")
             self.book("等着看", f"document.querySelector('[data-k=sign]') && !{sign}")
             page.run("document.querySelector('[data-k=deal-money-on]').click()")
-            for cap, says in (("", "先写金额保护的累计金额"), ("0.5", "金额不能低于已用和预留合计的 $0.6038"), ("1,000", "不带逗号")):
+            for cap, says in (("", "请填写金额保护的累计金额"), ("0.5", "金额不能低于已用和预留合计的 $0.6038"), ("1,000", "不带逗号")):
                 with self.subTest(cap):
                     page.run(f"(() => {{ const e = document.querySelector('[data-k=deal-money-cap]'); e.value = '{cap}'; e.dispatchEvent(new Event('input')); }})()")
                     page.wait(f"document.querySelector('main').innerText.includes('{says}')")
@@ -251,7 +251,7 @@ class TestTheMoneyIsSaidAsItIs(MoneyPage):
             self.open("#/", "document.querySelector('.books')")
             self.book("等着看", f"document.querySelector('[data-k=sign]') && !{sign}")
             self.assertTrue(page.run("document.querySelector('[data-k=deal-money-on]').disabled"))
-            self.assertIn("暂不支持金额保护", self.shown())
+            self.assertIn("不支持金额保护", self.shown())
         self.assertEqual(page.troubles, [])
 
 
@@ -278,7 +278,7 @@ class TestSignedWithEyesOpen(MoneyPage):
         # 都填上、还差一勾，签字条最高的时候，矮窗口里保护的勾和金额仍露着
         page.size(1366, 699)
         page.run("(() => { document.querySelector('[data-k=open-money-on]').click(); document.querySelector('[data-k=try-translate]').click(); for (const [k, v] of [['open-money-cap', '15'], ['cap', '420K']]) { const e = document.querySelector(`[data-k=${k}]`); e.value = v; e.dispatchEvent(new Event('input')); } })()")
-        page.wait("document.querySelector('.payfoot').innerText.includes('$15.00') && document.querySelector('.payfoot').innerText.includes('先核过再勾上')")
+        page.wait("document.querySelector('.payfoot').innerText.includes('$15.00') && document.querySelector('.payfoot').innerText.includes('五档费率并勾选')")
         time.sleep(0.8)
         strip = page.run(box("{}", ".payfoot"))
         for css in ("[data-k=try-translate]", "[data-k=open-money-on]", "[data-k=open-money-cap]"):
@@ -341,7 +341,7 @@ class TestSignedWithEyesOpen(MoneyPage):
         with mock.patch.dict(self.desk.books, {"岛屿志": halted}):
             page.wait("document.querySelector('[data-key=stop]')")
             shown = self.shown()
-            for words in ("加够了，可以继续", "金额保护是 $10.00，够发下一项", "$0.78", "等你点头才开译"):
+            for words in ("额度已够，可以继续", "金额保护是 $10.00，够发送下一项", "$0.78", "确认以后才开译"):
                 self.assertIn(words, shown)
             for words in ("剩的钱不够", "就接着开译", "才接着开译"):
                 self.assertNotIn(words, shown)
@@ -351,7 +351,7 @@ class TestSignedWithEyesOpen(MoneyPage):
 PICKED = {"default": "jia/see-1", "processes": {}, "second": ""}
 OUTLOOK = {"on": False, "can": True, "choice": None, "ttl": "5m", "off": [{"model": "jia/see-1", "why": "你还没有选用"}], "saving": [{"currency": "USD", "worst": "-1.975047", "best": "7.304001"}],
            "steps": [{"step": "照录", "process": "transcribe", "model": "jia/see-1", "count": [300, 300], "prefix_tokens": 1881, "able": True, "why": "", "worst": "-0.5643", "best": "2.1082248", "currency": "USD"}],
-           "assume": ["同一步的说明逐字相同，隔不到五分钟再问才读得到", "顺着办的那一头按同时发 4 件算，头几件都要各写一次", "没有命中过，不算进预计，也不少占上限"]}
+           "assume": ["同一步的说明逐字相同，五分钟内再次发送才能命中", "正常命中按同时发送 4 件计算，头几件各写入一次", "没有实际命中的记录，不计入预计，也不减少上限的占用"]}
 
 
 def advised(process: str, label: str, images: bool, **more) -> dict:
@@ -376,7 +376,7 @@ class TestWhatIsChosenIsWhatIsSent(MoneyPage):
             got = real(want)
             if want["what"] == "deal":
                 plan = want.get("plan") or PICKED
-                use = plan.get("cache")
+                use = plan.get("cache") or "on"
                 now = {r["process"]: plan["processes"].get(r["process"], plan["default"]) for r in rows}
                 got |= {"plan": {k: plan[k] for k in PICKED}, "cache": {**OUTLOOK, "on": use == "on", "choice": use}, "advice": {**copy.deepcopy(advice), "rows": [{**r, "current": now[r["process"]]} for r in copy.deepcopy(rows)]}}
                 for stop in got["stops"].values():
@@ -388,27 +388,27 @@ class TestWhatIsChosenIsWhatIsSent(MoneyPage):
     SIGN = "document.querySelector('[data-k=sign]:not(:disabled)')"
 
     def test_nothing_is_chosen_for_the_reader(self) -> None:
-        """建议摆着不改选；缓存默认没选，写明是估计；照原样签，派单里两样都没有。"""
+        """建议摆着不改选；缓存默认勾着，写明是估计；照原样签，派单里两样都没有，由后台照默认定。"""
         page = self.page
         self.book("等着看", self.SIGN)
         table = page.run("document.querySelector('.advice').innerText")
         for words in ("照录", "采用", "第 3、4 页漏注", "没有真跑过", "无法比较", "缺少输出费率", "页图和文字将改发给 official-two.test", "试读前的建议：保持当前选择"):
             self.assertIn(words, table)
         shown = self.shown()
-        for words in ("试读后，1 道工序的建议有变化", "难页：第 3-4、7 页", "一次也没读到", "约多花 $1.98", "约少花 $7.30", *OUTLOOK["assume"], "都是估计", "不减少 Token 上限的占用"):
+        for words in ("试读后，1 道工序的建议有变化", "难页：第 3-4、7 页", "全部未命中", "约多花 $1.98", "约少花 $7.30", *OUTLOOK["assume"], "都是估计", "不减少 Token 上限的占用"):
             self.assertIn(words, shown)
         self.assertNotIn("已验证", shown)
         self.assertIn("资料不足，保持当前选择", page.run("document.querySelector('[data-k=deal-advice-rest]').textContent"))
         self.assertEqual(page.run("['deal-advice-transcribe', 'deal-advice-translate', 'plan-default'].map((k) => document.querySelector(`[data-k=${k}]`).value)"), ["jia/see-1"] * 3)
-        self.assertFalse(page.run("document.querySelector('[data-k=deal-cache-on]').checked"))
-        self.press("同意按这张单办到成书")
-        self.agree("请求数", "接收方", "占整本", "没有第二次停顿", "不能撤回")
+        self.assertTrue(page.run("document.querySelector('[data-k=deal-cache-on]').checked"))
+        self.press("同意按这张报价办到成书")
+        self.agree("请求数", "接收方", "占整本", "中间不再停下确认", "不能撤回")
         (asked,) = self.sent("sign")
         self.assertNotIn("plan", asked)
         self.assertEqual(page.troubles, [])
 
     def test_a_changed_choice_voids_the_old_sheet(self) -> None:
-        """换了型号、选了缓存：旧数当场换成“计算中”，签不了；重算回来交的是新码，派单里正是读者点的那几样。"""
+        """换了型号、去掉缓存：旧数当场换成“计算中”，签不了；重算回来交的是新码，派单里正是读者点的那几样。"""
         page = self.page
         self.book("等着看", self.SIGN)
         was = self.desk.ask({"what": "deal", "book": "等着看"})["stops"]["成书"]["token"]
@@ -423,10 +423,10 @@ class TestWhatIsChosenIsWhatIsSent(MoneyPage):
         page.run("document.querySelector('[data-k=deal-cache-on]').click()")
         self.assertTrue(page.run("document.querySelector('[data-k=sign]').disabled"))
         page.wait(self.SIGN)
-        self.press("同意按这张单办到成书")
+        self.press("同意按这张报价办到成书")
         self.agree("确认翻译整书")
         (asked,) = self.sent("sign")
-        self.assertEqual(asked["plan"], {"default": "jia/see-1", "processes": {"transcribe": "jia/see-2"}, "second": "", "cache": "on"})
+        self.assertEqual(asked["plan"], {"default": "jia/see-1", "processes": {"transcribe": "jia/see-2"}, "second": "", "cache": "off"})
         said = {k: v for k, v in asked.items() if k not in ("action", "sheet", "stop", "token", "draft_rev")}
         self.assertEqual(asked["token"], self.desk.ask({"what": "deal", **said})["stops"]["成书"]["token"])
         self.assertNotEqual(asked["token"], was)
@@ -438,7 +438,7 @@ class TestWhatIsChosenIsWhatIsSent(MoneyPage):
         self.now["cost"] = {"money": {"known": False, "complete": False, "words": "没填 jia/see-1 的输出价，算不出总钱数", "lacking": [], "by_model": [], "totals": {}}}
         self.book("等着看", self.SIGN)
         self.assertIn("费用未知：", page.run("document.querySelector('.to.first').innerText"))
-        self.press("同意按这张单办到成书")
+        self.press("同意按这张报价办到成书")
         page.wait("document.querySelector('dialog.ask').open")
         self.assertEqual(page.run("document.activeElement.textContent"), "取消")
         said = page.run("document.querySelector('dialog.ask').innerText")
@@ -447,7 +447,7 @@ class TestWhatIsChosenIsWhatIsSent(MoneyPage):
         page.run("document.querySelector('dialog.ask .no').click()")
         time.sleep(0.3)
         self.assertEqual(self.desk.asked, [])
-        self.press("同意按这张单办到成书")
+        self.press("同意按这张报价办到成书")
         self.agree("费用未知")
         self.assertEqual(len(self.sent("sign")), 1)
         self.assertEqual(page.troubles, [])
@@ -474,7 +474,7 @@ class TestEverySheetAsksAgain(MoneyPage):
         with mock.patch.object(self.desk, "ask", ask):
             self.book("等着看", "document.querySelector('[data-k=try-go]')")
             self.assertTrue(page.run(go))
-            self.assertIn("已经超出 不到 $0.01（$0.007）", self.shown())
+            self.assertIn("已超出 不到 $0.01（$0.007）", self.shown())
             self.assertIn("缓存写（一小时）", page.run("document.querySelector('[data-key=sample]').innerText"))
             page.run("document.querySelector('[data-k=try-money-read]').click()")
             page.wait(f"!{go}")
@@ -485,7 +485,7 @@ class TestEverySheetAsksAgain(MoneyPage):
             # 报价单上选重读：要再发哪几页图，点同意以前先说
             with mock.patch.object(self.desk, "ask", lambda want: {**ask(want), "goes_out": {"words": "会把页图发出去：照录、核对第 5 页"} if want.get("gaps") == "重读" else None} if want["what"] == "deal" else ask(want)):
                 self.book("等报价", "document.querySelector('[data-k=gaps-重读]')")
-                self.assertNotIn("会发出去的页图", self.shown())
+                self.assertNotIn("会发送的页图", self.shown())
                 page.run("document.querySelector('[data-k=gaps-重读]').click()")
                 page.wait("document.querySelector('main').innerText.includes('会把页图发出去：照录、核对第 5 页')")
 
@@ -496,7 +496,7 @@ class TestEverySheetAsksAgain(MoneyPage):
             with mock.patch.dict(done, halted=True, state="停着，原因：金额保护剩的不够", can={**done["can"], "go_on": True}, account={**done["account"], "money": money, "next": None, "stop": stop, "guard": {"on": True, "cap": "30", "currency": "USD"}},
                                  lacking=[{"what": "AI 注", "state": "失败", "done": 0, "total": 1, "words": "AI 注没有办成", "can_redo": True}]):
                 self.book("海湾里的灯", "document.querySelector('[data-k=to-guard]')")
-                self.assertIn("有 1 件的计费方式和标准的不一样", page.run("document.querySelector('[data-key=cost]').innerText"))
+                self.assertIn("有 1 件的计费方式与标准不同", page.run("document.querySelector('[data-key=cost]').innerText"))
                 page.wait("document.querySelector('[data-k=\"redo-AI 注\"]')")
                 page.run("document.querySelector('[data-k=\"redo-AI 注\"]').click()")
                 page.wait("document.querySelector('[data-key=redo-sheet]')")
@@ -524,7 +524,7 @@ class TestANewServiceIsPricedAgain(books.MoneyBook):
         page.run("document.querySelector('[data-k=replan]').click()")
         page.wait("document.querySelector('[data-k=replan-money-read]')", 60)
         shown = page.run("document.querySelector('[data-key=replan]').innerText")
-        for words in ("和签 $0.50 那时不一样了", "缓存写（五分钟）", "金额保护要锁定的五档费率，先核过再勾上"):
+        for words in ("和确认 $0.50 时不同", "缓存写（五分钟）", "请核对金额保护要锁定的五档费率并勾选"):
             self.assertIn(words, shown)
         self.assertNotIn("[object", shown)
         self.assertTrue(page.run("document.querySelector('[data-k=replan-go]').disabled"))
@@ -622,6 +622,8 @@ class TestTheGuardFromThePage(books.MoneyBook):
         yes("确认发送")
 
         # 改低：在单子上改，同一张一起签
+        ready("deal-way-now", 90)
+        click("deal-way-now")
         ready("sign-names", 90)
         self.assertTrue(page.run(f"document.querySelector('{at('deal-money-on')}').checked"))
         self.assertEqual(page.run("[...document.querySelectorAll('.threesums b')].filter((x) => x.innerText.includes('$')).length"), 3)  # 填了价，三段都先写钱

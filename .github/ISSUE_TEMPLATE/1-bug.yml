@@ -12,7 +12,7 @@ body:
     attributes:
       label: 新译局版本
       description: 在书房点“免费开源 · 官方下载与源码”能看到
-      placeholder: v1.1.0
+      placeholder: v1.2.0
     validations:
       required: true
   - type: input

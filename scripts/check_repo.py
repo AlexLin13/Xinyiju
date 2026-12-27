@@ -15,7 +15,7 @@ from xinyiju.repo_checks import check_repository
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="检查仓库：没有本机路径、私人书、真接口和钥匙，链接不断，文档写明状态（只扫指定目录内部）")
+    parser = argparse.ArgumentParser(description="检查仓库：没有本机路径、私人书、真接口、钥匙和服务端编号，链接不断，文档写明状态（只扫指定目录内部）")
     parser.add_argument("target_dir", nargs="?", default=str(REPO_ROOT), help="要检查的目录，默认当前仓库根目录")
     args = parser.parse_args()
 

@@ -19,7 +19,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from . import book_app, connections, credentials, intake, intake_fault, money_guard, native_windows, place, pricing, tokens
+from . import api_protocols, batches, book_app, connections, credentials, intake, intake_fault, model_list, money_guard, native_windows, place, pricing, tokens
 from . import plan as plans
 from .credentials import KeyProblem
 from .intake_docs import ENCODING_NAMES
@@ -60,7 +60,7 @@ def slot_of(c: dict[str, Any]) -> str:
 
 
 CHECK, FILL, REFILL, CHOOSE = ({"do": "check_key", "words": "仅在本机检查", "note": "只在本机查找这条连接的 API 密钥，不联系服务商"},
-                               {"do": "fill_key", "words": "在桌面窗口填写", "note": "默认仅本次使用；要存到这台电脑，得在窗口里另外选"},
+                               {"do": "fill_key", "words": "在桌面窗口填写", "note": "默认仅本次使用，也可以在窗口里选择存到这台电脑"},
                                {"do": "fill_key", "words": "重新填写", "note": "填好也不会自动重发"},
                                {"do": "choose", "words": "改选连接", "note": "改选以后也不会自动重发"})
 
@@ -84,7 +84,7 @@ def standing(c: dict[str, Any]) -> dict[str, Any]:
     words, steps = {
         "unchecked": ("尚未检查这条连接", [CHECK, FILL]),
         "none": ("没有填写 API 密钥", [FILL]),
-        "memory": (f"本机已有 API 密钥，仅本次使用，关掉工作台就没有了{since}", []),
+        "memory": (f"本机已有 API 密钥，仅本次使用，关闭工作台后需要重新填写{since}", []),
         "manager": (f"本机已有 API 密钥{since}", []),
         "unreadable": (f"这台电脑上的 API 密钥读不到：{label}。是本机读不出来，不是对方拒绝", [REFILL, CHOOSE]),
     }[where]
@@ -129,7 +129,7 @@ def price_gaps(model: dict[str, Any], rates: dict[str, Any] | None) -> list[str]
 
 
 def _words(row: dict[str, Any]) -> list[str]:
-    lines = [f"{row['label']}，连接号 {row['id']}，发到 {row['host']}", f"  钥匙：{row['key_status']}"]
+    lines = [f"{row['label']}，连接号 {row['id']}，发到 {row['host']}", f"  密钥：{row['key_status']}"]
     for m in row["models"]:
         seen = {True: "能看图", False: "不能看图，读不了原书页", None: "能不能看图不知道"}[m["sees_images"]]
         lines.append(f"  型号 {m['ref']}：{seen}" + (f"；还缺：{'、'.join(m['missing'])}" if m["missing"] else "") + f"（{m['basis']}）")
@@ -148,15 +148,15 @@ def show(app: Any, args: argparse.Namespace) -> int:
         return _renew(app, args.renew, args.token)
     try:
         if args.remove:
-            app.say("钥匙删掉了。" if credentials.delete(slot_of(_need(args.remove))) else "本来就没有存着钥匙。")
+            app.say("密钥已删除。" if credentials.delete(slot_of(_need(args.remove))) else "没有保存过密钥。")
         elif args.fill:
             c = _need(args.fill)
-            app.say("请在弹出来的小窗里填。命令行办完就退，留不住内存里的钥匙，所以只能存进 Windows 凭据管理器；不想存的请从工作台填。")
+            app.say("请在打开的窗口里填写。从命令行填写的密钥只能存进 Windows 凭据管理器；只想本次使用的，请从工作台填写。")
             secret, _ = native_windows.ask_key(may_keep_in_memory=False, name=slot_of(c), label=c["label"])
-            app.say("存好了。" if secret else "没有填，什么都没有动。")
+            app.say("已保存。" if secret else "没有填写，没有改动。")
     except KeyProblem as exc:
         raise book_app.Halt(book_app.REFUSED, f"{exc}。") from None
-    app.say("\n".join(["样书的模拟连接：不用钥匙，不花真钱，只办备好了回件的样书", *(x for row in rows() for x in _words(row))]))
+    app.say("\n".join(["样书的模拟连接：不需要密钥，不产生费用，只能办备好回件的样书", *(x for row in rows() for x in _words(row))]))
     return book_app.OK
 
 
@@ -164,14 +164,22 @@ def _plainly(value: Any) -> str:
     return "没有" if value is None else value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
+def _update_text(path: Path) -> str:
+    """读一份资料文件；读不了的抛 ValueError，话是给读者的。"""
+    try:
+        if path.stat().st_size > 4 * 1024 * 1024:
+            raise ValueError("资料文件太大了（超过 4 兆），没有读")
+        return path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        raise ValueError("资料文件读不出来，要是一份 UTF-8 的 JSON") from None
+
+
 def _renew(app: Any, path: Path, token: str | None) -> int:
     """`连接 --更新资料`：先看一份本地资料文件会改什么，再照码收下。只改这台电脑的连接表，不联网，不碰书。"""
     try:
-        if path.stat().st_size > 4 * 1024 * 1024:
-            raise book_app.Halt(book_app.REFUSED, "资料文件太大了（超过 4 兆），没有读。")
-        given = path.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError):
-        raise book_app.Halt(book_app.REFUSED, "资料文件读不出来，要是一份 UTF-8 的 JSON。") from None
+        given = _update_text(path)
+    except ValueError as exc:
+        raise book_app.Halt(book_app.REFUSED, f"{exc}。") from None
     try:
         seen = connections.apply_update(given, token) if token else connections.preview_update(given)
     except connections.ConnectionProblem as exc:
@@ -179,10 +187,10 @@ def _renew(app: Any, path: Path, token: str | None) -> int:
     lines = [f"  {r['ref']}　{r['field']}：{_plainly(r['was'])} → {_plainly(r['now'])}" for r in seen["rows"]]
     lines += [f"  {r['ref']}　{r['field']}：你填的是 {_plainly(r['was'])}，留着没改（文件里是 {_plainly(r['now'])}；要照文件的，在文件里写 mine 为 true）" for r in seen["kept"]]
     if token:
-        app.say("\n".join(["资料收下了。" if seen["rows"] else "没有要改的。", *lines, "在办的书照自己存着的那份说明办；变紧了、调了价的，下一件会停下来请你重看单子。"]))
+        app.say("\n".join(["资料已保存。" if seen["rows"] else "没有要改的。", *lines, "在办的书沿用签字时保存的资料；能力变少、限制变紧或者调了价的，下一件发出前会停下，请重新确认。"]))
         return book_app.OK
     app.say("\n".join([f"来源：{seen['source']}，{seen['checked']} 核，可信程度 {seen['trust']}。", *(lines or ["没有要改的，和现在一样。"]),
-                       *([f"还没有改。照这样收下请再敲一遍，末尾加 --确认 {seen['token']}"] if seen["rows"] else [])]))
+                       *([f"还没有改动。要保存，请再敲一遍，末尾加 --确认 {seen['token']}"] if seen["rows"] else [])]))
     return book_app.OK
 
 
@@ -194,7 +202,7 @@ def _agree(folder: Path) -> bool:
 
 def agree_here(app: Any, args: argparse.Namespace) -> int:
     """`认这里`：书夹搬过、拷过、换了电脑以后，确认旧处不再办，就在这里接着花钱。"""
-    app.say(("记下了，以后就在这里办。旧处要是还留着一份，那边不要再办，两处都办会各花各的钱。" if _agree(args.folder) else "本来就认着这里，不用再点。")
+    app.say(("已记录，以后在这里办理。原位置如果还留有一份，请不要在那边继续，否则两处会各自计费。" if _agree(args.folder) else "已经在这里办理，不用再确认。")
             + f"接着办请敲：\n{book_app._command('继续', args.folder)}")
     return book_app.OK
 
@@ -213,7 +221,7 @@ def _refused(words: str, status: HTTPStatus = HTTPStatus.CONFLICT) -> Exception:
 
 def _open_window(desk: Any, kind: str, done: Callable[[dict[str, Any]], str], *extra: str) -> dict[str, Any]:
     if desk.window is not None and desk.window.facts()["open"]:
-        raise _refused("已经开着一个小窗了，请先在那边填完或者关掉。它可能压在别的窗口后面。")
+        raise _refused("已经打开了一个窗口，请先在那里填完或者关闭。看不到时，请查看任务栏。")
     desk.window = native_windows.Window(kind, done, (lambda k: native_windows.ask_child(k, *extra)) if extra else None)
     return {"window": desk.window.facts()}
 
@@ -221,7 +229,7 @@ def _open_window(desk: Any, kind: str, done: Callable[[dict[str, Any]], str], *e
 def _one(ask: dict[str, Any], name: str = "connection") -> dict[str, Any]:
     found = next((c for c in connections.listed() if c["id"] == ask.get(name)), None)
     if found is None:
-        raise _refused("没有这条连接，可能已经删了。", HTTPStatus.NOT_FOUND)
+        raise _refused("没有这条连接，可能已经删除。", HTTPStatus.NOT_FOUND)
     return found
 
 
@@ -240,7 +248,7 @@ def fill_key(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, A
             credentials.hold(name, None)  # 刚存的那一把说了算
             credentials.note_saved(name)
             return f"{c['label']}的 API 密钥已存进 Windows 凭据管理器。"
-        return "没有填，什么都没有动。"
+        return "没有填写，没有改动。"
 
     return _open_window(desk, "key", done, "--给", name, c["label"])
 
@@ -292,6 +300,97 @@ def set_rates(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, 
     return {"rates": connections.rates(ref)}
 
 
+# --- 测试连接 ---
+
+_AGAIN = {"do": "test_models", "words": "再测一次"}
+_EDIT = {"do": "edit_model", "words": "核对型号名"}
+_STEPS = {"ok": [], "missing": [_EDIT], "key": [{"do": "fill_key", "words": "重新填写密钥"}], "network": [_AGAIN], "busy": [_AGAIN],
+          "unsupported": [_EDIT], "odd": [_AGAIN], "no_key": [{"do": "fill_key", "words": "在桌面窗口填写密钥"}]}
+
+
+def test_models(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
+    """读者点“测试连接”：只向这条连接的地址要型号清单，只带它自己的密钥。结论不写进书，也不动“上次发件对方认不认”。"""
+    c = _one(ask)
+    name = slot_of(c)
+    try:
+        if credentials.held(name) is None:
+            credentials.look_here(name)
+        secret = credentials.find(name)
+    except KeyProblem as exc:
+        secret, why = None, f"这台电脑上的密钥读不出来：{exc}。没有发送。"
+    else:
+        why = "这条连接还没有填密钥，没有发送。"
+    if secret is None:
+        got = {"state": "no_key", "words": why, "found": [], "absent": []}
+    else:
+        got = model_list.check(c, secret, [m["name"] for m in c["models"]])
+    return {"connection": c["id"], **got, "at": time.strftime("%H:%M"), "next": _STEPS[got["state"]]}
+
+
+# --- 更新资料 ---
+
+_FIELD_WORDS = {"sees_images": "能不能看图", "context_tokens": "上下文", "max_output_tokens": "最多输出", "image_tokens": "每张图最多记",
+                "thinking": "思考做法", "aliases": "回报别名", "images": "图像限制", "cache": "缓存", "batch": "批处理", "params": "可选参数",
+                "rates": "费率", "connection": "新添连接，接收地址", "protocol_version": "协议版本", "model": "新添型号"}
+_KEY_WORDS = {"can": "有没有", "max_items": "一批最多几条", "max_bytes": "一批最多字节", "wait_hours": "过期小时数", "with_cache": "能叠缓存",
+              "max_batches": "同时最多几批", "queue_tokens": "排队 Token 额度", "queue_items": "排队条数额度", "keep_days": "留存天数",
+              "mode": "方式", "min_tokens": "最短前缀", "marks": "断点数", "ttls": "期限", "formats": "格式", "max_count": "最多几张",
+              "max_edge": "边长上限", "rule": "计量公式", "input": "输入价", "output": "输出价", "cache_read": "缓存读价",
+              "cache_write": "缓存写价（五分钟）", "cache_write_1h": "缓存写价（一小时）", "currency": "币种", "conditions": "条件",
+              "checked": "核对日期", "source": "来源", "effective": "起", "expires": "止", "tiers": "阶梯价", "above": "超过 Token"}
+
+
+def _said(value: Any) -> str:
+    if isinstance(value, dict):
+        return "，".join(f"{_KEY_WORDS.get(k, k)} {_said(v)}" for k, v in value.items() if v is not None) or "未知"
+    if isinstance(value, list):
+        return "；".join(map(_said, value)) or "没有"
+    return "未知" if value is None else "是" if value is True else "否" if value is False else str(value)
+
+
+def pick_update(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
+    """弹窗点选一份资料文件。这里只读进内存，改什么给读者看过、确认了才收。"""
+
+    def done(told: dict[str, Any]) -> str:
+        if not told.get("path"):
+            return "没有选择，没有改动。"
+        try:
+            given = _update_text(Path(told["path"]))
+            connections.preview_update(given)
+        except ValueError as exc:
+            desk.update = None
+            return f"{exc}。没有改动。"
+        desk.update = given
+        return "资料文件已读取。请在“模型服务”页核对改动，再确认。"
+
+    return _open_window(desk, "renew", done)
+
+
+def _update_view(desk: Any) -> dict[str, Any] | None:
+    if (given := getattr(desk, "update", None)) is None:
+        return None
+    try:
+        seen = connections.preview_update(given)  # 照现在的连接表重算，确认码也是现在的
+    except ValueError as exc:
+        return {"problem": f"{exc}。"}
+    rows = [f"{r['ref']}　{_FIELD_WORDS.get(r['field'], r['field'])}：{_said(r['was'])} → {_said(r['now'])}" for r in seen["rows"]]
+    kept = [f"{r['ref']}　{_FIELD_WORDS.get(r['field'], r['field'])}：保留你填的 {_said(r['was'])}（文件里是 {_said(r['now'])}）" for r in seen["kept"]]
+    return {**{k: seen[k] for k in ("source", "checked", "effective", "mine", "token")}, "rows": rows, "kept": kept}
+
+
+def apply_update(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
+    if (given := getattr(desk, "update", None)) is None:
+        raise _refused("没有等着确认的资料文件，请重新选。")
+    done = _kept(lambda: connections.apply_update(given, ask.get("token")))
+    desk.update = None
+    return {"changed": len(done["rows"]), "kept": len(done["kept"])}
+
+
+def drop_update(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
+    desk.update = None
+    return {}
+
+
 def pick_source(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
     """弹窗点选原书：一份，或者一组页图。当场排成能看图读的样子，网页只拿到一个号、名字、页数和几句说明。"""
     many = ask.get("many") is True
@@ -299,7 +398,7 @@ def pick_source(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str
     def done(told: dict[str, Any]) -> str:
         paths = [Path(p) for p in (told.get("paths") if many else [told.get("path")]) or () if p]
         if not paths:
-            return "没有选，什么都没有动。"
+            return "没有选择，没有改动。"
         if many:
             order = intake.natural_order([p.name for p in paths])
             paths.sort(key=lambda p: order.index(p.name))
@@ -323,11 +422,11 @@ def _take(desk: Any, paths: list[Path], encoding: str = "", seal: list[str] | No
             intake_fault.clear(desk)
             desk.picked = None
             desk.unread = {"id": secrets.token_hex(8), "paths": paths, "name": paths[0].name, "look": exc.look, "seal": exc.seal}
-        return "这个 TXT 有两种读法，读出来的字不一样。请在“翻译新书”那一页对照着选一种，选了才往下排。没有发送任何请求。"
+        return "这个 TXT 有两种读法，读出来的字不一样。请在“翻译新书”页对照选择。没有发送任何请求。"
     except (intake.CannotTake, PdfRenderError, OSError) as exc:
-        return f"这份原书现在办不了：{intake_fault.note(desk, paths, exc, encoding)}没有发送任何请求；这句话和下一步怎么办都留在“翻译新书”那一页上。"
+        return f"这份原书现在办不了：{intake_fault.note(desk, paths, exc, encoding)}没有发送任何请求。处理办法列在“翻译新书”页上。"
     if seal is not None and seal != intake.seal(taken.sources):
-        return "点选以后这份原书变了，先前对照的不算。请重新点选一次。"
+        return "选择以后这份原书变过，先前的对照作废。请重新选择。"
     with desk._lock:
         intake_fault.clear(desk)
         desk.unread = None
@@ -335,7 +434,7 @@ def _take(desk: Any, paths: list[Path], encoding: str = "", seal: list[str] | No
                        "generated": taken.generated, "notes": list(taken.notes), "names": [p.name for p in paths],
                        "lying": [x.page_no for x in info.pages if x.width_pts > x.height_pts],
                        "encoding": taken.encoding or None, "other_reading": taken.other_reading, "seal": intake.seal(taken.sources)}
-    return f"选好了：{taken.name}，共 {info.page_count} 页。"
+    return f"已选择：{taken.name}，共 {info.page_count} 页。"
 
 
 def reorder_source(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
@@ -348,7 +447,7 @@ def reorder_source(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[
     said = _take(desk, [picked["paths"][k] for k in order], told_encoding(picked))
     if desk.picked is picked:
         raise _refused(said)
-    return {"said": "页序换好了。", "picked": desk.picked["id"]}
+    return {"said": "页序已更新。", "picked": desk.picked["id"]}
 
 
 def told_encoding(picked: dict[str, Any]) -> str:
@@ -364,14 +463,14 @@ def _read_as(desk: Any, held: dict[str, Any], ask: dict[str, Any]) -> dict[str, 
     said = _take(desk, held["paths"], encoding, held.get("seal"))
     if desk.picked is before or desk.picked is None:
         raise _refused(said)
-    return {"said": f"照 {ENCODING_NAMES[encoding]} 读好了，共 {desk.picked['pages']} 页。", "picked": desk.picked["id"]}
+    return {"said": f"已按 {ENCODING_NAMES[encoding]} 读取，共 {desk.picked['pages']} 页。", "picked": desk.picked["id"]}
 
 
 def choose_encoding(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
     """两种读法里选一种。只认正摆着的那一份对照。"""
     held = desk.unread
     if not held or ask.get("id") != held["id"]:
-        raise _refused("这份对照已经不是最新的了，请照现在的再选，或者重新点选原件。")
+        raise _refused("这份对照已经不是最新的，请按现在显示的选择，或者重新选择原件。")
     return _read_as(desk, held, ask)
 
 
@@ -411,7 +510,10 @@ def asked_plan(ask: dict[str, Any]) -> dict[str, Any] | None:
         raise _refused("选用哪个型号写得不对。", HTTPStatus.BAD_REQUEST)
     if (cache := given.get("cache")) not in (None, "on", "off"):
         raise _refused("用不用缓存写得不对。", HTTPStatus.BAD_REQUEST)
-    return {"default": given.get("default") or "", "processes": per, "second": given.get("second") or "", **({"cache": cache} if cache else {})}
+    if (batch := given.get(batches.FIELD)) is not None and (not isinstance(batch, list) or not set(map(str, batch)) <= set(batches.names())):
+        raise _refused("哪几道走批处理写得不对。", HTTPStatus.BAD_REQUEST)
+    return {"default": given.get("default") or "", "processes": per, "second": given.get("second") or "", **({"cache": cache} if cache else {}),
+            **({batches.FIELD: batch} if batch is not None else {})}
 
 
 def plan_argv(plan: dict[str, Any] | None) -> list[str]:
@@ -420,7 +522,8 @@ def plan_argv(plan: dict[str, Any] | None) -> list[str]:
         return []
     per = [f"{k}={v}" for k, v in sorted(plan["processes"].items()) if v]
     return [f"--型号={plan['default']}", f"--更强型号={plan['second'] or book_app.NO_SECOND}", "--工序型号", *(per or [book_app.NO_PER]),
-            *([f"--缓存={book_app.CACHE_WORDS[plan['cache']]}"] if plan.get("cache") else [])]
+            *([f"--缓存={book_app.CACHE_WORDS[plan['cache']]}"] if plan.get("cache") else []),
+            *(["--批处理", *(plan[batches.FIELD] or [book_app.NO_BATCH])] if batches.FIELD in plan else [])]
 
 
 def usd_words(est: dict[str, Any]) -> str | None:
@@ -466,7 +569,7 @@ def pick_ledger(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str
 
     def done(told: dict[str, Any]) -> str:
         if not told.get("path"):
-            return "没有选，什么都没有动。"
+            return "没有选择，没有改动。"
         path = Path(told["path"])
         try:
             with book_app.reading(folder) as store:
@@ -474,7 +577,7 @@ def pick_ledger(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str
         except book_app.Halt as exc:
             return str(exc)
         desk.ledgers[ask["book"]] = path  # 照列表里的叫法记；别处的书叫法和文件夹名不一样
-        return "对得上，这本书的收件记录接好了。"
+        return "对得上，这本书的收件记录已接上。"
 
     return _open_window(desk, "ledger", done)
 
@@ -507,12 +610,14 @@ def _default_plan(desk: Any, found: list[dict[str, Any]]) -> dict[str, Any]:
 def look_connections(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
     found = rows()
     return {"connections": found, "default_plan": _default_plan(desk, found), "processes": plans.processes(), "window": desk.window and desk.window.facts(),
-            "protocols": [{"id": k, "label": v, "base": connections.OFFICIAL[k]["base"]} for k, v in connections.PROTOCOLS.items()],
+            "protocols": [{"id": k, "label": v, "base": connections.OFFICIAL[k]["base"], "thinking": list(api_protocols.THINKING[k])}
+                          for k, v in connections.PROTOCOLS.items()],
+            "update": _update_view(desk),
             "encoding": _encoding_view(desk.unread), "picked": desk.picked and {k: v for k, v in desk.picked.items() if k not in ("paths", "pdf", "seal")}}
 
 
 def look_ledger(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]:
-    """这本书的账：总数和按工序、型号分的明细。按元、按模拟单位办的旧书只有总数和各道工序的数，不拆 Token。"""
+    """这本书的账：总数和按工序、型号分的明细。按模拟单位办的样书只有总数和各道工序的数，不拆 Token。"""
     from . import bookshelf
 
     if folder is None:
@@ -534,6 +639,7 @@ def look_ledger(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str
 DO: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {
     "check_key": check_key, "fill_key": fill_key, "remove_key": remove_key, "save_connection": save_connection, "remove_connection": remove_connection,
     "set_rates": set_rates, "pick_source": pick_source, "reorder_source": reorder_source, "choose_encoding": choose_encoding, "reread_source": reread_source, "accept_replan": accept_replan, "pick_ledger": pick_ledger,
-    "confirm_place": confirm_place}
+    "confirm_place": confirm_place, "test_models": test_models, "pick_update": pick_update, "apply_update": apply_update,
+    "drop_update": drop_update}
 LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {
     "connections": look_connections, "ledger": look_ledger}

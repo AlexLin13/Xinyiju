@@ -102,7 +102,7 @@ class TestStopNeverSlipsAway(PageCase):
                  " const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()")
         page.wait(where)
         x, y = page.run(where)
-        self.assertIn("不拦已经开始的那一项", self.block("now"))
+        self.assertIn("停止以后不再开始新请求", self.block("now"))
         before = self.desk.used
         time.sleep(2.5)
         self.assertGreater(self.desk.used, before)  # 数字一直在换
@@ -125,13 +125,13 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
         self.assertEqual(page.run("[...document.querySelectorAll('[data-key=unknown] .acts button')].map((x) => x.dataset.k).filter((x) => !x.startsWith('copy'))"), ["keep-at-77", "no-at-77", "yes-at-77"])
         self.assertIn("满两分钟以后才能处理", self.block("unknown"))
         self.click("go-on")
-        self.asks("将发送 12 项：普通 12 项，补发 0 项", "2 项未收到有效响应的请求（待处理 1）", "甲家中转（api.example-relay.test）", "数量未知", "未知，12 项缺少完整费率")
+        self.asks("将发送 12 项", "2 项未收到有效响应的请求（待处理 1）", "甲家中转（api.example-relay.test）", "数量未知", "未知，12 项缺少完整费率")
         self.assertEqual(page.run("document.activeElement.textContent"), "取消")  # 回车落在“取消”上
         page.enter()
         page.wait("!document.querySelector('dialog.ask').open")
         self.assertEqual(self.desk.asked, [])
         self.click("yes-at-77")
-        self.asks("两次请求可能都收费", "新增预留：52K Token", "只这一项，只补发一次", "现在只记录批准，不会发送")
+        self.asks("两次可能都收费", "新增预留：52K Token", "只这一项，只补发一次", "现在只记录批准，不会发送")
         self.assertEqual(page.run("[document.activeElement.textContent, document.querySelector('dialog.ask .yes').className]"), ["取消", "yes again"])
         page.enter()
         page.wait("!document.querySelector('dialog.ask').open")
@@ -183,7 +183,7 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
         page.wait("document.querySelector('[data-k=kept] summary')?.innerText.includes('已暂留 1 项')")
         self.assertIn("待处理 1 项", self.block("unknown"))
         self.click("no-at-2")
-        self.asks("不再补发这一项？", "实际费用仍未知", "不会发送新请求")
+        self.asks("不再补发这一项？", "实际费用未知", "不会发送新请求")
         page.run("document.querySelector('dialog.ask .no').click()")
         self.assertEqual(self.sent("decline_reissue"), [])
         self.click("no-at-2")
@@ -202,10 +202,10 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
         self.desk.put(mixed())
         self.book("混合")
         self.click("go-on")
-        said = self.asks("将发送 3 项：普通 2 项，补发 1 项", "其中 1 项是补发。原请求可能已经计费，两次可能都收费", "确认发送这 3 项", "2 项未收到有效响应的请求（待处理 1，已暂留 1）", "不能撤回")
+        said = self.asks("将发送 3 项，其中补发 1 项", "补发的原请求可能已经计费，两次可能都收费", "确认发送这 3 项", "2 项未收到有效响应的请求（待处理 1，已暂留 1）", "不能撤回")
         self.assertEqual(page.run("[...document.querySelectorAll('dialog.ask .sendlist li')].map((x) => x.innerText)"),
-                         ["普通　校对译文 · 第 146 页", "普通　校对译文 · 第 147 页", "补发　校对译文 · 第 141 页，可能重复计费"])
-        self.assertIn("92K Token。原请求的 50K Token 继续预留", said)
+                         ["校对译文 · 第 146 页", "校对译文 · 第 147 页", "补发　校对译文 · 第 141 页"])
+        self.assertIn("92K Token。原请求的 50K Token 仍预留", said)
         token = self.desk.going("混合")["token"]
         self.agree()
         self.assertEqual([x["list"] for x in self.sent("go_on")], [token])
@@ -217,7 +217,7 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
     def test_a_changed_list_sends_nothing_and_says_so(self) -> None:
         """看过清单以后情形又变：一件不发，照实说清单变了。书里另有缺项等确认时，这句话也不能被吞掉。"""
         page = self.page
-        self.desk.put({**mixed(), "halted": False, "state": "没有停，但是现在没有窗口在办", "confirm": "0123456789ab", "missing": ["没有译成：第 9 页"]})
+        self.desk.put({**mixed(), "halted": False, "state": "没有停止，但现在没有在办理", "confirm": "0123456789ab", "missing": ["没有译成：第 9 页"]})
         self.book("混合", "document.querySelector('[data-k=go-on]')")
         self.click("go-on")
         self.asks("将发送 3 项")
@@ -231,7 +231,7 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
         """批准以后停过、换过型号：照待处理摆，写明要重新批准，三样都能点，不算已批准。"""
         self.desk.put({**two_lost(), "unknown": [lost("at-1", label="译文校对", units=["U0143"], choice="stale")], "steps": [step("译文校对", 139, 140)]})
         self.book("两件待处理")
-        self.assertIn("先前的批准已经失效，没有按它发送。要补发，需要重新批准", self.block("unknown"))
+        self.assertIn("先前的批准已经失效，没有发送。要补发，请重新批准", self.block("unknown"))
         self.assertEqual(self.page.run("document.querySelectorAll('[data-k=item-at-1] > .acts button').length"), 3)
         self.assertNotIn("已批准", self.block("now"))
 
@@ -241,7 +241,7 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
         self.desk.put({**b, "unknown": [lost("at-5", label="对校", units=["p0004"])]})
         self.book("岛屿志", "document.querySelector('[data-key=unknown]')")
         self.click("yes-at-5")
-        said = self.agree("正在办理，批准后会随即补发这一项", "逐页核对 · 第 4 页", "甲家中转", "52K Token", "未知，这一项没有单独给出金额")
+        said = self.agree("正在办理，批准后会随即补发这一项", "逐页核对 · 第 4 页", "甲家中转", "52K Token", "未知，实际扣费以服务商账单为准")
         self.assertNotIn("现在只记录批准", said)
         self.page.wait("document.querySelector('.toast').innerText.includes('会随即补发')")
         self.assertEqual([x["attempt"] for x in self.sent("reissue")], ["at-5"])
@@ -300,7 +300,7 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
         """换型号以后仍然算数、会先发出去的补发，确认框里逐件列出，不说它失效；会失效的才那样说。"""
         self.desk.put(mixed())
         real = self.desk.sheet
-        for agreed, says, never in ((["at-3"], "补发　校对译文 · 第 141 页，可能重复计费", "会失效"), ([], "已批准的 1 项补发会失效", "可能重复计费")):
+        for agreed, says, never in ((["at-3"], "补发　校对译文 · 第 141 页", "会失效"), ([], "已批准的 1 项补发会失效", "两次可能都收费")):
             with self.subTest(agreed), mock.patch.object(self.desk, "sheet", lambda name, ask, given=agreed: {**real(name, ask), "agreed": given}):
                 self.book("岛屿志")
                 self.book("混合", "document.querySelector('.bookhead')?.dataset.book === '混合' && document.querySelector('[data-key=now]')")
@@ -313,14 +313,14 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
 
     def test_going_on_with_the_extras_says_what_more_it_takes(self) -> None:
         """停下以后接着办附项，点以前就看得见办哪几样、大约还要多少；没停的不说。"""
-        words = "继续会接着生成注释、导读，预计还要用"
+        words = "继续会接着生成注释、导读，预计再用"
         self.book("补注中")
         self.assertNotIn(words, self.shown())
         now = self.desk.books["补注中"]
         with mock.patch.dict(self.desk.books["补注中"], halted=True, working=False, state="停着，原因：你停止了发送", waiting={}, can={**now["can"], "stop": False, "go_on": True},
                              account={**now["account"], "expect_unsent": 23_000}):
             self.page.wait("document.querySelector('[data-k=go-on]')")
-            self.assertIn(f"{words} 23K Token，在现有上限里扣", self.shown())
+            self.assertIn(f"{words} 23K Token，算在现有上限里", self.shown())
         self.assertEqual(self.desk.asked, [])
 
     def test_the_text_opens_as_soon_as_it_is_made_even_while_the_extras_go_on(self) -> None:
@@ -400,7 +400,7 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
                 self.assertIn("重办预计再用 12K Token", self.shown())
             self.assertEqual(self.sent("redo_annex"), [])
             self.click("redo-go")
-            self.asks("确认补办AI 注", "甲家中转（api.example-relay.test）", "未知，这张单子没有按费率给出金额", "不能撤回")
+            self.asks("确认补办AI 注", "甲家中转（api.example-relay.test）", "未知，没有按费率给出金额", "不能撤回")
             self.page.enter()
             self.page.wait("!document.querySelector('dialog.ask').open")
             self.assertEqual(self.sent("redo_annex"), [])
@@ -434,21 +434,23 @@ class TestPayingAgainIsAskedOneByOne(PageCase):
 
 
 class TestTakingItAway(PageCase):
-    PLACE = {"id": "处1", "folder": SPOT, "form": "一个文件", "file": "海湾里的灯 v0002（2）.html", "reserve": 4_200_000, "exact": False,
-             "room": {"ok": True, "words": "这个盘还剩 9.0 GiB；这一份最多占 4.0 MiB，写完另要留出 1024.0 MiB"}, "left_over": []}
+    PLACE = {"id": "处1", "folder": SPOT, "form": "一个文件", "file": "海湾里的灯 v0002（2）.html", "reserve": 4_194_304,
+             "room": {"ok": True, "words": "磁盘还剩 9.0 GiB；这一份最多占 4.0 MiB，写完另要留出 1024.0 MiB"}, "left_over": []}
 
     def test_cancel_choose_again_and_then_keep_it(self) -> None:
-        """取消和选错都留在原处能再来；写以前名字、地方、空间都看得见；写完报准数，打得开所在位置。"""
+        """取消和选错都留在原处能再来；写以前名字、地方、空间都看得见；写完显示实际大小，打得开所在位置。"""
         page, step = self.page, "document.querySelector('[data-k=take-step]').innerText"
         self.book("海湾里的灯")
         self.press("导出与版本")
         page.wait("document.querySelector('[data-k=take]')")
-        self.assertIn("最多预留 4.0 MiB", self.shown())
-        self.assertIn("正好 20.0 MiB", self.shown())
-        full = {**self.PLACE, "room": {"ok": False, "words": "那个盘放不下"}}
+        self.assertIn("预计最多 4.0 MiB", self.shown())  # 选哪一样，先说最多多大
+        page.run("document.querySelector('[data-k=take-content-scan]').click()")
+        self.assertIn("预计最多 20.0 MiB", self.shown())
+        page.run("document.querySelector('[data-k=take-content-zh]').click()")
+        full = {**self.PLACE, "room": {"ok": False, "words": "磁盘放不下"}}
         self.desk.places = [None, "不要存进这本书自己的文件夹，请另选一个地方。", full, dict(self.PLACE), dict(self.PLACE)]
         self.click("take")
-        page.wait(f"{step}.includes('什么都没有写')")
+        page.wait(f"{step}.includes('没有写入')")
         self.click("take")
         page.wait(f"{step}.includes('自己的文件夹')")
         self.click("take-again")
@@ -456,17 +458,18 @@ class TestTakingItAway(PageCase):
         self.assertTrue(page.run("document.querySelector('[data-k=take-go]').disabled"))
         self.click("take-other")
         page.wait(f"{step}.includes('9.0 GiB')")
-        for words in ("一个文件", "海湾里的灯 v0002（2）.html", SPOT, "最多预留 4.0 MiB", "写完报准数"):
+        for words in ("一个文件", "海湾里的灯 v0002（2）.html", SPOT, "预计最多 4.0 MiB", "写完显示实际大小"):
             self.assertIn(words, page.run(step))
-        page.run("document.querySelector('[data-k=take-zip]').click()")  # 换一种，先前选的地方作废
+        page.run("document.querySelector('[data-k=take-content-source]').click()")  # 换一种，先前选的地方作废
         self.assertEqual(page.run(step), "")
-        page.run("document.querySelector('[data-k=take-one_file]').click()")
+        page.run("document.querySelector('[data-k=take-content-zh]').click()")
+        page.run("document.querySelector('[data-k=take-format-html]').click()")
         self.click("take-type")
         page.wait(f"{step}.includes('9.0 GiB')")
         self.assertEqual(self.sent("take_away"), [])
         self.click("take-go")
         page.wait(f"{step}.includes('4,100,123 字节')")
-        self.assertEqual([(x["kind"], x["place"], x["version"]) for x in self.sent("take_away")], [("one_file", "处1", "v0002")])
+        self.assertEqual([(x["content"], x["format"], x["place"], x["version"]) for x in self.sent("take_away")], [("zh", "html", "处1", "v0002")])
         self.assertEqual([x["how"] for x in self.sent("take_place")], ["folder"] * 4 + ["type"])
         self.click("take-reveal")
         self.assertEqual([x["id"] for x in self.sent("take_reveal")], ["成1"])
@@ -480,8 +483,8 @@ class TestASourceThatDidNotGoIn(PageCase):
     def test_the_card_stays_until_it_works(self) -> None:
         page = self.page
         self.desk.picked = None
-        self.desk.fault = {"id": "卡1", "name": "靴子.epub", "words": "排版组件出了意外。", "stage": "本机排版：开排版页", "not_sent": "还没有发送任何请求，也没有花钱。",
-                           "advice": ["在这里再试一次", "回到平常用的 Windows 桌面重新打开", "转成 PDF 不保证无损"], "diagnosis": "停在：开排版页"}
+        self.desk.fault = {"id": "卡1", "name": "靴子.epub", "words": "排版组件出了意外。", "stage": "本机排版：开排版页", "not_sent": "还没有发送任何请求，也没有产生费用。",
+                           "advice": ["点“重试导入”，在本机重新排版", "回到平常用的 Windows 桌面重新打开", "转成 PDF 不保证无损"], "diagnosis": "停在：开排版页"}
         for _ in range(2):  # 走开再回来，卡还在
             self.open("#/connect", "document.querySelector('main').innerText.includes('甲家中转')")
             self.open("#/new", "document.querySelector('[data-key=source-fault]')")
@@ -498,9 +501,9 @@ class TestTheSheetsArePressedAsSeen(PageCase):
         """第二次点头：两个去处各有各的码；改了一项，重算回来以前按不下去；交上去的码就是看过的那一张。"""
         page = self.page
         self.book("等着看", "document.querySelector('[data-k=sign]:not(:disabled)')")
-        self.assertIn("这本书值得接着办吗", self.shown())
+        self.assertIn("试读结果", self.shown())
         # 单子里的接收方，这台电脑的连接表里已经没有了，照样写得出由谁接收
-        self.assertRegex(page.run("[...document.querySelectorAll('.sends')].map((x) => x.innerText).join()"), r"接下来会自动发送到\s*由 \S+ 接收")
+        self.assertRegex(page.run("[...document.querySelectorAll('.sends')].map((x) => x.innerText).join()"), r"接收方\s*由 \S+ 接收")
         page.run("(() => { const e = document.querySelector('[data-k=deal-notes]'); e.click(); })()")
         self.assertTrue(page.run("document.querySelector('[data-k=sign]').disabled"))
         page.wait("!document.querySelector('[data-k=sign]').disabled")
@@ -519,7 +522,7 @@ class TestTheSheetsArePressedAsSeen(PageCase):
         """第一屏：试译默认不选；没写上限按不下去；看价、预览、重排，连确认框打开，都没有交出任何决定。"""
         page = self.page
         self.open("#/new", "document.querySelector('.priceline.total')")
-        self.assertRegex(self.shown(), "原书仍在本机。[^\n]*以前，不会把书交出去。")
+        self.assertRegex(self.shown(), "原书仍在本机，确认以前不会发送。")
         self.assertFalse(page.run("document.querySelector('[data-k=try-translate]').checked"))
         self.assertTrue(page.run("document.querySelector('[data-k=start]').disabled"))
         self.assertLessEqual(page.run("document.querySelector('[data-k=start]').getBoundingClientRect().bottom"), page.run("innerHeight"))  # 首屏就看得见下一步
@@ -660,13 +663,18 @@ class TestMyOwnBookFromThePage(ApiBookCase):
         self.assertEqual(self.heard, [])  # 确认框打开也还没有发送
         agree("确认发送试读", f"127.0.0.1:{self.service.port}")
         page.wait("document.querySelector('[data-k=sign]')", 60)
-        self.assertIn("这本书值得接着办吗", shown())
+        self.assertIn("试读结果", shown())
         self.assertIn("不是实际扣费", page.run("document.querySelector('[data-key=account]').innerText"))
         self.assertNotIn(self.ref["甲家"], shown())  # 账上认的型号引用不露给读者
+        self.assertIn("还没有选办理方式", shown())  # 两样都不预先选中，不点选签不了
+        self.assertEqual(page.run("['sign', 'sign-names', 'deal-way-batch'].map((k) => document.querySelector(`[data-k=${k}]`).disabled)"), [True] * 3)
+        self.assertEqual(page.run("['deal-way-now', 'deal-way-batch'].map((k) => document.querySelector(`[data-k=${k}]`).checked)"), [False] * 2)
+        self.assertIn("资料里没有写", page.run("document.querySelector('[data-k=deal-way-panel]').innerText"))  # 这个型号不能走批处理，写明为什么
+        click("deal-way-now")
         page.wait("!document.querySelector('[data-k=sign-names]').disabled")
         put("[data-k=sheet-cap-2]", "20K")
         self.assertTrue(page.run("document.querySelector('[data-k=sign-names]').disabled"))  # 改过的单子，先前的码不许再点
-        page.wait("document.querySelector('main').innerText.includes('上限比已用和预留的还少') || document.querySelector('main').innerText.includes('多半办到一半')", 40)
+        page.wait("document.querySelector('main').innerText.includes('上限低于已用和预留') || document.querySelector('main').innerText.includes('可能中途停下')", 40)
         put("[data-k=sheet-cap-2]", "")
         page.wait("!document.querySelector('[data-k=sign-names]').disabled", 40)
         click("sign-names")

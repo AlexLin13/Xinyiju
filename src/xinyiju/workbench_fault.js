@@ -6,7 +6,7 @@ import { acts, at, button, el, fold, hint, list, lookAll, p, still, talk, tell, 
 export const copyOut = async (box, done = "诊断已复制。", by) => {
   try { await navigator.clipboard.writeText(box.value ?? box.textContent); tell(done); return; } catch { /* 浏览器不让写剪贴板的，替读者选中，自己按 Ctrl+C */ }
   if (box.select) { box.focus(); box.select(); } else getSelection().selectAllChildren(box);
-  const words = "浏览器不允许直接复制，已经替你选中，请按 Ctrl+C。";
+  const words = "浏览器不允许直接复制，已选中，请按 Ctrl+C。";
   if (by) wrong(by, words); else tell(words);
 };
 const card = (x, again) => {
@@ -19,7 +19,7 @@ const card = (x, again) => {
       try { const got = await talk("/do", { action: "retry_source", id: x.id }); if (got.ok !== false) tell(got.said, true); } finally { busy.replaceChildren(); }
       again();
     }, { class: "go", "data-k": "fault-again" }), button("关闭提示", async () => { await talk("/do", { action: "drop_source_fault", id: x.id }); again(); }, { class: "quiet", "data-k": "fault-drop" })), busy,
-    fold("fault-told", "诊断信息", hint("需要别人协助时，把这几行发给他。其中没有书名、路径、正文和 API 密钥。"), told, acts(button("复制诊断", (me) => copyOut(told, undefined, me), { class: "small", "data-k": "fault-copy" }))));
+    fold("fault-told", "诊断信息", hint("需要协助时可以把这几行发给别人，其中没有书名、路径、正文和 API 密钥。"), told, acts(button("复制诊断", (me) => copyOut(told, undefined, me), { class: "small", "data-k": "fault-copy" }))));
 };
 /* 放在选原书那一格上面；没有出过错就是空的。again 是重画这一屏 */
 export const faultSpot = (again) => {

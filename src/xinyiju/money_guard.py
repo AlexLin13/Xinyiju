@@ -26,15 +26,15 @@ from . import commission as cm
 from .e_store import production_digest
 
 KIND, FIELD, SUBJECT = "money_guard", "金额保护", "金额保护"
-MODELS = ("claude-opus-5-6", "claude-sonnet-5-6")  # 能证明上界的型号；别的先不开放
 PRICES = connections.RATE_KEYS
 INPUTS = tuple(k for k in PRICES if k != "output")  # 互斥的输入各档；不知道会落在哪一档，占额取最贵的
 PRICE_WORDS = {"input": "输入", "output": "输出", "cache_read": "缓存读", "cache_write": "缓存写（五分钟）", "cache_write_1h": "缓存写（一小时）"}
 NANO, MOST = 10 ** 9, 10 ** 18  # 一元几格；再大的数一律不认（十亿元）
 _PRICE_CELLS = 10 ** 8  # 填的价至多八位小数，折成整数
-PLAIN, WORST = 10, 11  # 附加系数，十分之几：平常是 1，在美国推理是 1.1
+PLAIN = 10  # 附加系数，十分之几：平常是 1
+WORST = max(times for models in connections.PROVEN.values() for times in models.values())  # 能证明上界的型号里最坏的那一个；眼下是在美国推理的 1.1
 EXHAUSTED, BLOCKED = "money_exhausted", "money_guard:"  # 停下的两种原因；后一种后面接说给读者听的话
-NOTE = "按所填费率控制发送：发每一件以前先照最坏的价占住，占不下就不发。它不是平台账单的硬上限，实际扣费看供应商"
+NOTE = "按所填费率控制发送：每发一件以前先按最高费用预留，留不下就不发送。它不是服务商账单的硬上限，实际扣费以账单为准"
 _CAP = re.compile(r"[0-9]{1,9}(\.[0-9]{1,9})?")
 OFF = "不用"
 # 开不成、签不成的每一条是哪一种，和在哪里能就地修好；没有写的就是没有办法就地修，照实说
@@ -125,15 +125,20 @@ def currency_of(rates: dict[str, Any] | None) -> str:
     return str((rates or {}).get("currency") or "USD")
 
 
-def locked(rates: dict[str, Any]) -> dict[str, str]:
-    """要锁定的只有五档价和币种；来源、日期这些改了不算换价。"""
-    return {**{k: str(rates[k]) for k in PRICES}, "currency": currency_of(rates)}
+def locked(rates: dict[str, Any], batch: bool = False) -> dict[str, Any]:
+    """要锁定的只有五档价和币种；来源、日期这些改了不算换价。batch 为真的，批处理的五档价一起锁。"""
+    return {**{k: str(rates[k]) for k in PRICES}, "currency": currency_of(rates), **({"batch": {k: str(rates["batch"][k]) for k in PRICES}} if batch else {})}
 
 
 def same_price(one: dict[str, Any] | None, other: dict[str, Any] | None) -> bool:
     """价一样不一样照数比：4 和 4.0 是同一个价。"""
     return (full(one) and full(other) and currency_of(one) == currency_of(other) and all(cells(one[k]) == cells(other[k]) for k in PRICES)
             and not one.get("tiers") and not other.get("tiers"))  # 有阶梯价的还不会照档取上界，见 eligible
+
+
+def _same_batch(one: dict[str, Any], other: dict[str, Any] | None) -> bool:
+    """one 里锁了批处理价的，other 里的还是不是那几个数；没锁的不用管。"""
+    return not one.get("batch") or same_price(connections.batch_price(one), connections.batch_price(other))
 
 
 def worst(rates: dict[str, Any], sent: int, back: int) -> int:
@@ -160,12 +165,17 @@ _KNOWN = frozenset({"input_tokens", "output_tokens", "cache_creation_input_token
 _WRITES = {"ephemeral_5m_input_tokens": "cache_write", "ephemeral_1h_input_tokens": "cache_write_1h"}
 
 
+def proven(fact: dict[str, Any]) -> bool:
+    """官方地址上、核过最多花多少的型号。名单在连接表那一头，只有程序能添。"""
+    return fact.get("model") in connections.PROVEN.get(fact.get("protocol"), {}) and api_protocols.official(fact)
+
+
 def supported(fact: dict[str, Any] | None) -> str:
     """这份服务说明能不能证明上界；能的是空的，不能的说为什么。"""
-    if not fact or fact.get("protocol") != "anthropic" or not api_protocols.official(fact) or fact.get("model") not in MODELS:
+    if not fact or not proven(fact):
         who = f"{fact.get('host') or ''} 的 {fact.get('model') or ''}".strip() if fact else "这一件"
-        return f"{who} 暂不支持金额保护：阶梯价、另收的费这些还证明不了最多花多少"
-    preset = next(m for m in connections.OFFICIAL["anthropic"]["models"] if m["name"] == fact["model"])
+        return f"{who} 不支持金额保护：阶梯价和另收的费用无法确定上界"
+    preset = next(m for m in connections.OFFICIAL[fact["protocol"]]["models"] if m["name"] == fact["model"])
     if (fact.get("image_tokens") or 0) < preset["image_tokens"]:  # 读者把一张图最多记几个改小了，占额就不是上界
         return f"{fact['model']} 的“一张整页图最多记几个 Token”填得比官方的 {preset['image_tokens']} 小，算不准最多花多少"
     return ""
@@ -174,16 +184,23 @@ def supported(fact: dict[str, Any] | None) -> str:
 def factor(raw: Any, fact: dict[str, Any] | None) -> int:
     """附加系数，十分之几，照回件写的推理地点。这两个型号没写地点的按 1.1；别的服务没有这一说。全仓只在这里定。"""
     geo = raw.get("inference_geo") if isinstance(raw, dict) else None
-    if not fact or fact.get("protocol") != "anthropic" or not api_protocols.official(fact):
+    if not fact or fact.get("protocol") not in connections.PROVEN or not api_protocols.official(fact):
         return PLAIN
-    return WORST if geo == "us" or (geo != "global" and fact.get("model") in MODELS) else PLAIN
+    return WORST if geo == "us" or (geo != "global" and proven(fact)) else PLAIN
 
 
-def _odd(raw: Any) -> list[str]:
-    """回件里有没有和计价假设不一样的地方：换了档、另收工具费、认不得的计费项。"""
+_TIERS = {"standard", "service_tier_standard"}  # 平常的那一档；同一家内联、文件两种提交写法不同，大小写不计
+
+
+def _odd(raw: Any, batch: bool = False) -> list[str]:
+    """回件里有没有和计价假设不一样的地方：换了档、另收工具费、认不得的计费项。
+
+    走没走批处理、照哪份价，只看自己的提交记录（batch），不看回件写的档：批里的件写标准、写批处理、不写都对；即时的件写成批处理就是出入。
+    """
     if not isinstance(raw, dict):
         return []
-    found = [f"{words}是 {str(raw[k])[:40]}" for k, words in (("service_tier", "服务档"), ("speed", "速度档")) if raw.get(k) not in (None, "standard")]
+    usual = _TIERS | ({"batch", "service_tier_batch"} if batch else set())
+    found = [f"{words}是 {str(raw[k])[:40]}" for k, words in (("service_tier", "服务档"), ("speed", "速度档")) if raw.get(k) is not None and str(raw[k]).lower() not in usual]
     if raw.get("inference_geo") not in (None, "global", "us"):
         found.append(f"推理地点是 {str(raw['inference_geo'])[:40]}")
     tools, writes = raw.get("server_tool_use"), raw.get("cache_creation")
@@ -209,6 +226,7 @@ class Item:
     lock: dict[str, Any] | None  # 过闸时锁定的占额和价
     factor: int = PLAIN
     odd: list[str] = field(default_factory=list)
+    batch: bool = False  # 走的是批处理
 
     @property
     def released(self) -> bool:
@@ -263,7 +281,12 @@ def _item(row: Any) -> Item:
     own, timed = used.get("费率"), bool(fact) and fact.get("protocol") == "anthropic"
     return Item(row["attempt_id"], row["model_name"], state, charged, fact, _split(used, charged, timed) if state == "settled" and not estimated else None,
                 own if isinstance(own, dict) else None, json.loads(row["money"]) if row["money"] else None,
-                factor(raw, fact), _odd(raw) if timed else [f"有{api_protocols.EXTRA} {x}" for x in used.get(api_protocols.EXTRA) or ()])
+                factor(raw, fact), _odd(raw, bool(row["batch_id"])) if timed else [f"有{api_protocols.EXTRA} {x}" for x in used.get(api_protocols.EXTRA) or ()], bool(row["batch_id"]))
+
+
+def filled(item: Item, rates: dict[str, Any] | None) -> dict[str, Any] | None:
+    """现在所填的价里，这一件该照的那一份：走批的只认批处理价。"""
+    return connections.batch_price(rates) if item.batch else rates
 
 
 def ledger(store: Any, only: list[str] | None = None) -> list[Item]:
@@ -272,7 +295,7 @@ def ledger(store: Any, only: list[str] | None = None) -> list[Item]:
     told = () if only is None else (json.dumps(only),) * 2
     return [_item(row) for row in store.conn.execute(
         f"""
-        SELECT a.attempt_id, a.model_name, a.accounting_state, a.cost_estimated, a.reserved_max_cost_micros, a.actual_cost_micros,
+        SELECT a.attempt_id, a.model_name, a.batch_id, a.accounting_state, a.cost_estimated, a.reserved_max_cost_micros, a.actual_cost_micros,
                CASE WHEN a.accounting_state = 'settled' THEN json_extract(a.raw_response_json, '$.usage') END AS usage, g.service, g.money
         FROM send_attempts a
         LEFT JOIN (SELECT attempt_id, MAX(json_extract(detail_json, '$.service')) AS service, MAX(json_extract(detail_json, '$.money')) AS money
@@ -311,7 +334,7 @@ def check(content: dict[str, Any]) -> None:
         raise ValueError("金额保护要写明开没开、金额多少")
     if not isinstance(content["currency"], str) or not isinstance(content["token"], str) or not isinstance(content["rates"], dict) or (content["on"] and not content["rates"]):
         raise ValueError("金额保护要写明币种、价和码")
-    if not all(full(r) and currency_of(r) == content["currency"] for r in content["rates"].values()):
+    if not all(full(r) and currency_of(r) == content["currency"] and ("batch" not in r or full(r["batch"])) for r in content["rates"].values()):
         raise ValueError("金额保护里每个型号的五档价都要有，币种只有一种")
     if not isinstance(content["accounts"], list) or not all(full(x["rates"]) and isinstance(x["attempts"], list) for x in content["accounts"]):
         raise ValueError("金额保护里补算既往件的凭据不全")
@@ -411,54 +434,66 @@ class Verdict:
     detail: dict[str, Any] = field(default_factory=dict)
 
 
-def outdated(guard: dict[str, Any], model: str, connector: Any) -> str:
+def outdated(guard: dict[str, Any], model: str, connector: Any, batch: bool = False) -> str:
     """签过的保护还管不管得住这个型号：没签过它的价、服务不支持、现在填的价变了或者分了档，说为什么；管得住是空的。"""
     price = guard["rates"].get(model)
     if price is None:
-        return f"金额保护里没有签过 {model} 的价，算不出这一件最多花多少。请重新看过金额保护再签，或者解除它"
+        return f"金额保护里没有确认过 {model} 的费率，算不出这一件的最高费用。请重新确认金额保护，或者解除"
     if words := supported(connector.service(model)):
         return f"{words}。请换回支持的服务，或者解除金额保护"
     try:
         filled = connector.rates(model)
     except ValueError as exc:  # 连接表读不出来：不知道价变没变，当成变了
-        return f"现在填的价读不出来，没有再发：{exc}"
+        return f"现在填写的费率读不出来，没有发送：{exc}"
     if tiered(filled):
-        return f"{model} 现在填的价分档，证明不了最多花多少，没有再发。请核对所填的价，或者解除金额保护"
-    if not same_price(price, filled):
-        return f"{model} 现在填的价和你签金额保护时的不一样了。发过的件照当时的价记着；往下要照新价，请重新看过再签"
+        return f"{model} 填写的是阶梯价，无法确定最高费用，没有发送。请核对费率，或者解除金额保护"
+    if batch and not price.get("batch"):
+        return f"金额保护里没有确认过 {model} 的批处理价，算不出一件的最高费用。请重新确认金额保护，或者解除"
+    if not same_price(price, filled) or not _same_batch(price, filled):
+        return f"{model} 的费率和确认金额保护时不同。发过的件按当时的价格记录；要按新价继续，请重新确认"
     return ""
 
 
-def gate(store: Any, model: str, connector: Any, bound: Any) -> Verdict:
+def gate(store: Any, model: str, connector: Any, bound: Any, *, batch: bool = False, seen: Sum | None = None) -> Verdict:
     """这一件照签定的保护准不准发。没开保护的直接过。看到的就是这一刻的账；bound 是连接照真材料算的输入、输出上界。
 
-    服务说明和此刻的价都问连接要：真要照着发、照着记价的就是那一份。
+    服务说明和此刻的价都问连接要：真要照着发、照着记价的就是那一份。batch 是这一件走批处理，照批处理价占。
+    seen 是同一个事务里刚算过的账，一口气过几百件时不必每件重读一遍；过了的由调用的人往上加。
     """
     version, guard = signed(store)
     if guard is None or not guard["on"]:
         return Verdict()
-    if words := outdated(guard, model, connector):
+    if words := outdated(guard, model, connector, batch):
         return Verdict(why=words)
     if bound is None:
-        return Verdict(why=f"算不出 {model} 这一件最多花多少，没有再发。请重新看过金额保护，或者解除它")
-    price = guard["rates"][model]
+        return Verdict(why=f"算不出 {model} 这一件的最高费用，没有发送。请重新确认金额保护，或者解除")
+    price = {k: v for k, v in guard["rates"][model].items() if k != "batch"} if not batch else connections.batch_price(guard["rates"][model])
     try:
         hold = worst(price, bound.input_tokens, bound.output_tokens)
-        found = tally(ledger(store), guard["accounts"], guard["currency"])
+        found = seen or tally(ledger(store), guard["accounts"], guard["currency"])
         if found.total + hold > MOST:
             raise TooBig("已花的加上这一件，钱数大得不像真的")
     except TooBig as exc:
-        return Verdict(why=f"{exc}，没有再发。请核对所填的价")
+        return Verdict(why=f"{exc}，没有发送。请核对费率")
     if found.odd:
-        return Verdict(why=f"有 {len(found.odd)} 件的计费方式和签的时候假设的不一样（{'；'.join(found.odd[0].odd)}），这几件按能证明的最高数记着。"
-                           "往下的钱算不准了，没有再发。请到服务商那里核对；要接着办，得先解除金额保护")
+        return Verdict(why=f"有 {len(found.odd)} 件的计费方式和确认时假设的不同（{'；'.join(found.odd[0].odd)}），这几件按能确定的最高数记录。"
+                           "之后的费用无法准确计算，没有发送。请到服务商处核对；要继续，请先解除金额保护")
     if found.unknown:
-        return Verdict(why=f"有 {len(found.unknown)} 件算不出可靠的钱数，没有再发。请重新看过金额保护")
+        return Verdict(why=f"有 {len(found.unknown)} 件的费用无法可靠计算，没有发送。请重新确认金额保护")
     detail = {"cap_nano": guard["cap_nano"], "spent_nano": found.spent, "held_nano": found.held, "needed_nano": hold}
     if found.total + hold > guard["cap_nano"]:
         return Verdict(why="钱不够", short=True, detail=detail)
     return Verdict({"hold_nano": hold, "input_bound": bound.input_tokens, "output_bound": bound.output_tokens, "rates": price,
                     "factor": f"{WORST / PLAIN}", "guard": version}, detail=detail)
+
+
+def standing(store: Any) -> Sum | None:
+    """开着保护的书此刻的账，给 gate 的 seen；没开、钱数大得不像真的（交给 gate 去说）都是空。"""
+    guard = current(store)
+    try:
+        return None if guard is None else tally(ledger(store), guard["accounts"], guard["currency"])
+    except TooBig:
+        return None
 
 
 def stray(store: Any, attempt_id: str, bound: Any) -> str:
@@ -472,9 +507,9 @@ def stray(store: Any, attempt_id: str, bound: Any) -> str:
                              "WHERE e.attempt_id = ? AND e.event_type = 'gate_passed_and_reserved' AND a.accounting_state = 'reserved'", (attempt_id,)).fetchone()
     lock = json.loads(row[0]) if row and row[0] else None
     if lock is None:
-        return "这本书开着金额保护，这一件没有先占下钱，没有发送"
+        return "启用了金额保护，这一件没有预留费用，没有发送"
     if bound.input_tokens > lock["input_bound"] or bound.output_tokens > lock["output_bound"]:
-        return "过闸以后要发的东西变大了，占下的钱不够它最坏的数，没有发送"
+        return "要发送的内容变大，预留的金额不够，没有发送"
     return ""
 
 
@@ -495,17 +530,18 @@ def _backfill(items: list[Item], had: list[dict[str, Any]], rates: Callable[[str
             words = "" if currency_of(item.own) == currency else f"发过的件有的按 {currency_of(item.own)} 记价，和现在的 {currency} 不是一种币"
             if not words:
                 continue
-        price = rates(item.model)
+        price = filled(item, rates(item.model))
         if not words and not full(price):
-            words, model, lacks = f"发过的件用过 {item.model}，没有填齐它的{'、'.join(lacking(price))}价，补不出已花多少", item.model, _gaps(price)
+            words, model, lacks = f"发过的件用过 {item.model}，没有填齐它的{'批处理' if item.batch else ''}{'、'.join(lacking(price))}价，补不出已花多少", item.model, _gaps(price)
         if not words and currency_of(price) != currency:
             words, model = f"{item.model} 填的是 {currency_of(price)}，和 {currency} 不是一种币", item.model
         if words:
             why.setdefault(words, [0, model, lacks])[0] += 1
         else:
             fresh.append(item)
-    for ref in dict.fromkeys(x.model for x in fresh):
-        accounts.append({"model": ref, "rates": locked(rates(ref)), "attempts": [x.attempt for x in fresh if x.model == ref]})
+    for ref, batch in dict.fromkeys((x.model, x.batch) for x in fresh):
+        same = [x for x in fresh if (x.model, x.batch) == (ref, batch)]
+        accounts.append({"model": ref, "rates": locked(filled(same[0], rates(ref))), "attempts": [x.attempt for x in same]})
     return accounts, fresh, [block("past", f"既往的件算不出可靠的钱数：{words}（{n} 件）", model, lacks) for words, (n, model, lacks) in why.items()]
 
 
@@ -526,26 +562,28 @@ def eligible(plan: dict[str, Any] | None, store: Any = None, *, rates: Callable[
 def _weigh(made: dict[str, Any], why: list[dict[str, Any]], plan: dict[str, Any] | None, store: Any, rates: Callable[[str], dict[str, Any] | None],
            items: list[Item] | None) -> None:
     """eligible 的正身：阻碍一条条添进 why，别的几样填进 made。"""
-    from . import deepseek
+    from . import batches, deepseek
 
     if not plan or not plan.get("services"):
-        why.append(block("no_service", "这本书还没有选用自己的服务和模型，或者是不花真钱的样书，用不上金额保护"))
+        why.append(block("no_service", "这本书没有选用自己的服务和模型，或者是示例书，不使用金额保护"))
         return
-    prices = {ref: rates(ref) for ref in sorted(plan["services"])}
+    prices, batched = {ref: rates(ref) for ref in sorted(plan["services"])}, batches.models(plan)
     why += [block("unsupported", w, ref) for ref, f in plan["services"].items() if (w := supported(f))]
     why += [block("missing_price", f"{ref} 还没有填齐：缺{'、'.join(lacking(p))}价（五档都要，缓存写分五分钟和一小时）", ref, _gaps(p))
             for ref, p in prices.items() if not supported(plan["services"][ref]) and not full(p)]
-    why += [block("tiered", f"{ref} 填的是分档的阶梯价，占额还不会按档取上界，暂不支持金额保护", ref) for ref, p in prices.items() if tiered(p)]
-    why += [block("expired_price", f"{ref} 的价只管到 {p['expires']}，已经过期，请重新核过价", ref) for ref, p in prices.items() if connections.expired(p)]
+    why += [block("missing_price", f"{ref} 要走批处理，还没有填齐它的批处理价：缺{'、'.join(lacking(b))}价", ref, _gaps(b)) for ref in sorted(batched)
+            if not supported(plan["services"].get(ref)) and not full(b := connections.batch_price(prices.get(ref)))]
+    why += [block("tiered", f"{ref} 填写的是阶梯价，不支持金额保护", ref) for ref, p in prices.items() if tiered(p)]
+    why += [block("expired_price", f"{ref} 的费率有效期到 {p['expires']}，已经过期，请重新核对", ref) for ref, p in prices.items() if connections.expired(p)]
     kinds = {currency_of(p) for p in prices.values() if p}
     if len(kinds) > 1:
-        why.append(block("currency", f"几个型号填的不是一种币（{'、'.join(sorted(kinds))}），不能相加"))
+        why.append(block("currency", f"各模型的币种不同（{'、'.join(sorted(kinds))}），不能相加"))
     if len(kinds) != 1:
         return
     made["currency"] = currency = next(iter(kinds))
     if store is not None:
         if deepseek.broken_ceiling(store, "api"):
-            why.append(block("ceiling", "先前有一件的用量超过了发出以前算的最高数，算上限的办法靠不住了"))
+            why.append(block("ceiling", "先前有一件的用量超过了发送前计算的最高数，无法保证上限"))
         items = ledger(store) if items is None else items
         made["accounts"], made["fresh"], cannot = _backfill(items, (signed(store)[1] or {"accounts": []})["accounts"], rates, currency)
         why += cannot
@@ -555,10 +593,10 @@ def _weigh(made: dict[str, Any], why: list[dict[str, Any]], plan: dict[str, Any]
             why.append(block("too_big", str(exc)))
             return
         if found.odd and not cannot:
-            why.append(block("odd", f"有 {len(found.odd)} 件的计费方式和标准的不一样（{'；'.join(found.odd[0].odd)}），证明不了最多花多少"))
+            why.append(block("odd", f"有 {len(found.odd)} 件的计费方式与标准不同（{'；'.join(found.odd[0].odd)}），无法确定最高费用"))
         elif found.unknown and not cannot:
-            why.append(block("past", f"有 {len(found.unknown)} 件算不出可靠的钱数"))
-    made["rates"] = {ref: locked(p) for ref, p in prices.items() if full(p)}
+            why.append(block("past", f"有 {len(found.unknown)} 件的费用无法可靠计算"))
+    made["rates"] = {ref: locked(p, ref in batched and full(p.get("batch"))) for ref, p in prices.items() if full(p)}
 
 
 # --- 单子上的那一格 ---
@@ -614,9 +652,9 @@ def propose(store: Any, plan: dict[str, Any] | None, ask: Any = None, *, largest
     if on:
         why += can["blocks"]
         if cap is None:
-            why.append(block("amount", "先写金额保护的累计金额"))
+            why.append(block("amount", "请填写金额保护的累计金额"))
         elif total and cap < total.total:
-            why.append(block("amount", f"金额不能低于已经花掉和占着的 {text(total.total)} {can['currency']}"))
+            why.append(block("amount", f"金额不能低于已用和预留的 {text(total.total)} {can['currency']}"))
         if not why:
             record = {"on": True, "cap_nano": cap, "currency": can["currency"], "rates": can["rates"], "accounts": kept, "token": ""}
             if now and _same(now, record):
@@ -626,8 +664,8 @@ def propose(store: Any, plan: dict[str, Any] | None, ask: Any = None, *, largest
     stale = bool(now and want is None and (record or why))
     if stale:
         first = next((b for b in why if b["fix"]), why[0] if why else block("resign", ""))  # 几条并成一句的，修复入口给头一条修得了的
-        why, record = [{**first, "words": f"这本书开着金额保护，照现在这样接不下去：{'；'.join(b['words'] for b in why)}。要么改回来，要么解除保护" if why else
-                        "价、型号或者要补算的件和签金额保护的时候不一样了。要接着办，先把五档价逐档核过，连金额一起重签；或者解除保护"}], None
+        why, record = [{**first, "words": f"启用了金额保护，不能按现在的选择继续：{'；'.join(b['words'] for b in why)}。请改回来，或者解除保护" if why else
+                        "费率、模型或要补算的件和确认金额保护时不同。要继续，请逐档核对五档费率并重新确认金额，或者解除保护"}], None
     view = _view(now, on, want, cap, can, largest, est)
     view["on"] = on and (bool(now) or not why)  # 开不成的不写成开着
     view["resign"], view["blocks"] = stale, _said([*why, *(() if on else can["blocks"])])
@@ -639,7 +677,8 @@ def propose(store: Any, plan: dict[str, Any] | None, ask: Any = None, *, largest
 def _same(one: dict[str, Any], other: dict[str, Any]) -> bool:
     """和签着的是不是一回事：金额、币种、补算的一样，价照数比一样。"""
     return all(one[k] == other[k] for k in ("on", "cap_nano", "currency", "accounts")) and one["rates"].keys() == other["rates"].keys() \
-        and all(same_price(one["rates"][r], other["rates"][r]) for r in one["rates"])
+        and all(same_price(one["rates"][r], other["rates"][r]) and _same_batch(one["rates"][r], other["rates"][r]) and _same_batch(other["rates"][r], one["rates"][r])
+                for r in one["rates"])
 
 
 def _next(can: dict[str, Any], largest: dict[str, int] | None) -> int | None:
@@ -662,38 +701,51 @@ def _view(now: dict[str, Any] | None, on: bool, want: dict[str, Any] | None, cap
     sign, words = can["currency"] or (now or {}).get("currency") or "", [NOTE]
     if can["fresh"] and total is not None:
         back = tally(can["fresh"], can["accounts"], sign).total
-        words.append(f"先前有 {len(can['fresh'])} 件发出时没有记全价，照现在所填的价补算约 {text(back)} {sign}，计进已花；开起来就是同意照这样补算。原来的记录不改")
+        words.append(f"先前有 {len(can['fresh'])} 件发送时费率不全，按现在所填的费率补算约 {text(back)} {sign}，计入已用；启用即同意补算。原来的记录不改")
     if on and can["rates"]:
         words += [f"要锁定的 {ref} 五档价，每百万 Token：" + "，".join(f"{PRICE_WORDS[k]} {r[k]}" for k in PRICES) + f"（{r['currency']}）" for ref, r in can["rates"].items()]
-        words += [f"{ref} 的五分钟缓存写填得不比一小时的便宜，请核一下是不是填错了格" for ref, r in can["rates"].items() if cells(r["cache_write"]) >= cells(r["cache_write_1h"])]
+        words += [f"{ref} 走批处理的件照这五档价：" + "，".join(f"{PRICE_WORDS[k]} {r['batch'][k]}" for k in PRICES) for ref, r in can["rates"].items() if "batch" in r]
+        words += [f"{ref} 的五分钟缓存写价不低于一小时的，请核对是否填错" for ref, r in can["rates"].items() if cells(r["cache_write"]) >= cells(r["cache_write_1h"])]
     if total is not None and total.odd:
-        words.append(f"有 {len(total.odd)} 件的计费方式和标准的不一样，按能证明的最高数记着，说不准")
+        words.append(f"有 {len(total.odd)} 件的计费方式与标准不同，按能确定的最高数记录")
     if now and on and cap != now["cap_nano"]:
         words.append(f"金额从 {text(now['cap_nano'])} 改成 {text(cap)} {sign}")
     if now and not on:
-        words.append("解除以后只剩 Token 上限管着，花多少钱不再拦")
+        words.append("解除以后只受 Token 上限限制，不再限制费用")
     if left is not None and one is not None and one > left:
-        words.append(f"还能用 {text(left)} {sign}，下一件最多可能占到 {text(one)}，多半一发就停")
+        words.append(f"还能用 {text(left)} {sign}，下一件最多预留 {text(one)}，可能随即停下")
     return {"on": on, "can": can["can"], "why_not": can["why_not"], "blocks": can["blocks"], "currency": can["currency"], "granted": text(now["cap_nano"]) if now else None,
             "asked": (want["cap"] or None) if want and want["on"] else None, "will_be": text(cap) if on else None,
             "spent": text(total.spent) if known else None, "held": text(total.held) if known else None, "left": text(left), "next": text(one),
             "note": NOTE, "words": "。".join(words) + "。", "now": bool(now), "expected_total": _expected(can, total if known else None, est), "suggest": _suggest(can, total if known else None, one, est),
+            **({"batch_need": _batch_need(can, total if known else None, est)} if est and est.get("批处理各轮") else {}),
             "odd": len(total.odd) if total else 0, "prices": [{"model": ref, **r, "names": dict(PRICE_WORDS)} for ref, r in can["rates"].items()], "backfill": {"items": len(can["fresh"]), "amount": text(back)}}
 
 
+def _row_price(can: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+    """单子上的一行照哪份锁定的价：走批处理的照批处理价。"""
+    price = can["rates"][row["型号引用"]]
+    return connections.batch_price(price) if row.get("批处理") and price.get("batch") else price
+
+
 def _expected(can: dict[str, Any], total: Sum | None, est: dict[str, Any] | None) -> list[str] | None:
+    ends = _ends(can, total, est)
+    return None if ends is None else [text(n) for n in ends]
+
+
+def _ends(can: dict[str, Any], total: Sum | None, est: dict[str, Any] | None) -> list[int] | None:
     """已花和占着的，加这张单子照所填的价往下还要的，低高两头；说不出的是空。"""
     if est is None or total is None or any(r["型号引用"] not in can["rates"] for r in est["分项"]):
         return None
     ends = (("低", "高") if all("低输入" in r for r in est["分项"]) else ("预计", "预计"))
-    return [text(total.total + sum(cost(r[e + "输入"], cells(p["input"])) + cost(r[e + "输出"], cells(p["output"]))
-                                   for r in est["分项"] for p in [can["rates"][r["型号引用"]]])) for e in ends]
+    return [total.total + sum(cost(r[e + "输入"], cells(p["input"])) + cost(r[e + "输出"], cells(p["output"]))
+                              for r in est["分项"] for p in [_row_price(can, r)]) for e in ends]
 
 
 def too_little(view: dict[str, Any]) -> list[str]:
     """真量过的这一件，金额保护里剩的放不放得下。"""
     if view["on"] and view["left"] is not None and view["next"] is not None and Decimal(view["next"]) > Decimal(view["left"]):
-        return [f"金额保护还剩 {view['left']} {view['currency']}，这一件最多可能占到 {view['next']}，不够"]
+        return [f"金额保护还剩 {view['left']} {view['currency']}，这一件最多预留 {view['next']}，不够"]
     return []
 
 
@@ -703,9 +755,20 @@ def _suggest(can: dict[str, Any], total: Sum | None, one: int | None, est: dict[
 
     if est is None or total is None or one is None or any(r["型号引用"] not in can["rates"] for r in est["分项"]):
         return None
-    likely = sum(cost(r["预计输入"], cells(p["input"])) + cost(r["预计输出"], cells(p["output"])) for r in est["分项"] for p in [can["rates"][r["型号引用"]]])
-    need = total.total + max(likely * 3 // 2, likely + one * DEFAULT_CONFIG.max_in_flight_orders)
+    likely = sum(cost(r["预计输入"], cells(p["input"])) + cost(r["预计输出"], cells(p["output"])) for r in est["分项"] for p in [_row_price(can, r)])
+    need = total.total + max(likely * 3 // 2, likely + max(one * DEFAULT_CONFIG.max_in_flight_orders, _widest(can, est)))
     return text(-(-need // (NANO // 10)) * (NANO // 10))
+
+
+def _widest(can: dict[str, Any], est: dict[str, Any]) -> int:
+    """一轮整批交出去，都同时占着；取占得最多的那一轮。"""
+    return max((sum(r["件数"] * dearest(_row_price(can, r), r["单件最大"]) for r in x["各件"]) for x in est.get("批处理各轮", ())), default=0)
+
+
+def _batch_need(can: dict[str, Any], total: Sum | None, est: dict[str, Any]) -> str | None:
+    """选了批处理的，金额至少给到多少才放得下最大的一轮，和 tokens.needed_cap 一个算法；说不出的是空。"""
+    ends = _ends(can, total, est)
+    return None if ends is None else cents(ends[1] + _widest(can, est))
 
 
 def take(store: Any, plan: dict[str, Any] | None, ask: Any, token: str) -> dict[str, Any] | None:
@@ -743,7 +806,7 @@ def accept(store: Any, token: str, ask: Any) -> bool:
         made = offer(store, ask)
         record = grantable(made, token)
         if record is None or made["token"] != token:
-            raise cm.StaleConfirmation("给的码对不上现在的金额保护：保护、价、金额或者账变过。请看过新的再点")
+            raise cm.StaleConfirmation("金额保护已经变化：状态、费率、金额或费用记录变过。请重新核对再确认")
         said, _ = decisions.record(w.conn, decisions.SIGN, SUBJECT, token, {"开": record["on"], "金额": text(record["cap_nano"]), "币种": record["currency"]})
         write(w, record)
         decisions.use(w.conn, said, f"{SUBJECT} {signed(store)[0]}")

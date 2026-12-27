@@ -72,38 +72,7 @@ IMAGE_RULES = {"patch28": 28, "patch32": 32}  # 一块这么大记一个；对�
 
 def thinking(fact: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     """（请求里添的字段，思考会不会仍占输出）。资料没写的什么也不添，当作会占。"""
-    if "thinking" not in fact:
-        return _first_release_thinking(fact)
     return THINKING[fact["protocol"]].get(fact["thinking"], ({}, _ON))
-
-
-# v1.0.0 的书里那份说明没有写思考做法，那时是认名字的。在办的旧书照当时的发法接着办，只在读那种旧说明时用；换过一次单子就不再走这里。
-_FIRST_ANTHROPIC = {**dict.fromkeys(("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5"), "effort_low"), "claude-sonnet-5-5": "between_tools",
-                    **dict.fromkeys(("claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-4-6",
-                                     "claude-haiku-5-5"), "disabled"),
-                    **dict.fromkeys(("claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-5"), "none")}
-_FIRST_GEMINI = (("gemini-3.1-pro", "level_low"), ("gemini-3-pro", "level_low"), ("gemini-3-flash", "level_minimal"),
-                 ("gemini-2.5-flash", "budget_0"), ("gemini-2.5-pro", "budget_128"))
-_FIRST_OPENAI = (("gpt-5.4", "effort_none"), ("gpt-5.2", "effort_none"), ("gpt-5.1", "effort_none"), ("gpt-5", "effort_minimal"), ("o3", "effort_low"), ("o4", "effort_low"))
-
-
-def _first_release_thinking(fact: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    protocol, model = fact["protocol"], fact["model"]
-
-    def named(rows: tuple[tuple[str, str], ...]) -> str | None:
-        return next((way for name, way in rows if model == name or model.startswith(name + "-")), None)
-
-    if protocol == "deepseek":
-        way: str | None = "disabled"
-    elif protocol == "anthropic":
-        way = _FIRST_ANTHROPIC.get(re.sub(r"-[0-9]{8}$", "", model))
-    elif protocol == "gemini":
-        way = named(_FIRST_GEMINI)
-    elif model.startswith("gpt-4.") or named((("gpt-4o", "none"), ("gpt-4", "none"))):
-        way = "none"
-    else:
-        way = named(_FIRST_OPENAI) if official(fact) else None
-    return THINKING[protocol].get(way, ({}, _ON))
 
 
 # --- 上界 ---
@@ -140,12 +109,7 @@ def image_bound(fact: dict[str, Any], size: tuple[int, int] | None) -> int:
     cap = fact["image_tokens"]
     if size is None or not official(fact):
         return cap
-    if "images" in fact:
-        edge = IMAGE_RULES.get(fact["images"]["rule"])
-    else:  # v1.0.0 的书里那份说明没有写公式，照当时的办法
-        edge = {"anthropic": 28, "openai": 32}.get(fact["protocol"])
-        if edge == 32 and not re.fullmatch(r"gpt-5\.4(-[0-9]{4}-[0-9]{2}-[0-9]{2})?", fact["model"]):
-            edge = None
+    edge = IMAGE_RULES.get(fact["images"]["rule"])
     if edge is None:
         return cap
     width, height = size
@@ -158,7 +122,7 @@ def picture_limits(fact: dict[str, Any], count: int) -> tuple[int | None, int, t
         edge = 2000 if count > 20 else 8000
     else:
         edge = deepseek.MAX_EDGE_WHEN_MANY if count >= deepseek.MANY_IMAGES else deepseek.MAX_EDGE
-    told = fact.get("images") or {}
+    told = fact["images"]
     return told.get("max_count"), min(edge, told.get("max_edge") or edge), tuple(told.get("formats") or connections.FORMATS)
 
 
@@ -198,21 +162,21 @@ def _openai_way(fact: dict[str, Any]) -> dict[str, Any]:
             "detail": "high" if "detail_high" in uses else None}
 
 
-CACHE_MARK = {"type": "ephemeral", "ttl": "5m"}  # 唯一核过价的写法；放在哪里只有 encode 定
+CACHE_MARKS = {ttl: {"type": "ephemeral", "ttl": ttl} for ttl in ("5m", "1h")}  # 核过价的两档期限，各只有这一种写法；放在哪里只有 encode 定
 _CACHE_KEY = b'"cache_control":'  # 正文里的引号都带反斜杠，数得到的只会是真的字段名
 
 
-def encode(fact: dict[str, Any], system: str, parts: list[Any], output: int, *, cached: bool = False) -> bytes:
-    """parts 里是字，或者（图片类型，图的字节）。cached：在说明末尾放一处缓存断点，见 cache_policy；别的一个字不变。"""
+def encode(fact: dict[str, Any], system: str, parts: list[Any], output: int, *, cached: str | None = None) -> bytes:
+    """parts 里是字，或者（图片类型，图的字节）。cached 是缓存期限：给了就在说明末尾放一处这一档的断点，见 cache_policy；别的一个字不变。"""
     protocol, extra = fact["protocol"], thinking(fact)[0]
-    if cached and protocol != "anthropic":
-        raise CannotSend("这种接口写法没有核过主动缓存，没有发送")
+    if cached and (protocol != "anthropic" or cached not in CACHE_MARKS):
+        raise CannotSend("这种接口写法或者这一档期限没有核过主动缓存，没有发送")
     plain = len(parts) == 1 and isinstance(parts[0], str)
     if protocol == "anthropic":
         content: Any = parts[0] if plain else [
             {"type": "text", "text": p} if isinstance(p, str) else
             {"type": "image", "source": {"type": "base64", "media_type": p[0], "data": _b64(p[1])}} for p in parts]
-        body = {"model": fact["model"], "max_tokens": output, "system": [{"type": "text", "text": system, "cache_control": CACHE_MARK}] if cached else system,
+        body = {"model": fact["model"], "max_tokens": output, "system": [{"type": "text", "text": system, "cache_control": CACHE_MARKS[cached]}] if cached else system,
                 "messages": [{"role": "user", "content": content}], **extra}
     elif protocol == "gemini":
         made = [{"text": p} if isinstance(p, str) else {"inlineData": {"mimeType": p[0], "data": _b64(p[1])}} for p in parts]
@@ -238,20 +202,25 @@ def encode(fact: dict[str, Any], system: str, parts: list[Any], output: int, *, 
 _PRICED = frozenset({"model", "max_tokens", "system", "messages", "output_config", "thinking"})
 
 
-def marks_wrong(body: bytes, cached: bool) -> bool:
-    """断点的个数和定下的对不上：没说要带的一处也不许有，说了要带的正好一处。"""
-    return body.count(_CACHE_KEY) != cached
+def _marked(system: Any, cached: str) -> bool:
+    """说明是不是正好一块、末尾正好带着定下的那一档断点。"""
+    return (isinstance(system, list) and len(system) == 1 and isinstance(system[0], dict)
+            and system[0] == {"type": "text", "text": system[0].get("text"), "cache_control": CACHE_MARKS[cached]})
 
 
-def unpriced(body: bytes, *, cached: bool = False) -> list[str]:
+def marks_wrong(body: bytes, cached: str | None) -> bool:
+    """断点和定下的对不上：没说要带的一处也不许有，说了要带的正好一处，在说明末尾，期限也是定下的那一档。开没开金额保护都核。"""
+    return body.count(_CACHE_KEY) != bool(cached) or (bool(cached) and not _marked(json.loads(body).get("system"), cached))
+
+
+def unpriced(body: bytes, *, cached: str | None = None) -> list[str]:
     """编码好的 Anthropic 请求里，金额保护没有算过价的项：最外层认不得的，和哪一层里的缓存标记。
 
-    cached：过闸时核过价的那一处断点（说明末尾、五分钟）不算；位置、期限差一点，或者另外还有，照样算。
+    cached：过闸时核过价的那一处断点（说明末尾、这一档期限）不算；位置、期限差一点，或者另外还有，照样算。
     """
     told = json.loads(body)
-    system = told.get("system")
-    if cached and isinstance(system, list) and len(system) == 1 and system[0] == {"type": "text", "text": system[0].get("text"), "cache_control": CACHE_MARK}:
-        told["system"] = system[0]["text"]
+    if cached and _marked(told.get("system"), cached):
+        told["system"] = told["system"][0]["text"]
     found, rest = sorted(set(told) - _PRICED), [told.get("system"), told.get("messages")]
     while rest:
         value = rest.pop()
@@ -300,16 +269,19 @@ def doubled(value: Any) -> bool:
     return isinstance(value, list) and any(map(doubled, value))
 
 
-def refusal_in_doubt(data: bytes, *, whole: bool = True) -> bool:
+def refusal_in_doubt(data: bytes) -> bool:
     """退回的话里有没有“其实收下了、办了、计费了”的迹象。有就不能放占额。
 
-    whole：传输那一头核过是收齐了的。没有凭据、又像 JSON 却解不开的，可能是半份，后半说了什么不知道，也算有。
+    像 JSON 却读不懂的也算有：里面说了什么不知道。收没收齐都一样，长度对得上只说明路上没有丢字，不说明它没有写坏。
+    空的、普通网页和平常一句话的拒绝不在此列。
     """
     try:
         payload = parse_json(data) if data.strip() else None
     except (ValueError, RecursionError):
-        return not whole and data.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"[")
-    if isinstance(payload, list) and len(payload) == 1:
+        return data.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"[")
+    if isinstance(payload, list) and payload:
+        if len(payload) > 1:
+            return True
         payload = payload[0]
     if not isinstance(payload, dict):
         return False
@@ -399,14 +371,11 @@ def _model_matches(fact: dict[str, Any], reported: Any) -> str:
     asked, protocol = fact["model"], fact["protocol"]
     if isinstance(reported, str):
         name = reported.removeprefix("models/") if protocol == "gemini" else reported
-        aliases = fact.get("aliases")
-        if aliases is None and protocol == "deepseek":  # v1.0.0 的说明没有别名这一项，那时认价表里记着的版本名
-            aliases = [known.version] if (known := deepseek.MODELS.get(asked)) else []
         dated = {"anthropic": r"-[0-9]{8}", "openai": r"-[0-9]{4}-[0-9]{2}-[0-9]{2}",
                  "gemini": None if re.search(r"-[0-9]{3}$", asked) else r"-[0-9]{3}"}.get(protocol)
         loose = protocol in ("openai", "deepseek")  # 这两种写法的服务有的改了大小写交回来
         same = (lambda a, b: a.lower() == b.lower()) if loose else (lambda a, b: a == b)
-        if any(same(name, x) for x in (asked, *(aliases or ()))) or (dated and re.fullmatch(re.escape(asked) + dated, name, re.I if loose else 0)):
+        if any(same(name, x) for x in (asked, *fact["aliases"])) or (dated and re.fullmatch(re.escape(asked) + dated, name, re.I if loose else 0)):
             return reported
     shown = f"，回的是 {reported}" if isinstance(reported, str) and re.fullmatch(r"[A-Za-z0-9._/-]{1,60}", reported) else ""
     raise _Odd(f"回件的型号不是要的那一个{shown}")

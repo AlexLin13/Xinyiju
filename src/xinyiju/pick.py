@@ -26,7 +26,7 @@ def pick(what: str = "folder", title: str = "", start: Path | None = None, *, wa
     if what not in ("folder", "file", "type"):
         raise ValueError("只能选文件夹或者文件")
     if not _one.acquire(blocking=False):
-        raise PickerBusy("已经有一个选择窗口开着，先在那个窗口里选好或者取消。")
+        raise PickerBusy("选择窗口已打开，请先在那里选好或者取消。")
     try:
         hidden = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         done = subprocess.run(
@@ -63,8 +63,8 @@ def folder_fault(text: str) -> str:
     if not text:
         return "还没有写。"
     if text.startswith(("\\\\", "//")) or not os.path.isabs(text) or not os.path.splitdrive(text)[0]:
-        return "请从盘符写起，照资源管理器地址栏里的样子写全；网络位置不收。"
-    return "" if os.path.isdir(text) else "没有这个文件夹。只认已经有的，请先建好，或者改一改。"
+        return "请从盘符写起，填写完整路径；网络位置不收。"
+    return "" if os.path.isdir(text) else "没有这个文件夹。请先建好，或者修改路径。"
 
 
 def _typed(root, title: str, start: str) -> str:
@@ -77,7 +77,7 @@ def _typed(root, title: str, start: str) -> str:
     root.resizable(False, False)
     box = ttk.Frame(root, padding=18)
     box.grid()
-    ttk.Label(box, text="照资源管理器地址栏里的样子，从盘符起写全。只写到文件夹，文件名由程序定，同名的不覆盖。").grid(columnspan=2, sticky="w")
+    ttk.Label(box, text="填写文件夹的完整路径，从盘符写起。文件名由程序生成，不覆盖同名文件。").grid(columnspan=2, sticky="w")
     line = ttk.Entry(box, width=70)
     line.insert(0, start)
     line.grid(row=1, columnspan=2, pady=10, sticky="we")

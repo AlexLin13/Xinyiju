@@ -4,7 +4,7 @@
 - 确认要带报价单上的码。码由那张单子的全部依据算出，依据里记的是版本号，所以改过再改回同样的字，旧码也不认。
 - 闸设在派工领活的那一个事务里，和费用那道闸是同一处，谁也绕不过去；这里只答“准不准”，不发请求、不记账。
 - 办到哪里为止写在选项“停点”里：试读、定名、成书。点到成书的另有“贯通”一条：当时签下的选项和条件，报价出来以后逐条对过，
-  全符合才自动接着开译，见 quote.through；不符合就停在报价。
+  全符合才自动接着开译，见 quote.through；不符合就停在报价。条件只有钱、授权还算不算数、办不办得动三类；内容上的缺口不拦，写进成书。
 - 开译以后译名表还会添版（归并、读者改名）。每添一版都有一条 name_change 写明前版后版，一条接一条；接不上的表不认。
 """
 
@@ -27,6 +27,8 @@ EDIT_PROCESSES = frozenset({"fix_review", "ripple_review", "fill_translate"})
 SERVICE = "服务"  # 委托选项：派单和用到的服务说明，见 plan；只有连接名是 api 的书有
 STOP_AT, TO_TRIAL, TO_NAMES, TO_BOOK = "停点", "试读", "定名", "成书"  # 委托选项：办到哪里就停下
 THROUGH = "贯通"  # 委托选项：点到成书的，签下的选项、预计累计界、硬上限和条件
+NAMES_THEN = "签字时的译名表"  # 委托选项：照看试读时签的接着开译的，签字那时译名表是第几版（还没有表的是空的）；后来改过哪些名字照它比
+CLASHES = "定名冲突"  # 委托选项：开译时读者定的名字有哪几处打架、怎样了结，见 quote.clashes；没有的不写
 TRIAL_TRANSLATE = "试译"  # 委托选项：开书时勾了“再试译”；也是那一件的工序叫法
 SECOND_MODEL = "更强型号"  # 委托选项：读页复看仍拿不准时换哪个型号再看一次，空着就是不换
 
@@ -128,6 +130,14 @@ def grant(w: d.Writer, content: dict[str, Any], guard: dict[str, Any] | None = N
         from . import money_guard  # 它也要用本模块
 
         money_guard.write(w, guard)
+
+
+def raise_cap(w: d.Writer, cap: int) -> None:
+    """读者加授权：只提上限，准办到哪一步、哪几页都不变。没有委托的书只有书上那一个数。"""
+    if (c := current(w.store)) is not None:
+        grant(w, {**c, "cap_micros": cap})
+    else:
+        w.conn.execute("UPDATE book_meta SET budget_limit_micros = ? WHERE id = 1", (cap,))
 
 
 def _hand_over(w: d.Writer, before: dict[str, Any], chosen: dict[str, Any], default: str) -> None:
@@ -353,18 +363,19 @@ def book_title(store: Any) -> str:
 
 
 def still_to_ask(store: Any, missing: dict[str, list[dict[str, Any]]]) -> bool:
-    """出网页以前还有没有要读者点头的缺项。报价时说过照做的那几页，和因为它们才查不成的页界，不再问第二遍。
+    """出网页以前还有没有要读者点头的缺项。选了“缺口照做”的（单子上默认）四种都不问，成品里逐处写明。
 
-    选了“缺口照做”的，没抄出来、没译成的都不再问；没对校、没校完照样要问。
+    选了交书前问的、没有委托的照旧问；报价时明说过照做的那几页，和因为它们才查不成的页界，不再问第二遍。
     """
     c = current(store)
     choices = c["choices"] if c is not None and c["stage"] == TRANSLATING else {}
-    anyway = choices.get("缺口照做", False)
-    if not anyway and not choices.get("缺页照做"):
+    if choices.get("缺口照做"):
+        return False
+    if not choices.get("缺页照做"):
         return any(missing.values())
     known = {x["page_id"] for x in missing["没抄出来"]}
     left = [x for x in missing["没对校"] if x.get("page_id") not in known and not known & set(x.get("boundary_id", "").split("_"))]
-    return bool(left or missing["没校完"] or (missing["没译成"] and not anyway))
+    return bool(left or missing["没校完"] or missing["没译成"])
 
 
 def _images(value: Any) -> set[str]:

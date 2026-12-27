@@ -90,7 +90,7 @@ class TheSameBookTwice(ApiBookCase):
         self.service._numbers = iter(range(1, 10**6))
         keeps, book = Keeps(seen), self.shelf / name
         with mock.patch.object(offline_service, "reply_of", keeps):
-            said = self.tell("委托", self.pdf, book, "--型号", REF, "--上限", "9M", "--金额", "60", "--试读", 1, *cache, code=7)
+            said = self.tell("委托", self.pdf, book, "--型号", REF, "--上限", "9M", "--金额", "60", "--试读", 1, *cache, "--批处理", "都即时", code=7)
             self.assertIn("各道工序交给谁", said)
             self.after_trial(name)
             self.confirm(book, "开工单", "--上限", "9M", code=7)
@@ -121,15 +121,16 @@ class TheSameBookTwice(ApiBookCase):
         return by_hand
 
     def test_same_words_same_book_less_money(self) -> None:
-        plain, seen, keeps = self.make("原样")
+        plain, seen, keeps = self.make("原样", "--缓存", "不用")
         cost = self.account(plain, seen, keeps)
         self.assertEqual((self.happened, sum(b'"cache_control":' in s["body"] for s in seen)), ([], 0))
-        cached, seen2, keeps2 = self.make("缓存", "--缓存", "用")
+        cached, seen2, keeps2 = self.make("缓存")  # 不提就是用
         cost2 = self.account(cached, seen2, keeps2)
 
         self.assertEqual(Counter(map(bare, seen)), Counter(map(bare, seen2)))  # 件数、说明、材料、图、次序、输出封顶都一样
         marked = [s for s in seen2 if b'"cache_control":' in s["body"]]
         self.assertTrue(marked)
+        self.assertEqual([n for n in Counter(hand.system_of(json.loads(s["body"])) for s in marked).values() if n < 2], [])  # 带了断点的说明，后面都确有一件照着问
         for s in marked:
             body = json.loads(s["body"])
             self.assertEqual((len(body["system"]), body["system"][0]["cache_control"], s["body"].count(b'"cache_control":')), (1, {"type": "ephemeral", "ttl": "5m"}, 1))
@@ -146,14 +147,16 @@ class TheSameBookTwice(ApiBookCase):
         """头一张单子就摆出建议和缓存；看多少次、改选、不点，都一件不发；另一本书不受影响。"""
         self.service.received = seen = Arrivals()
         said = self.tell("先收着", self.pdf, self.shelf / "先看", code=0)
-        self.assertIn("什么都没有发", said)
+        self.assertIn("只存在本机，没有发送", said)
         desk = workbench.Desk(workbench.Shelf(self.shelf))
         sonnet = "anthropic/claude-sonnet-5-6"
         connections.set_rates(sonnet, {k: str(float(v) / 2) for k, v in hand.PRICE.items()})
         ask = {"what": "opening_deal", "book": "先看", "trial": 1, "cap": "3M", "plan": {"default": REF}}
         first = desk.ask(ask)
         json.dumps(first, ensure_ascii=False)
-        self.assertEqual((first["cache"]["on"], first["cache"]["can"], first["cache"]["choice"]), (False, True, None))
+        self.assertEqual((first["cache"]["on"], first["cache"]["can"], first["cache"]["choice"]), (True, True, "on"))
+        self.assertTrue(all(float(s["worst"]) < 0 < float(s["best"]) for s in first["cache"]["saving"]) and first["cache"]["saving"])  # 两头的估计照写
+        self.assertEqual(desk.ask({**ask, "plan": {"default": REF, "cache": "on"}})["token"], first["token"])
         self.assertTrue(first["advice"]["sends_nothing"])
         self.assertEqual({r["current"] for r in first["advice"]["rows"]}, {REF})
         other = desk.ask({**ask, "plan": {"default": REF, "processes": {"translate": sonnet}, "cache": "on"}})

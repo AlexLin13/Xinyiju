@@ -50,7 +50,7 @@ namespace Xinyiju2.Shell
             var told = new TaskCompletionSource<string>();
             var said = new StringBuilder();
             try { process = Process.Start(info); }
-            catch (Exception e) { Log.Write("后台起不来：" + e.Message); return "程序夹里带的运行环境起不来。请把整个程序夹完整地拷过来再试。"; }
+            catch (Exception e) { Log.Write("后台起不来：" + e.Message); return "程序自带的运行环境不能启动。请重新解压完整的程序再试。"; }
             Process mine = process;
             Log.Write("后台已起 pid=" + mine.Id);
             DataReceivedEventHandler heard = delegate(object s, DataReceivedEventArgs e)
@@ -69,7 +69,7 @@ namespace Xinyiju2.Shell
             {
                 // 还没报到的后台手里不会有书，结束它不丢东西。
                 try { mine.Kill(); } catch { }
-                return "等了 " + StartSeconds + " 秒，后台还没有起来。";
+                return "等了 " + StartSeconds + " 秒，后台仍没有启动。";
             }
             if (told.Task.Result == null)
             {

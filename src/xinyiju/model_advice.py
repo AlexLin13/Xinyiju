@@ -96,9 +96,9 @@ def advise(plan: dict[str, Any], est: dict[str, Any], traits: dict[str, Any], pa
     hard, unsure = traits["groups"][book_traits.HARD], traits["groups"][book_traits.UNSURE]
     rows = [_one(p, plan, offered, asked, traits, hard, unsure, pages, density) for p in plans.processes()]
     changes = [r for r in rows if r["advice"] != KEEP]
-    words = [traits["words"], *(f"{r['label']}：{r['words']}" for r in changes)] if changes else [traits["words"], "各道工序都建议照你现在选的办。"]
+    words = [traits["words"], *(f"{r['label']}：{r['words']}" for r in changes)] if changes else [traits["words"], "各道工序都建议保持当前选择。"]
     made = {"rows": rows, "second": _second(plan, traits), "traits": traits, "words": words, "sends_nothing": True,
-            "limits": ["别家型号照同样多的 Token 折算，各家数法不同，会有出入", "费用只算输入、输出两档标价，不含缓存、重办和优惠", "质量没有打分：没有跑过的不说它行，也不说它不行"]}
+            "limits": ["其他服务商的模型按同样的 Token 数折算，各家计数方法不同，会有出入", "费用只计算输入、输出两档标价，不含缓存、重办和优惠", "没有给质量打分；没有真实跑过的，效果未知"]}
     return {**made, "version": production_digest(made)[:12]}
 
 
@@ -113,19 +113,19 @@ def _one(p: dict[str, Any], plan: dict[str, Any], offered: dict[str, dict[str, A
     tier = {ref: _tier(ref, name, offered[ref], traits) for ref in offered}
     cost = {ref: _cost(row, ref) for ref in offered}
     price = lambda ref: (cost[ref]["high"] is None, cost[ref]["high"] or 0, ref)  # noqa: E731 - 没价的排后面
-    basis = [NEEDS[name], *([f"第 {book_traits.trial_pages._spans(hard)} 页难"] if images and hard else []), *([f"{len(unsure)} 页说不准难不难"] if images and unsure else []),
+    basis = [NEEDS[name], *([f"第 {book_traits.trial_pages._spans(hard)} 页难"] if images and hard else []), *([f"{len(unsure)} 页难度不确定"] if images and unsure else []),
              f"现选：{EVIDENCE[tier[now]]}"]
     advice, pick = KEEP, None
     if now not in able:
         advice, pick = (CHANGE, sorted(able, key=lambda r: (-tier[r], *price(r)))[0]) if able else (BLOCKED, None)
-        words = f"{now} 办不了：{unfit[now]}" + (f"。能办的里头凭据最硬的是 {pick}（{EVIDENCE[tier[pick]]}）" if pick else "；现有的型号没有一个办得了")
+        words = f"{now} 不能用：{unfit[now]}" + (f"。可用的里依据最充分的是 {pick}（{EVIDENCE[tier[pick]]}）" if pick else "；现有的模型都不能用")
     else:
         better = [r for r in able if r != now and tier[r] >= max(need, tier[now]) and (gap := _against(cost[r], cost[now])) and gap["high"].startswith("-")]
         if better:
             advice, pick = CHANGE, sorted(better, key=price)[0]
-            words = f"可以换成 {pick}：{EVIDENCE[tier[pick]]}，照所填的价便宜些"
+            words = f"可以换成 {pick}：{EVIDENCE[tier[pick]]}，按所填的费率更便宜"
         else:
-            words = "保留现选" + ("" if tier[now] >= need else "：没有凭据更硬的可换")
+            words = "保留现选" + ("" if tier[now] >= need else "：没有依据更充分的可换")
     others = sorted((r for r in able if r != now), key=lambda r: (-tier[r], *price(r)))
     return {"process": name, "label": p["label"], "images": images, "sends": "页图和文字" if images else "只有文字", "current": now, "host": offered[now]["host"], "advice": advice, "suggest": pick, "words": words, "basis": basis,
             "confidence": "高" if advice == KEEP and tier[now] == OWN else "中" if tier[pick or now] >= need else "低",
@@ -136,14 +136,14 @@ def _one(p: dict[str, Any], plan: dict[str, Any], offered: dict[str, dict[str, A
 
 
 def _risk(tier: int, need: int, strict: bool, moves: bool) -> list[str]:
-    return [*([f"{EVIDENCE[tier]}{'，这本书又有难的或者说不准的页' if strict else ''}"] if tier < need else []), *(["书会多发到一家"] if moves else [])]
+    return [*([f"{EVIDENCE[tier]}{'，这本书有难的或难度不确定的页' if strict else ''}"] if tier < need else []), *(["书会多发到一家"] if moves else [])]
 
 
 def _second(plan: dict[str, Any], traits: dict[str, Any]) -> dict[str, Any]:
     """“更强型号”那一格：只在复看仍拿不准时才用得上。"""
     trial = traits["trial"]
     left = trial["unsure"] if trial else None
-    words = f"现选 {plan['second']}，只在复看仍拿不准时用" if plan["second"] else f"试读里有 {left} 处疑问没有着落，可以另选一个只管这种时候" if left else "现在没有要用它的地方，空着就好" if trial else "试读以后才知道有没有要用它的地方"
+    words = f"现选 {plan['second']}，只在复看仍拿不准时用" if plan["second"] else f"试读里有 {left} 处疑问没有解决，可以另选一个只用于这种情况" if left else "现在用不到，可以空着" if trial else "试读以后才知道是否用得到"
     return {"current": plan["second"] or None, "unsure": left, "words": words}
 
 

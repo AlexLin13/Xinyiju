@@ -82,6 +82,7 @@ class Tree(HTMLParser):
 def build(book, **changes):
     args = {"snapshot": book.snapshot, "states": book.states, "figure_modes": book.figure_modes, "title": book.title}
     args.update(changes)
+    args = {**book.laid(args["snapshot"]), **args}
     return build_web(book.store, args.pop("snapshot"), args.pop("states"), page_config=book.page_config, **args)
 
 
@@ -298,10 +299,12 @@ class TestFivePages(Common, WebCase):
 
     def test_about_this_version(self) -> None:
         self.assertEqual([(k, n.text) for k, n in self.about()], [
-            ("原件", "共 5 页"), ("没抄出来", "没有"), ("没对校", "没有"), ("没译成", "没有"), ("没校完", "没有"),
+            ("书名和作者", "中文书名《五页样书》，开书时写的，没有另外定名；原书名没有认出来；作者没有认出来"),
+            ("版次", "完整的一版。第几版写在文件夹或者文件的名字里"),
+            ("原件", "共 5 页"), ("没译成", "没有"), ("没抄出来", "没有"), ("没对校", "没有"), ("没校完", "没有"),
             ("看不清", "共 5 处原书第 3 页，4 处原书第 4 页，1 处"),
             ("空白和略过", "空白页 0 页；只有略过内容的页 0 页；略过的内容 10 处"),
-            ("没做的", "没有做通读，没有 AI 注，没有导读")])
+            ("没做的", "本书由 AI 翻译，建议联网查证。办的时候没有做通读，没有 AI 注，没有导读")])
 
     def test_changing_one_translation_changes_only_the_page(self) -> None:
         sid = "U0002"
@@ -424,6 +427,8 @@ class TestSmallBook(Common, WebCase):
                           ("原书第 8 页只有略过的内容。看原书第 8 页", page(8))])
         about = dict(self.about())
         self.assertEqual({k: [li.text for li in n.all(tag="li")] or n.text for k, n in about.items()}, {
+            "书名和作者": "中文书名《小书》，开书时写的，没有另外定名；原书名没有认出来；作者没有认出来",
+            "版次": "完整的一版。第几版写在文件夹或者文件的名字里",
             "原件": "共 10 页",
             "没抄出来": [f"原书第 {n} 页" for n in (1, 3, 4, 10)],
             "没对校": [f"原书第 {n} 页" for n in (1, 3, 4, 6, 10)]
@@ -432,10 +437,10 @@ class TestSmallBook(Common, WebCase):
             "没校完": ["原书第 6 页，正文"],
             "看不清": ["原书第 5 页，1 处", "原书第 6 页，1 处"],
             "空白和略过": "空白页 1 页；只有略过内容的页 1 页；略过的内容 2 处",
-            "没做的": "没有做通读，没有 AI 注，没有导读"})
+            "没做的": "本书由 AI 翻译，建议联网查证。办的时候没有做通读，没有 AI 注，没有导读"})
         self.assertEqual([n.text for n in self.root.one("about").all(tag="dt")],
-                         ["原件", "没抄出来的页", "没对校的页和接缝", "没译成的段", "没校完的段", "看不清的地方",
-                          "空白页和略过的内容", "没做的事"])
+                         ["书名和作者", "版次", "原件", "没译成的段", "没抄出来的页", "没对校的页和接缝", "没校完的段", "看不清的地方",
+                          "空白页和略过的内容", "AI 翻译声明"])
 
     def test_every_page_can_be_opened_from_the_body(self) -> None:
         opened = {a["href"] for css in ("book", "notes", "empty-pages") for a in self.root.one(css).all("page-link")}

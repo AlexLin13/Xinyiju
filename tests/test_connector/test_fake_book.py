@@ -56,7 +56,7 @@ def request(attempt: str, order: str = "tl_U0001", units=FIRST_BATCH, process: s
     return ConnectorRequest(
         attempt_id=attempt, order_id=order, connector_name="fake_main", model_name="fake-m1", process_name=process,
         attempt_reason="initial", units=[WorkUnit(u) for u in units], format_instructions="", step_no=step,
-        round_no={"proofread": 5, "translate": 11, "copyedit": 12, "translation_review": 13}.get(process),
+        round_no={("proofread", 1): 1, ("proofread", 2): 5}.get((process, step), {"translate": 11, "copyedit": 12, "translation_review": 13}.get(process)),
     )
 
 

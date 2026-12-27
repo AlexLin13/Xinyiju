@@ -15,7 +15,8 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Callable
 
-from . import book_app, bookshelf, commission, e_store, front_desk, unanswered
+from . import batches, book_app, bookshelf, commission, e_store, front_desk, unanswered
+from . import plan as plans
 
 _DONE = "办完了"  # book_status 里的步骤名
 _BY_USER = ("user_stop", "user_pause")
@@ -73,13 +74,29 @@ def busy(desk: Any) -> list[dict[str, Any]]:
     return [{k: b[k] for k in ("name", "title", "in_flight", "halted")} for b in status(desk) if b["kind"] == "working"]
 
 
+def _put_down(desk: Any, name: str) -> bool:
+    """外面只有等取回的批、没有别的在办的，记一笔放下就行，不算停过。记完再看一眼有没有刚起步的命令：有就不能这样了事。"""
+    try:
+        folder = desk.shelf.register.places()[name]
+        store = book_app._open(folder, holding_lock=False)
+        try:
+            return batches.put_down(store) and not book_app.starting(folder, plans.stopped_times(store))
+        finally:
+            store.close(do_checkpoint=False)
+    except Exception:  # noqa: BLE001 - 放不下的照平常停，停不了那一头会说
+        return False
+
+
 def stop(desk: Any, names: Any = None) -> dict[str, Any]:
-    """停这几本；不点名就是全部在办的。和页面上的“停止”走同一个入口。"""
+    """外壳退出、关机以前叫停；不点名就是全部在办的。和页面上的“停止”走同一个入口；只剩等取回的批的那几本放下就行，授权照旧。"""
     if not isinstance(names, list):
         names = [b["name"] for b in busy(desk)]
     stopped, failed = [], []
     for name in names:
         try:
+            if _put_down(desk, name):
+                stopped.append(name)
+                continue
             desk.do({"action": "stop", "book": name})
             stopped.append(name)
         except Exception as exc:  # noqa: BLE001 - 一本停不了不耽误别的

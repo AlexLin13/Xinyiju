@@ -228,9 +228,9 @@ const drawToc = (links, rows) => {
   lacks.forEach((x, n) => { if (!x.id) x.id = `lost-${n}`; });
   const saying = (x) => x.matches(".lost-page") ? x.querySelector(".lost").textContent
     : `${{ "没译成": "没有译成", "没校完": "没校完" }[x.dataset.state] || "有看不清的字"}：${headOf(x).slice(0, 18)}`;
-  $("toc-list").replaceChildren(...[top.children.length ? top : p("这本书没有题名可列。", { class: "soft" }),
+  $("toc-list").replaceChildren(...[top.children.length ? top : p("这本书没有章节标题。", { class: "soft" }),
     el("ul", {}, ends.map(([selector, text]) => row(["data-part", selector, text]))),
-    lacks.length ? el("h3", { text: `缺着的地方（${lacks.length}）` }) : null,
+    lacks.length ? el("h3", { text: `缺漏（${lacks.length}）` }) : null,
     lacks.length ? el("ul", { id: "lacks" }, lacks.map((x) => row(["data-to", x.id, saying(x)]))) : null].filter(Boolean));
   drawChapter();
 };
@@ -449,11 +449,11 @@ const lostRows = () => {
   if (!lost) return [];
   const named = (x) => { const c = chapters[chapterAt(segments.get(x.segment))]; return `${x.side}${c ? `（${c.words}）` : ""}`; };
   const there = (lost.choices || []).filter((x) => segments.has(x.segment));
-  return [el("p", {}, `${lost.said}${lost.head ? `你读到的是“${lost.head}……”。` : ""}`),
+  return [el("p", {}, `${lost.said}${lost.head ? `上次读到“${lost.head}……”。` : ""}`),
     el("p", {}, there.map((x) => button(`去${named(x)}`, async () => { lost = null; drawBanner(); await jump(segments.get(x.segment), false); })),
       lost.from && lost.from !== version && state.versions.includes(lost.from)
-        ? button(`回 ${lost.from} 看原来那一处`, () => { const { from, spot } = lost; return show(from, spot); }) : null,
-      button("就从这里读", () => { lost = null; keep(false); drawBanner(); }))];
+        ? button(`回到 ${lost.from} 的原位置`, () => { const { from, spot } = lost; return show(from, spot); }) : null,
+      button("从这里开始读", () => { lost = null; keep(false); drawBanner(); }))];
 };
 const drawBanner = () => {
   const said = [...notes_].map((words) => p(words)), lines = [...lostRows(), ...said, ...makeRows()];
@@ -496,18 +496,18 @@ const makeRows = () => {
   const rows = [], newer = state.latest && version && version !== state.latest;
   if (newer) {
     const whole = scopeOf(version) === "正文" && scopeOf(state.latest) === "完整";
-    rows.push(el("p", {}, whole ? `附项补齐了，完整的一版是 ${state.latest}，你看的是先读的 ${version}。` : Number(state.latest.slice(1)) > Number(version.slice(1)) ? `已出 ${state.latest}，你看的是 ${version}。` : `书现在用回了 ${state.latest}，你看的是 ${version}。`,
-      button(whole ? "换到完整版，还停在这一处" : "去看这一处", () => show(state.latest), { id: "see-latest" })));
+    rows.push(el("p", {}, whole ? `完整的一版 ${state.latest} 已生成，当前阅读的是先读的一版 ${version}。` : Number(state.latest.slice(1)) > Number(version.slice(1)) ? `已出 ${state.latest}，当前阅读的是 ${version}。` : `现在使用的是 ${state.latest}，当前阅读的是 ${version}。`,
+      button(whole ? "换到完整版" : "换到这一版", () => show(state.latest), { id: "see-latest" })));
   }
-  if (running()) rows.push(p(`正在${{ "重制": "更新阅读版", "网页": "做阅读版" }[state.job.action] || state.job.action}，书照样可以读。`, { class: "soft" }));
-  else if (state.job && state.job.code && mine) rows.push(p(`没有办成：${state.job.said}`, { class: "bad" }));
+  if (running()) rows.push(p(`正在${{ "重制": "更新阅读版", "网页": "生成阅读版" }[state.job.action] || state.job.action}，不影响阅读。`, { class: "soft" }));
+  else if (state.job && state.job.code && mine) rows.push(p(`没有完成：${state.job.said}`, { class: "bad" }));
   if (running() || !making) return rows;
   const can = (words) => making.can.includes(words) || Boolean(making.half && making.half.can.includes(words));
   const kids = [];
   if (can("继续制作")) kids.push(button("继续制作", () => remake(), { id: "go-on", class: "go" }));
   if (can("隔离这半份")) {
-    kids.push(button("隔离这半份", async () => {
-      if (await sure("隔离这半份", ["只把没做完的这半份挪到一边，不删。做好的各版一个也不动。隔离以后可以重新制作。"], "隔离")) await started("drop_half_web", { version: making.half.version });
+    kids.push(button("隔离未完成的文件", async () => {
+      if (await sure("隔离未完成的文件", ["没有做完的文件移到一边，不删除；已有各版不变。隔离以后可以重新制作。"], "隔离")) await started("drop_half_web", { version: making.half.version });
     }, { id: "set-aside" }));
   }
   if (can("修复阅读版")) kids.push(button("修复阅读版", () => started("revise_remake", {}), { id: "repair", class: "go" }));
@@ -522,7 +522,7 @@ const makeRows = () => {
 /* 更新阅读版。书里有没办成的地方、还没点过头的，先列给他看 */
 const remake = async (modes) => {
   const got = await look("revise_figures", modes ? { modes } : {});
-  if (got.confirm && !await sure("有没办成的地方，要你看过才出", [...got.missing, "照这样出的话，这一版里会照实写明缺在哪里。"], "看过了，照这样出")) return;
+  if (got.confirm && !await sure("有缺项，请先看过再生成阅读版", [...got.missing, "照这样生成，阅读版里会写明缺在哪里。"], "已看过缺项，生成阅读版")) return;
   // 改过的、断在半路的走重制；书没有改，是附项办到了，照现在这份书另要一版。附项还没齐的先不抄整页原图
   const again = !modes && (pending && pending.saved || making && making.half);
   await started(again ? "revise_remake" : "new_web", { ...(modes ? { modes } : {}), ...(got.confirm ? { confirm: got.confirm } : {}),
@@ -548,7 +548,7 @@ const follow = async () => {
     await refresh(true);
     if (mine && state.job && !state.job.code && state.latest && state.latest !== version && !typing()) {
       await show(state.latest);
-      tell(`阅读版更新到 ${state.latest} 了，还在原来的地方。`);
+      tell(`阅读版已更新到 ${state.latest}，阅读位置不变。`);
     }
   } finally { following = false; }
   mine = false;
@@ -562,21 +562,14 @@ const refresh = async (whole = true) => {
   pending = making && making.pending;
 };
 
-/* 从前的排版照样读，不催；想要新排版的，在目录里版次底下自己点一下，字不变，另出一版 */
-const drawOlder = () => {
-  const box = $("older"), on = Boolean(making && making.older && making.same && making.healthy) && version === making.version && !running();
-  box.hidden = !on;
-  box.replaceChildren(...on ? ["这一版是从前的排版，照样能读。", button("照现在的排版另出一版", () => { $("toc").close(); return remake(); }, { id: "restyle" })] : []);
-};
-
 /* 卷首写明这是先读的一版、还缺什么。缺的随办随变，所以现问，不写死在成品里 */
 const drawOwed = () => {
   main.querySelector(".owed")?.remove();
   if (scopeOf(version) !== "正文") return;
   const lacks = (making && making.lacking) || [];
-  main.querySelector(".start")?.after(el("div", { class: "owed" }, p("这是先读的一版：正文齐了，可以放心读。"),
-    lacks.length ? [p("这一份里还没有："), el("ul", {}, lacks.map((x) => el("li", { text: x.words || `${x.what}：${x.state}` }))), p("补齐以后会在顶上告诉你，换过去还停在原来的地方。")]
-      : p("附项都有了交代，完整的一版可以换过去看。")));
+  main.querySelector(".start")?.after(el("div", { class: "owed" }, p("这是先读的一版，正文已完成。"),
+    lacks.length ? [p("还没有："), el("ul", {}, lacks.map((x) => el("li", { text: x.words || `${x.what}：${x.state}` }))), p("补齐以后顶部会有提示，换版后阅读位置不变。")]
+      : p("所选的附项都已处理完，可以换到完整的一版。")));
 };
 
 /* ---------- 打开一版 ---------- */
@@ -590,11 +583,10 @@ const load = async (wanted) => {
   apply();
   const select = $("version");
   select.replaceChildren(...state.versions.map((v) => el("option", { value: v,
-    text: `${v}${v === state.latest ? "（最新）" : ""}${scopeOf(v) === "正文" ? "（先读，不含注和导读）" : ""}` })));
+    text: `${v}${v === state.latest ? "（最新）" : ""}${scopeOf(v) === "正文" ? "（先读，只有正文）" : ""}` })));
   select.value = wanted;
   history.replaceState(null, "", `/read?${new URLSearchParams({ book: name, id: bookId, v: wanted })}`);
   drawOwed();
-  drawOlder();
   const edition = select.firstChild;
   // 层级回件可能晚于读者打开目录。此时替换按钮会丢掉键盘焦点和展开位置。
   look("reading_outline", { v: wanted }).then((got) => {
@@ -621,12 +613,12 @@ const arrive = async (spot, from, marked) => {
   let seg = segments.get(spot.segment), at = null;
   if (from === version) {
     if (seg && (head === null || headOf(seg) === head)) at = { ...spot, seg };
-    else { say("记着的那一处和这一版对不上，没有替你跳。"); return false; }
+    else { say("上次读到的位置和这一版对不上，没有跳转。"); return false; }
   } else if (from || !seg) {
     const got = await look("find_place", { v: version, segment: spot.segment, from_v: from, near: spot.near });
     seg = got.segment ? segments.get(got.segment) : null;
     if (!seg || got.kind === "same" && head !== null && headOf(seg) !== head) {
-      lost = { said: got.segment ? "记着的那一处和这一版对不上，没有替你跳。" : got.said, choices: got.choices, head: (spot.near || head || "").slice(0, 16), from, spot };
+      lost = { said: got.segment ? "上次读到的位置和这一版对不上，没有跳转。" : got.said, choices: got.choices, head: (spot.near || head || "").slice(0, 16), from, spot };
       tell(lost.said);
       return false;
     }
@@ -665,14 +657,14 @@ const open_ = async () => {
   prefs = state.prefs;
   apply();
   say(state.notice);
-  if (!state.versions.length) throw new Error("这本书还没有可以读的成品。");
+  if (!state.versions.length) throw new Error("这本书还没有阅读版。");
   const spot = state.position;
   const linked = /^#U\d{4,}$/.test(location.hash) ? location.hash.slice(1) : "";
   let wanted = asked.get("v") || (spot && spot.v) || state.latest;
   if (!state.versions.includes(wanted)) {
     // 当前这一版的文件不见了：不拿别的旧版顶，让他自己选
-    if (!state.latest) throw new Error("现在这一版的网页文件不见了。请回到这本书，在“导出与版本”里修复阅读版，或者打开旧的一版。");
-    if (wanted) say(`${wanted} 打不开，换成最新的 ${state.latest}。`);
+    if (!state.latest) throw new Error("当前这一版的文件找不到了。请回到这本书，在“导出与版本”里修复阅读版，或者打开旧版。");
+    if (wanted) say(`${wanted} 打不开，已换成最新的 ${state.latest}。`);
     wanted = state.latest;
   }
   await load(wanted);
@@ -707,10 +699,10 @@ document.addEventListener("visibilitychange", async () => {
 
 const CHOICES = {
   size: [16, 18, 20, 22, 24, 28].map((v) => [v, `${v}`]),
-  line: [[1.6, "紧"], [1.85, "舒"], [2.2, "松"]],
-  paper: [["auto", "跟着系统的明暗"], ["cream", "米黄"], ["white", "纸白"], ["night", "夜"]],
+  line: [[1.6, "紧凑"], [1.85, "适中"], [2.2, "宽松"]],
+  paper: [["auto", "跟随系统"], ["cream", "米黄"], ["white", "纸白"], ["night", "深色"]],
   width: [[28, "窄，约 28 字"], [34, "中，约 34 字"], [40, "宽，约 40 字"]],
-  columns: [[true, "左右两栏"], [false, "上下排"]],
+  columns: [[true, "左右两栏"], [false, "上下排列"]],
 };
 const apply = () => {
   root.dataset.paper = prefs.paper;
@@ -746,15 +738,15 @@ $("version").addEventListener("change", (event) => { $("toc").close(); show(even
 $("editions").addEventListener("toggle", async () => {
   if (!$("editions").open) return;
   const box = $("editions-list");
-  box.replaceChildren(p("正在取……", { class: "soft" }));
+  box.replaceChildren(p("正在读取……", { class: "soft" }));
   try {
     const { versions } = await look("revise_versions");
     box.replaceChildren(el("ul", {}, versions.toReversed().map((v) => el("li", {}, `${v.version}${v.version === version ? "（正在看）" : ""}`,
       v.changes.length ? `：${v.changes.join("；")}` : "",
-      v.exists ? v.version === version ? null : button("只读地看这一版", () => { $("toc").close(); return show(v.version); }, { "aria-label": `看 ${v.version}` })
-        : v.restored_as.length ? `（文件丢了，已经补制成 ${v.restored_as.join("、")}）`
+      v.exists ? v.version === version ? null : button("只读打开这一版", () => { $("toc").close(); return show(v.version); }, { "aria-label": `看 ${v.version}` })
+        : v.restored_as.length ? `（文件丢失，已补制成 ${v.restored_as.join("、")}）`
           : v.can_restore ? button("补制当时的版本", () => { $("toc").close(); return started("revise_remake", { version: v.version }); }, { "aria-label": `补制 ${v.version}` })
-            : "（文件丢了，当时的依据不全，补不出来）"))));
+            : "（文件丢失，依据不全，不能补制）"))));
   } catch (error) { box.replaceChildren(p(error.message, { class: "bad" })); }
 });
 
@@ -800,7 +792,7 @@ const leafView = (box, extra) => {
       leaf.append(mark);
     }
     const about = marks.filter((m) => !m.box);
-    hint.textContent = about.length ? `约在此处，位于这一页的${[...new Set(about.map((m) => m.pos))].join("、")}。标出来的是大概的范围：照录时只记了位置，没有量坐标。`
+    hint.textContent = about.length ? `约在此处，位于这一页的${[...new Set(about.map((m) => m.pos))].join("、")}。标出的是大致范围，照录时没有记录坐标。`
       : marks.length ? "框出来的就是这一处。" : Object.keys(spots).length ? "这一段不在这一页上。" : "";
     const span = Object.keys(spots).sort((a, b) => Number(a) - Number(b));
     if (span.length > 1) hint.textContent += ` 本段按原书第 ${span.join("、")} 页顺读，翻页后恢复原大小，双击可放大。`;
@@ -901,7 +893,7 @@ const drawSide = () => {
   const late = () => turn !== sideTurn;
   const put = (...kids) => { if (!late()) body.replaceChildren(...kids.flat(Infinity).filter(Boolean)); };
   ({ source: drawSource, page: drawPage, edit: drawEdit })[sideTab](seg, put, late).catch((error) => {
-    put(p(error.message, { class: "bad" }), button("再取一次", () => drawSide()));
+    put(p(error.message, { class: "bad" }), button("重试", () => drawSide()));
   });
 };
 const pickTab = (tab) => { sideTab = tab; drawSide(); $(`tab-${tab}`).focus({ preventScroll: true }); };
@@ -931,7 +923,7 @@ const drawSource = async (seg, put) => {
   const mine = seg.dataset.mine ? p(`${seg.dataset.mine}。`, { class: "by-reader" }) : null;
   put(mine, el("div", { class: "part" }, p(words || "这一段没有字。", { lang: "und" })));
   const parts = await fetchSources(seg.dataset.seg);
-  put(mine, parts.length > 1 ? p(`这一段跨 ${new Set(parts.map((x) => x.page)).size} 页，分 ${parts.length} 截。`, { class: "soft" }) : null, parts.map((part) => el("div", { class: "part" },
+  put(mine, parts.length > 1 ? p(`这一段跨 ${new Set(parts.map((x) => x.page)).size} 页，分 ${parts.length} 部分。`, { class: "soft" }) : null, parts.map((part) => el("div", { class: "part" },
     button(`看原书第 ${part.page} 页${part.marks.length ? `，${[...new Set(part.marks.map((m) => m.pos))].join("、")}` : ""}`, () => { pageWanted = part.page; pickTab("page"); }),
     p(part.text || "（没有字）", { lang: "und" }))));
 };
@@ -943,8 +935,8 @@ const drawPage = async (seg, put, late) => {
   pageWanted = 0;
   if (late()) return;
   const file = (no) => pages.find((f) => pageNo(f) === no);
-  const leaf = leafView(box, (now, marked) => el("button", { type: "button", "data-leaf": "full", text: "满窗看", onclick: () => openPage(now(), marked()) }));
-  put(nos.length > 1 ? el("div", { class: "acts" }, nos.map((no) => button(`第 ${no} 页那一截`, () => leaf.open(file(no), spots)))) : null, box);
+  const leaf = leafView(box, (now, marked) => el("button", { type: "button", "data-leaf": "full", text: "全窗查看", onclick: () => openPage(now(), marked()) }));
+  put(nos.length > 1 ? el("div", { class: "acts" }, nos.map((no) => button(`第 ${no} 页的部分`, () => leaf.open(file(no), spots)))) : null, box);
   leaf.open(file(wanted), spots);
 };
 
@@ -1004,21 +996,21 @@ const exactFold = (rows) => el("details", {}, el("summary", { text: "精确数�
   const out = el("span", { text: whole(n) });
   return [el("span", { text: words }), out, natural(n) === null ? el("span") : button("复制", async () => {
     try { await navigator.clipboard.writeText(String(n)); tell(`已复制：${n}`); }
-    catch { out.textContent = String(n); getSelection().selectAllChildren(out); tell("浏览器不允许直接复制，已经替你选中，请按 Ctrl+C。"); }
+    catch { out.textContent = String(n); getSelection().selectAllChildren(out); tell("浏览器不允许直接复制，已选中，请按 Ctrl+C。"); }
   }, { "aria-label": `复制${words}的整数` })];
 })));
 /* 花钱的只从这里点出去：件数在最前，哪一样不知道就写“未知” */
-const sureSend = (offer, where) => sure("将发送 1 项：普通 1 项，补发 0 项", [el("dl", { class: "says" }, [
+const sureSend = (offer, where) => sure("将发送 1 项", [el("dl", { class: "says" }, [
   ["发哪一项", `复看 · ${where}`], ["接收方", `${offer.connector}，模型 ${offer.model}`], ["内容", (offer.sends || offer.scope || []).join("；") || "未知"],
   ["新增预留", `最多 ${amount(offer, offer.estimate["最高"])}，出错重试也算在内`],
-  ["费用", !offer.real ? "模拟服务，不扣钱" : offer.money?.next ? `按所填费率估算，每次请求最多 ${offer.money.next} ${offer.money.currency}，以服务商的账单为准` : "未知，没有可以用来估算的费率"],
-  ["授权范围", `只有这一次复看，累计上限 ${amount(offer, offer.cap_micros)}`], ["不会发送", "单子上没有列的内容和别的任务"],
+  ["费用", !offer.real ? "模拟服务，不产生费用" : offer.money?.next ? `按所填费率估算，每次请求最多 ${offer.money.next} ${offer.money.currency}，以服务商的账单为准` : "未知，没有可以用来估算的费率"],
+  ["授权范围", `只限这一次复看，累计上限 ${amount(offer, offer.cap_micros)}`],
   ["停止后", "不再开始新的请求。已经开始的请求不能撤回，可能仍会上传、返回并计费。"],
 ].map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]))], "确认发送这 1 项");
 
 const drawEdit = async (seg, put, late) => {
   const sid = seg.dataset.seg;
-  put(p("正在取……", { class: "soft" }));
+  put(p("正在读取……", { class: "soft" }));
   let v;
   [v, pending] = await Promise.all([look("revise_segment", { id: sid }), look("revise_pending")]);
   if (late()) return;
@@ -1047,12 +1039,12 @@ const drawEdit = async (seg, put, late) => {
   /* 落笔。三种不能直接写的各有各的话：要先点头的、看过以后又变了的、碰到你先前改定过的 */
   const settle = async (action, ask, saved) => {
     const got = await act(action, ask);
-    if (got.asks) return await sure("先等一下，还没有写", got.asks, "看过了，就这样改") ? settle(action, { ...ask, confirm: got.confirm }, saved) : null;
+    if (got.asks) return await sure("还没有保存，请先确认", got.asks, "确认修改") ? settle(action, { ...ask, confirm: got.confirm }, saved) : null;
     if (got.outdated || got.guarded) { redraw(got.said); return null; }
     for (const x of saved || []) { const left = written.get(sid) || {}; delete left[x.key]; if (!Object.keys(left).length) written.delete(sid); }
     pending = await look("revise_pending");
-    redraw(got.same ? "和现在的一样，没有动。" : [...got.done.said, ...got.done.hints, got.making ? "正在更新阅读版，好了会带你换过去，还在原处。" : pending.saved ? `已存 ${pending.saved} 处，阅读版还未更新。` : "",
-      got.ripple ? `可能要跟着看一眼的有 ${got.ripple} 段。` : ""].filter(Boolean).join("\n"));
+    redraw(got.same ? "和现在的内容相同，没有改动。" : [...got.done.said, ...got.done.hints, got.making ? "正在更新阅读版，完成后自动换到新版，阅读位置不变。" : pending.saved ? `已存 ${pending.saved} 处，阅读版还未更新。` : "",
+      got.ripple ? `有 ${got.ripple} 段可能需要跟着改。` : ""].filter(Boolean).join("\n"));
     if (got.making) { mine = true; follow(); } else { refresh(true).then(drawBanner); }
     return got;
   };
@@ -1065,21 +1057,21 @@ const drawEdit = async (seg, put, late) => {
     const batch = el("input", { type: "checkbox" });
     batch.checked = pending.batch;
     const impact = got.impact || [];
-    result.replaceChildren(...[el("div", { class: "box", tabindex: "-1" }, el("h3", { text: "会改成这样，还没有写" }),
+    result.replaceChildren(...[el("div", { class: "box", tabindex: "-1" }, el("h3", { text: "修改后的样子，还没有保存" }),
       sides.map((k) => [p(k === "words" ? "译文" : "原文", { class: "soft" }), differ(one.before[k], one.after[k])]),
       rows.filter((x) => x.do === "改注").map((x) => [p("AI 注", { class: "soft" }), differ(notes.find((n) => n.id === x.id).was, x.text)]),
       sides.length ? null : list(got.said),
-      got.asks.length ? el("div", { class: "box risk" }, el("b", { text: "请先看清：" }), list(got.asks)) : null,
+      got.asks.length ? el("div", { class: "box risk" }, el("b", { text: "请先确认：" }), list(got.asks)) : null,
       list(got.hints),
-      impact.length ? el("details", {}, el("summary", { text: `可能要跟着看的有 ${impact.length} 处` }),
-        list(impact.map((x) => `${label(x.id)}${x.locked ? "（你改定过的，不会动它）" : ""}：${[x.why].flat().join("；")}`)), p(got.may_miss || "", { class: "soft" }))
-        : p("没有找到要跟着动的地方。", { class: "soft" }),
-      el("label", { class: "tick" }, batch, "先攒着，改完几处再一起更新阅读版"),
+      impact.length ? el("details", {}, el("summary", { text: `可能需要跟着改的有 ${impact.length} 处` }),
+        list(impact.map((x) => `${label(x.id)}${x.locked ? "（你改定过，模型不会改动）" : ""}：${[x.why].flat().join("；")}`)), p(got.may_miss || "", { class: "soft" }))
+        : p("没有找到需要跟着改的地方。", { class: "soft" }),
+      el("label", { class: "tick" }, batch, "暂不更新，改完几处再一起更新阅读版"),
       el("div", { class: "acts" },
-        button("就这样改，只改这里", () => settle("revise", { items: rows, make: !batch.checked, ...(got.token ? { confirm: got.token } : {}),
+        button("保存修改", () => settle("revise", { items: rows, make: !batch.checked, ...(got.token ? { confirm: got.token } : {}),
           ...(saved && saved.length === 1 && saved[0].draft ? { draft: saved[0].draft.draft } : {}) }, saved), { class: "go", id: "commit" }),
         button("取消", () => { result.replaceChildren(); words.area.focus(); })),
-      p("不发给模型，不花钱。以后模型也不会改你写定的字。", { class: "soft" }))].filter(Boolean));
+      p("只在本机保存，不发送，不产生费用。保存以后，模型不会改动这些字。", { class: "soft" }))].filter(Boolean));
     batch.addEventListener("change", () => act("revise_batch", { on: batch.checked }).catch((e) => fail(e, batch)));
     result.firstChild.focus({ preventScroll: true });
     result.scrollIntoView({ block: "nearest" });
@@ -1087,7 +1079,7 @@ const drawEdit = async (seg, put, late) => {
   const drafts = async () => {
     for (const x of changed()) await act("revise_draft", { do: x.do_, id: x.id, text: x.area.value, seen: seen(x) });
     for (const x of changed()) delete (written.get(sid) || {})[x.key];
-    redraw("存成草稿了，只在这台电脑上，书和正在办的都没有动。");
+    redraw("草稿已保存，只存在本机，译文和正在进行的任务都没有变。");
   };
 
   const said = lastSaid;
@@ -1095,45 +1087,43 @@ const drawEdit = async (seg, put, late) => {
   put(
     said ? el("div", { class: "box", id: "edit-said" }, said.split("\n").map((x) => p(x))) : null,
     v.figure_mode ? figureBox(v, sid) : null,
-    version !== state.latest ? p(`你看的是 ${version}。这里改的是书现在的稿子，旧版不会动。`, { class: "soft" }) : null,
+    version !== state.latest ? p(`当前阅读的是 ${version}。这里修改的是当前译文，旧版不变。`, { class: "soft" }) : null,
     gate.can ? null : el("div", { class: "box risk" }, p(gate.why)),
-    Object.entries(v.protected).map(([k, w]) => p(`${k}是${w}，已经锁住：模型不会改它。`, { class: "soft" })),
+    Object.entries(v.protected).map(([k, w]) => p(`${k}是${w}，已锁定，模型不会改动。`, { class: "soft" })),
     v.reasons.length ? p(v.reasons.join("；"), { class: "bad" }) : null,
-    v.ripple.length ? el("div", { class: "box" }, p(`可能受牵连：${v.ripple.join("；")}。`), el("div", { class: "acts" },
-      button("看过了，不用动", () => settle("revise", { items: [{ do: "不用动", id: sid, seen: v.seen }] })))) : null,
-    v.advice.length ? [el("h3", { text: "模型的建议，还没有处置" }), v.advice.map((a) => adviceBox(a, settle))] : null,
-    boxes.some((x) => x.draft) ? p("下面填的是你存的草稿，书里还没有。", { class: "soft" }) : null,
+    v.ripple.length ? el("div", { class: "box" }, p(`可能需要跟着改：${v.ripple.join("；")}。`), el("div", { class: "acts" },
+      button("已看过，不用改", () => settle("revise", { items: [{ do: "不用动", id: sid, seen: v.seen }] })))) : null,
+    v.advice.length ? [el("h3", { text: "待处理的建议" }), v.advice.map((a) => adviceBox(a, settle))] : null,
+    boxes.some((x) => x.draft) ? p("下面是已保存的草稿，还没有写进书稿。", { class: "soft" }) : null,
     field("译文", words.area),
-    el("details", source.area.value !== source.was ? { open: true } : {}, el("summary", { text: "原文抄错了，改原文" }), field("原文", source.area)),
+    el("details", source.area.value !== source.was ? { open: true } : {}, el("summary", { text: "原文照录有误，修改原文" }), field("原文", source.area)),
     notes.map((x) => {
       const loose = pending.loose_notes.find((n) => n.id === x.n.id), hang = el("input", { type: "text", maxlength: "60" });
       return [field(`AI 注${x.n.by === "读者" ? "（你改定的）" : ""}${x.n.quote ? `，注在“${x.n.quote}”` : ""}`, x.area),
-        loose ? el("div", { class: "box risk" }, p(`待定位：${loose.why}。`), field("改挂在译文里哪几个字后面", hang), el("div", { class: "acts" },
-          button("看看改挂的样子", () => preview([{ do: "挂注", id: x.n.id, seen: x.n.seen, quote: hang.value }])))) : null,
-        el("div", { class: "acts" }, button("删掉这条注", () => preview([{ do: "删注", id: x.n.id, seen: x.n.seen }])))];
+        loose ? el("div", { class: "box risk" }, p(`待定位：${loose.why}。`), field("改挂到译文哪几个字后面", hang), el("div", { class: "acts" },
+          button("预览", () => preview([{ do: "挂注", id: x.n.id, seen: x.n.seen, quote: hang.value }])))) : null,
+        el("div", { class: "acts" }, button("删除这条注", () => preview([{ do: "删注", id: x.n.id, seen: x.n.seen }])))];
     }),
-    p("〔注 1〕这样的记号是注号，照样留着；删掉它就是删掉这个注号，存以前会再问你。", { class: "soft" }),
+    p("〔注 1〕这样的记号是注号，请保留。删掉它就是删除这个注号，保存以前会再确认。", { class: "soft" }),
     el("div", { class: "acts" },
-      gate.can ? button("看看改了什么", async () => {
+      gate.can ? button("预览修改", async () => {
         if (!changed().length) { result.replaceChildren(p("没有改动。", { class: "soft" })); tell("没有改动。"); return; }
         await preview(items(), changed());
       }, { class: "go", id: "preview" }) : null,
-      button("先存成草稿", async () => { if (changed().length) await drafts(); else tell("没有改动。"); }),
-      boxes.some((x) => x.draft) ? button("丢掉草稿", async () => {
+      button("保存为草稿", async () => { if (changed().length) await drafts(); else tell("没有改动。"); }),
+      boxes.some((x) => x.draft) ? button("丢弃草稿", async () => {
         for (const x of boxes) if (x.draft) await act("revise_draft", { drop: true, draft: x.draft.draft });
         written.delete(sid);
-        redraw("草稿丢掉了。");
+        redraw("草稿已丢弃。");
       }) : null),
     result,
     pending.undo || pending.redo ? el("div", { class: "acts" },
-      pending.undo ? button(`撤销上一个改动（${stepWords(pending.undo)}）`, () => settle("revise_undo", { number: pending.undo.number }), { id: "undo" }) : null,
+      pending.undo ? button(`撤销上一次改动（${stepWords(pending.undo)}）`, () => settle("revise_undo", { number: pending.undo.number }), { id: "undo" }) : null,
       pending.redo ? button(`重做（${stepWords(pending.redo)}）`, () => settle("revise_undo", { number: pending.redo.number, redo: true })) : null) : null,
     askBox(v, sid, paid, late),
     el("details", {}, el("summary", { text: `历次译文（${v.versions.length} 版）` }), v.versions.toReversed().map((x) => [
       p(`第 ${x.no} 版${x.now ? "（现在用的）" : ""}，${x.how}`, { class: "soft" }), p(x.words, { class: "diff" }),
-      x.now ? null : button("换回这一版的字", () => preview([{ do: "用旧稿", id: sid, seen: v.seen, no: x.no }]))])),
-    el("p", {}, el("a", { class: "wrong", href: `/#/book/${encodeURIComponent(name)}/revise/${sid}?v=${version}&from=read`,
-      text: "拆开、并起来、改挂、挪位置……到“修订”里办" })));
+      x.now ? null : button("采用这一版译文", () => preview([{ do: "用旧稿", id: sid, seen: v.seen, no: x.no }]))])));
 };
 let lastSaid = "";
 const stepWords = (step) => (step.places || []).map((x) => (segments.has(x.id) ? x.what.replace(x.id, `“${headOf(segments.get(x.id)).slice(0, 8)}……”`) : x.what)).join("、") || step.what;
@@ -1142,53 +1132,53 @@ const label = (id) => { const seg = segments.get(id); return seg ? `${placeWords
 const adviceBox = (a, settle) => {
   const stay = ["维持", "不动"].includes(a.action), own = el("textarea", { class: "short", value: a.after || a.before || "" });
   const pick = (choice, text) => settle("revise_decide", { picks: [{ id: a.id, choice, ...(text === undefined ? {} : { text }) }], make: !(pending && pending.batch) });
-  return el("div", { class: "box", "data-advice": a.id }, el("b", { text: stay ? "看过了，建议不改" : `建议${a.action}` }), p(`理由：${a.reason}`),
-    a.protected && !stay ? p("这一处是你先前改定的，点“采纳”才会换掉。", { class: "bad" }) : null,
+  return el("div", { class: "box", "data-advice": a.id }, el("b", { text: stay ? "建议不改" : `建议${a.action}` }), p(`理由：${a.reason}`),
+    a.protected && !stay ? p("这一处是你先前改定的，采纳才会替换。", { class: "bad" }) : null,
     a.before !== null && a.before !== a.after ? differ(a.before, a.after || "") : null,
     el("div", { class: "acts" }, button(stay ? "知道了" : "采纳", () => pick("采纳"), { class: "go" }), stay ? null : button("不采纳", () => pick("不采纳"))),
-    a.action === "删注" ? null : el("details", {}, el("summary", { text: "我另写一句" }), field(`整段${a.side}改成`, own), el("div", { class: "acts" }, button("照我写的存下", () => pick("另改", own.value)))));
+    a.action === "删注" ? null : el("details", {}, el("summary", { text: "另行改写" }), field(`把整段${a.side}改成`, own), el("div", { class: "acts" }, button("保存改写", () => pick("另改", own.value)))));
 };
 
 /* 请模型复看：先列单子，付费的头要在这里点，别处的“继续”不代它 */
 const askBox = (v, sid, paid, late) => {
-  const question = el("textarea", { class: "short", maxlength: "1000", placeholder: "写一句哪里不对，例如：这里的“沙洲”指的是哪里？" });
+  const question = el("textarea", { class: "short", maxlength: "1000", placeholder: "请写明疑问，例如：这里的“沙洲”指的是哪里？" });
   const quote = el("input", { type: "text", maxlength: "200", value: String(getSelection()).slice(0, 60) });
   const show_ = async (cap = "") => {
     const asking = { kind: "查错", id: sid, seen: v.seen, question: question.value, quote: quote.value };
-    if (!question.value.trim()) { question.focus(); throw new Error("先写一句哪里不对。"); }
+    if (!question.value.trim()) { question.focus(); throw new Error("请先写明疑问。"); }
     const offer = await look("revise_offer", { look: asking, cap });
     if (late()) return;
     if (offer.outdated) { paid.replaceChildren(p(offer.said, { class: "bad" })); return; }
     const most = offer.estimate["最高"], over = offer.spent + most > offer.cap_micros, whyNot = offer.can_sign === false ? offer.why_not || [] : null, limit = el("input", { type: "text", inputmode: "decimal", value: String(offer.cap_micros / offer.per) });
     const row = (words, n) => el("tr", {}, el("th", { scope: "row", text: words }), el("td", { text: amount(offer, n) }));
     const impact = offer.impact || [];
-    paid.replaceChildren(el("div", { class: "box", id: "offer", tabindex: "-1" }, el("h3", { text: "请复看的单子" }),
-      p("点了头，会把这些送出去："), list(offer.sends || offer.scope), p(`发到 ${offer.connector}，模型 ${offer.model}。`),
+    paid.replaceChildren(el("div", { class: "box", id: "offer", tabindex: "-1" }, el("h3", { text: "复看报价" }),
+      p("确认以后会发送："), list(offer.sends || offer.scope), p(`由 ${offer.connector} 接收，模型 ${offer.model}。`),
       el("table", { class: "sums" }, el("tbody", {}, row("这一次最多（连同出错重发）", most), row("这一次预计", offer.estimate["预计"]), row("已用和未结清预留", offer.spent), row("累计上限", offer.cap_micros))),
       offer.currency === "Token" ? exactFold([["这一次最多", most], ["这一次预计", offer.estimate["预计"]], ["已用和未结清预留", offer.spent], ["累计上限", offer.cap_micros]]) : null,
-      p(offer.real ? offer.price_note : `模拟服务，不发到外面，不扣钱。${offer.price_note || ""}`, { class: "soft" }),
+      p(offer.real ? offer.price_note : `模拟服务，不向外发送，不产生费用。${offer.price_note || ""}`, { class: "soft" }),
       p(`${offer.single ? offer.single.words : ""}`),
-      p(impact.length ? `要是照建议改了这一段，可能要跟着看的有 ${impact.length} 处：${impact.slice(0, 5).map((x) => label(x.id)).join("、")}${impact.length > 5 ? "等" : ""}。` : "照建议改了这一段，眼下没有找到要跟着动的地方。"),
+      p(impact.length ? `采纳建议以后，可能需要跟着改的有 ${impact.length} 处：${impact.slice(0, 5).map((x) => label(x.id)).join("、")}${impact.length > 5 ? "等" : ""}。` : "采纳建议以后，没有找到需要跟着改的地方。"),
       p(offer.may_miss || "", { class: "soft" }),
-      p("交回来的只是建议，采不采纳由你。这一次发出去就算钱，再问要另开单子。"),
+      p("返回的只是建议，由你决定是否采纳。发送以后，不论是否采纳都可能计费；再次复看要另行报价。"),
       whyNot ? el("div", { class: "box risk" }, p("现在不能发送："), list(whyNot), el("p", {}, el("a", { href: `/#/book/${encodeURIComponent(name)}`, text: "回到这本书，在“翻译进度”里处理" }))) : null,
-      over ? [p("按最多算会超过累计上限，占不下就不发。要问，先把上限写高再算一遍。", { class: "bad" }), field("累计上限", limit),
-        el("div", { class: "acts" }, button("照这个上限重算", () => show_(capRead(limit.value, offer.currency))))] : null,
+      over ? [p("按最高用量算会超过累计上限，不会发送。请先提高上限，再重新计算。", { class: "bad" }), field("累计上限", limit),
+        el("div", { class: "acts" }, button("重新计算", () => show_(capRead(limit.value, offer.currency))))] : null,
       el("div", { class: "acts" },
-        over || whyNot ? null : button("发送这一次复看……", async () => {
+        over || whyNot ? null : button("发送复看…", async () => {
           if (!await sureSend(offer, label(sid))) return;
           await act("revise_ask", { look: asking, token: offer.token, cap });
-          paid.replaceChildren(p("发出去了，等它回来。可以接着读，回来了列在这里。", { id: "sent" }));
-          tell("发出去了，等它回来。");
+          paid.replaceChildren(p("已发送。可以继续阅读，返回的建议会列在这里。", { id: "sent" }));
+          tell("已发送，等待返回。");
           waitAdvice(sid, offer.case);
         }, { id: "pay" }),
-        button("不发了", () => { paid.replaceChildren(); question.focus(); }))));
+        button("取消", () => { paid.replaceChildren(); question.focus(); }))));
     paid.firstChild.focus({ preventScroll: true });
     paid.scrollIntoView({ block: "nearest" });
   };
-  return el("details", { id: "ask-model" }, el("summary", { text: "这里可能有错，请复看（要花钱，先看单子）" }),
-    p("把这一段的原页图、原文、译文和有关的注交给模型再看一遍。", { class: "soft" }), field("哪里不对", question), field("指着哪几个字（可以空着）", quote),
-    el("div", { class: "acts" }, button("先看会送什么、最多花多少", () => show_(), { id: "see-offer" })), paid);
+  return el("details", { id: "ask-model" }, el("summary", { text: "请模型复看这一段（会计费，先看报价）" }),
+    p("把这一段的原页图、原文、译文和有关的注发给模型复看一次。", { class: "soft" }), field("疑问", question), field("针对哪几个字（可不填）", quote),
+    el("div", { class: "acts" }, button("查看报价", () => show_(), { id: "see-offer" })), paid);
 };
 const waitAdvice = async (sid, number) => {
   for (;;) {
@@ -1197,7 +1187,7 @@ const waitAdvice = async (sid, number) => {
     try { state = { ...await look("reading_state"), prefs }; got = await look("revise_advice"); } catch { return; }
     const row = got.cases.find((c) => c.case === number);
     if (running() || !row && !state.job?.code) continue;
-    const words = row && row.state === "交回了" ? "复看的建议回来了。" : `复看没有办成。${row && row.why ? `${row.why}。` : ""}${(state.job && state.job.code && state.job.said) || ""}`;
+    const words = row && row.state === "交回了" ? "复看的建议已返回。" : `复看没有完成。${row && row.why ? `${row.why}。` : ""}${(state.job && state.job.code && state.job.said) || ""}`;
     if (sideSid === sid && sideTab === "edit" && !document.activeElement?.matches(".side textarea")) { lastSaid = words; drawSide(); }
     say(words);
     return;
@@ -1207,9 +1197,9 @@ const waitAdvice = async (sid, number) => {
 /* 图裁坏了就放整页，放整页的也能改回来。另出一版，不花钱 */
 const figureBox = (v, sid) => {
   const other = v.figure_mode === "整页" ? "裁图" : "整页";
-  return el("div", { class: "box", id: "figure-mode" }, p(v.figure_mode === "整页" ? "这张图现在放的是原书整页。" : "这张图现在放的是从原页上裁下来的那一块。"),
-    el("div", { class: "acts" }, button(other === "整页" ? "裁坏了，改放整页" : "改回只放裁图", () => remake({ [sid]: other }))),
-    p("会另出新的一版阅读版，旧版还在，不花钱。", { class: "soft" }));
+  return el("div", { class: "box", id: "figure-mode" }, p(v.figure_mode === "整页" ? "这张图现在放的是原书整页。" : "这张图现在放的是从原页裁下的部分。"),
+    el("div", { class: "acts" }, button(other === "整页" ? "裁图不完整，改放整页" : "改回只放裁图", () => remake({ [sid]: other }))),
+    p("会另外生成一版阅读版，旧版保留，不产生费用。", { class: "soft" }));
 };
 
 /* ---------- 注释浮层 ---------- */
@@ -1255,37 +1245,57 @@ $("return").addEventListener("click", async () => {
 
 /* ---------- 导出 ---------- */
 
-let takeFigures = [];  // 几乎整页的裁图，读者确认过要带的
-const drawTake = async (kept) => {
+/* 和书页上的导出是同一套做法：选内容和类型，本机窗口选文件夹，看清名字和地方再写，写完能打开所在位置 */
+const CONTENTS = { zh: ["纯中文", "中文正文、注和插图。"], scan: ["中文加整页扫描", "按原书一页一组：先放这一页的扫描图，再放从这一页开始的译文。扫描图多，文件大。"], source: ["中文加原文", "每一段中文后面跟着这一段原文。"] };
+const FORMATS = { epub: ["EPUB", "一个 .epub 文件，给电子书阅读软件打开。"], html: ["HTML", "用浏览器打开；带整页扫描时是一个文件夹。"] };
+let takeKept = { content: "zh", format: "epub" };
+const drawTake = async () => {
   const box = $("take-body");
-  box.replaceChildren(p("正在算大小……", { class: "soft" }));
-  const got = await look("takeaway", { version, with_figures: takeFigures });
+  box.replaceChildren(p("正在计算大小……", { class: "soft" }));
+  const got = await look("takeaway", { version });
   if (got.problem) { box.replaceChildren(p(got.problem, { class: "bad" })); return; }
-  let picked = got.kinds.find((k) => k.kind === kept && !k.why_not) || got.kinds.find((k) => k.recommended && !k.why_not) || got.kinds.find((k) => !k.why_not);
-  const left = (x) => {
-    if (!x.can_include) return x.words;
-    const tick = el("input", { type: "checkbox", onchange: () => { takeFigures = tick.checked ? [...takeFigures, x.id] : takeFigures.filter((id) => id !== x.id); drawTake(picked.kind); } });
-    tick.checked = takeFigures.includes(x.id);
-    return el("label", { class: "tick" }, tick, `${x.words}。勾上就是确认过，带上它`);
+  const about = el("div", { "aria-live": "polite" }), step = el("div", { "aria-live": "polite" });
+  const chosen = () => got.choices.find((c) => c.content === takeKept.content && c.format === takeKept.format);
+  let trip = 0;
+  const go = button("选文件夹…", () => place("folder"), { class: "go", id: "take-it" });
+  const typed = button("填写文件夹路径…", () => place("type"));
+  const told = () => {
+    trip++;
+    const c = chosen();
+    step.replaceChildren();
+    about.replaceChildren(p(c.why_not || c.words, c.why_not ? { class: "bad" } : {}));
+    go.disabled = typed.disabled = Boolean(c.why_not);
   };
-  box.replaceChildren(...[p(`《${got.title}》${got.version}${got.scope === "正文" ? "，先读的一版" : ""}`), list(got.lacking), got.kinds.map((k) => {
-    const radio = el("input", { type: "radio", name: "kind", value: k.kind, disabled: Boolean(k.why_not), onchange: () => { picked = k; } });
-    radio.checked = k === picked;
-    return el("div", { class: "kind" }, el("label", {}, radio, `${k.name}${k.recommended ? "（建议）" : ""}`), p(k.why_not || k.words, k.why_not ? { class: "bad" } : {}),
-      el("details", { open: k === picked && k.left_out.length > 0 }, el("summary", { text: "里面有什么、不带什么" }), list(k.contents), k.left_out.length ? [p("不带的："), list(k.left_out.map(left))] : null));
-  }), list(got.notes), el("div", { class: "acts" }, button("选个地方存下来", async (me) => {
-    const done = await act("take_away", { version: got.version, kind: picked.kind, with_figures: takeFigures });
-    box.querySelector(".taken")?.remove();
-    me.closest(".acts").after(p(done.said, { class: "taken" }));
-    tell(done.said);
-  }, { class: "go", id: "take-it" }))].flat().filter(Boolean));
+  const group = (title, key, table) => el("fieldset", { class: "kind" }, el("legend", { text: title }), Object.entries(table).map(([value, [name, words]]) => {
+    const radio = el("input", { type: "radio", name: `take-${key}`, value, onchange: () => { takeKept = { ...takeKept, [key]: value }; told(); } });
+    radio.checked = takeKept[key] === value;
+    return el("div", {}, el("label", { class: "tick" }, radio, name), p(words, { class: "soft" }));
+  }));
+  const place = async (how) => {
+    const mine = ++trip, asked = { version: got.version, content: takeKept.content, format: takeKept.format };
+    step.replaceChildren(p("选位置的窗口已打开。看不到时，请查看任务栏。", { class: "soft" }));
+    const chose = await act("take_place", { ...asked, how });
+    if (mine !== trip) return;
+    if (!chose.place) { step.replaceChildren(p(chose.said, { class: "soft" })); return; }
+    const to = chose.place;
+    step.replaceChildren(el("div", { class: "box" }, p("确认保存？"),
+      list([`形式：${to.form}`, `文件名：${to.file}`, `位置：${to.folder}`, `大小：预计最多 ${(to.reserve / 2 ** 20).toFixed(1)} MiB，写完显示实际大小`, to.room.words,
+        ...(to.left_over.length ? [`那里有 ${to.left_over.length} 份上次没有写完的文件，不是成品。`] : [])]),
+      el("div", { class: "acts" }, button("存到这里", async () => {
+        const done = await act("take_away", { ...asked, place: to.id });
+        step.replaceChildren(p(done.said, { class: "taken" }), el("div", { class: "acts" }, button("打开所在的文件夹", () => act("take_reveal", { id: done.id }), { id: "take-reveal" })));
+        tell(done.said);
+      }, { class: "go", id: "take-go", disabled: !to.room.ok }), button("取消", () => step.replaceChildren()))));
+  };
+  box.replaceChildren(...[p(`《${got.title}》${got.version}${got.scope === "正文" ? "，先读的一版" : ""}`), list(got.lacking), group("内容", "content", CONTENTS), group("类型", "format", FORMATS),
+    about, list(got.notes), el("div", { class: "acts" }, go, typed), step].filter(Boolean));
+  told();
 };
 
 /* ---------- 点和键 ---------- */
 
 const openers = { take: () => drawTake().catch((e) => $("take-body").replaceChildren(p(e.message, { class: "bad" }))),
   toc: () => {
-    drawOlder();
     const now = chapters[chapterAt((current() || {}).seg || null)];
     for (const x of $("toc-list").querySelectorAll(".go-to")) x.removeAttribute("aria-current");
     const row = now && $("toc-list").querySelector(`[data-to="${now.seg.id}"]`);
@@ -1318,10 +1328,6 @@ document.addEventListener("click", (event) => {
   const link = t.closest("a");
   if (link) {
     if (link.dataset.page) { event.preventDefault(); openPage(link.dataset.page); }
-    else if (link.matches(".wrong")) {  // 记下点的正是哪一段：改完回来落在这里，也照它认是不是同一处
-      const seg = segments.get(sideSid);
-      keep(true, { seg, segment: sideSid, ratio: 0 });
-    }
     else if (link.matches(".ref")) { event.preventDefault(); openNote(link); }
     else if (link.matches(".back-link, .seg-link")) {
       event.preventDefault();

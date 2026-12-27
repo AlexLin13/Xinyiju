@@ -12,7 +12,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from . import book_app, commission, connections, money_guard, pricing, r_state, tokens, unanswered
+from . import batches, book_app, commission, connections, money_guard, pricing, r_state, tokens, unanswered
 from . import plan as plans
 from .config import DEFAULT_CONFIG, FoundationConfig
 from .connector import ConnectorRegistry
@@ -20,10 +20,10 @@ from .dispatch import BookDispatcher, reissue_asked, uncertain_items
 
 USAGE: dict[str, str] = {
     "账": "账 <书文件夹> [--逐件]",
-    "没回音": "没回音 <书文件夹>；列出发出去以后没有回音的每一件，和各自定下来的命令",
-    "补发": "补发 <书文件夹> --件 <发送号> --码 <码>；同意再付一次，只补发这一件，只这一次",
-    "不补发": "不补发 <书文件夹> --件 <发送号> --码 <码>；只管这一件，先前占着的照最高的记着",
-    "金额保护": "金额保护 <书文件夹> [--金额 <累计最多花多少，或者 不用>] [--码 <码>]；照你填的费率控制发送，不带码是先看单子，不发东西",
+    "没回音": "没回音 <书文件夹>；列出每一件没有收到有效响应的请求，和相应的命令",
+    "补发": "补发 <书文件夹> --件 <发送号> --码 <码>；批准补发这一件，只一次，可能重复计费",
+    "不补发": "不补发 <书文件夹> --件 <发送号> --码 <码>；只管这一件，原预留仍按最高用量保留",
+    "金额保护": "金额保护 <书文件夹> [--金额 <累计最多花多少，或者 不用>] [--码 <码>]；按所填的费率控制发送，不带码是只看，不发送",
 }
 
 
@@ -58,17 +58,17 @@ def account(store: Any, *, each: bool = True) -> dict[str, Any]:
     suggest = None if expect is None or largest is None else tokens.suggest_cap(sums["committed"], expect, largest)
     said, usd = money.rough, tokens.dollars(rows) if each and money is pricing.TOKEN else None
     words = [
-        f"累计上限 {said(sums['cap'])}，已计占用 {said(sums['committed'])}，还能占用 {said(sums['left'])}",
-        f"已用 {said(sums['used'])}，按上界暂记 {said(sums['estimated'])}，在途 {said(sums['in_flight'])}，结果不明 {said(sums['uncertain'])}",
-        *([f"还没发的，预计再用 {said(expect)}；预计不等于占额，不算在已计占用里"] if expect is not None else []),
-        *([f"{usd['words']}。照每件发出时填的费率算，只供参考，实际扣费看供应商"] if usd is not None else []),
+        f"累计上限 {said(sums['cap'])}，已占用 {said(sums['committed'])}，剩余 {said(sums['left'])}",
+        f"已用 {said(sums['used'])}，按最高用量暂记 {said(sums['estimated'])}，在途 {said(sums['in_flight'])}，结果不明 {said(sums['uncertain'])}",
+        *([f"未发送的，预计再用 {said(expect)}，不算在已占用里"] if expect is not None else []),
+        *([f"{usd['words']}。按每件发送时的费率估算，实际扣费以服务商账单为准"] if usd is not None else []),
     ]
     halted = store.get_book_meta()["run_state"] != "running"
     ahead = unanswered.upcoming(store) if money is pricing.TOKEN and (each or halted) else None
     guard = money_guard.current(store)
     dear, one = _money(store, expect, done) if money is pricing.TOKEN else None, _next(store, ahead, guard)
     if usd is not None and dear and dear["odd"]:
-        words.append(f"上面这个数里有 {dear['odd']} 件的计费方式和标准的不一样，照标准价折的，说不准；费用那一栏按能证明的最高数记")
+        words.append(f"上面这个数里有 {dear['odd']} 件的计费方式与标准不同，按标准价折算，不准确；费用那一栏按能确定的最高数记录")
     return {"unit": money.unit, "per": money.per, **sums, "expect_unsent": expect, "suggest_cap": suggest, "items": rows,
             "usd": usd["words"] if usd is not None and usd["known"] else None, "words": words,
             "money": dear, "next": one, "stop": _stop(store, sums, one, guard, expect), "guard": _signed(store), "tariffs": _tariffs(store) if money is pricing.TOKEN else []}
@@ -103,12 +103,12 @@ def _money(store: Any, expect: int | None, done: bool) -> dict[str, Any]:
         out[sign] = {**{k: money_guard.text(n) for k, n in row.items()}, "unknown_items": short, "expect": more and [money_guard.text(n) for n in more],
                      "total": more and [money_guard.text(spent + n) for n in more], "total_partial": bool(more and short)}
         told.append(f"照发出时记的价 {money_guard.text(row['recorded'])} {sign}" + "".join(
-            f"，{what} {money_guard.text(row[k])}" for k, what in (("backfilled", "没记价的照现在所填的价补算约"), ("held", "在途、未收到有效响应和按最高值计入的按最高占着")) if row[k]))
-    gaps = [*([f"{unpriced} 件没有价，不知道花了多少，没有算进去"] if unpriced else []), *([f"{lost} 件没有分项用量也没有价"] if lost else []),
-            *([f"有 {odd} 件的计费方式和标准的不一样，按能证明的最高数记着，说不准"] if odd else [])]
-    partial = f"不含没定价的 {short} 件，实际会更多" if short and ahead else ""
+            f"，{what} {money_guard.text(row[k])}" for k, what in (("backfilled", "没有记价的按现在所填的费率补算约"), ("held", "在途、未收到有效响应和按最高值计入的预留")) if row[k]))
+    gaps = [*([f"{unpriced} 件没有费率，费用未知，没有计入"] if unpriced else []), *([f"{lost} 件没有分项用量也没有价"] if lost else []),
+            *([f"有 {odd} 件的计费方式与标准不同，按能确定的最高数记录"] if odd else [])]
+    partial = f"不含没有费率的 {short} 件，实际会更多" if short and ahead else ""
     gaps += [f"预计累计{partial}"] if partial else []
-    words = "；".join([*told, *gaps]) + "。补算的不是账单实扣，也没有改原来的记录；实际扣费看供应商"
+    words = "；".join([*told, *gaps]) + "。补算的不是账单实扣，没有改原来的记录；实际扣费以服务商账单为准"
     # 两样各数各的：没有回件的，和有回件却没有可信分项、按最高暂记的
     lost_items, guessed = store.conn.execute("SELECT COALESCE(SUM(accounting_state = 'uncertain_charged'), 0), COALESCE(SUM(accounting_state = 'settled' AND cost_estimated = 1), 0) FROM send_attempts").fetchone()
     return {"known": not short and not odd, "uncertain_items": int(lost_items), "estimated_items": int(guessed), "currencies": out, "unpriced": short, "no_split": no_split, "odd": odd, "partial_words": partial, "expect_why": unsaid, "words": words}
@@ -118,7 +118,7 @@ def _priced_by(item: money_guard.Item) -> tuple[str, dict[str, Any] | None]:
     """这一件归哪一栏、照哪份价算：过闸时锁定的，收件时记下的，现在所填的；都没有是空。"""
     if item.lock:
         return "recorded" if item.tokens is not None else "held", item.lock["rates"]
-    now = connections.rates(item.model)
+    now = money_guard.filled(item, connections.rates(item.model))
     if item.tokens is None:
         return "held", next((r for r in (item.own, now) if r and money_guard.at_most(r, 0) is not None), None)
     if item.own and not item.lacks(item.own):
@@ -132,10 +132,10 @@ def _expect_money(store: Any, expect: int | None, done: bool) -> tuple[dict[str,
     每道工序照现在的派单认型号：点头以后换过服务的，预计的件还是那些，价要照新的那一家。
     """
     if (est := _ahead_by_model(store)) is None or any("低输入" not in r for r in est["分项"]) or (expect is None and not done):
-        return None, "没有单子可照，说不出往下还要多少"
+        return None, "没有报价，后续用量未知"
     found = tokens.priced(est, connections.rates)
     if not found["complete"]:
-        return None, "、".join(f"没填 {x['model']} 的{'和'.join(x['what'])}" for x in found["lacking"]) + "，算不出往下要多少钱"
+        return None, "、".join(f"没填 {x['model']} 的{'和'.join(x['what'])}" for x in found["lacking"]) + "，算不出后续费用"
     left = Decimal(0 if done else expect) / est["预计"]
     return {sign: [int(Decimal(x) * left * money_guard.NANO) for x in both] for sign, both in found["totals"].items()}, ""
 
@@ -192,6 +192,8 @@ def _stop_kind(store: Any, reason: str) -> str:
         return "money"
     if reason.startswith(commission.BLOCKED):
         return "commission"
+    if reason.startswith(batches.BLOCKED):
+        return "batch"
     if reason.startswith(book_app._UNAVAILABLE):
         row = store.conn.execute(f"SELECT event_type FROM order_events WHERE event_type IN ({','.join('?' * len(_BY_EVENT))}) ORDER BY event_id DESC LIMIT 1", tuple(_BY_EVENT)).fetchone()
         return _BY_EVENT[row[0]] if row else "connection"
@@ -204,7 +206,7 @@ def _stop(store: Any, sums: dict[str, int], one: dict[str, Any] | None, guard: d
     counts = store.conn.execute("SELECT process_name, COUNT(*) AS n FROM work_orders WHERE status = 'completed' GROUP BY process_name ORDER BY MIN(created_at)").fetchall()
     done = f"已经办好 {sum(r['n'] for r in counts)} 件：{'、'.join(f'{tokens._process_label(r['process_name'])} {r['n']}' for r in counts)}" if counts else "还没有办好的件"
     out = {"kind": "", "words": "", "done": done, "short_tokens": None, "short_money": None, "can_continue": True, "needs": [], "resign": False, "least_money": None, "enough_money": None,
-           "kept": "已经办好的都留用，接着办不会重发，也不会重复付费" if counts else ""}
+           "kept": "已完成的都沿用，继续不会重发，也不会重复计费" if counts else ""}
     if meta["run_state"] == "running":
         return out
     kind, reason = _stop_kind(store, meta["stop_reason"] or ""), meta["stop_reason"] or ""
@@ -219,17 +221,17 @@ def _stop(store: Any, sums: dict[str, int], one: dict[str, Any] | None, guard: d
             if made["why"]:
                 needs.extend(made["why"])
             elif any(not money_guard.same_price(guard["rates"].get(model), price) for model, price in made["record"]["rates"].items() if model in guard["rates"]):
-                needs.append("当前价格和签金额保护时不同，请核对各档价格并重新签字，或者恢复原价")
+                needs.append("当前费率和确认金额保护时不同，请核对各档费率并重新确认，或者恢复原费率")
             else:
-                needs.append("当前型号或补算账目和签金额保护时不同，请重新核对")
-            needs.append("重新看一遍金额保护，或者解除它")
+                needs.append("当前模型或补算的件和确认金额保护时不同，请重新核对")
+            needs.append("重新确认金额保护，或者解除")
         elif one and one["money"] and (short := spent + money_guard.nano_of(one["money"]) - guard["cap_nano"]) > 0:
             least = money_guard.cents(guard["cap_nano"] + short)
             enough = _enough_money(store, guard, expect, least)
             out.update(short_money=money_guard.text(short), least_money=least, enough_money=enough)
-            needs.append(f"金额保护至少加到 {least} {guard['currency']}，只够发下一件" + (f"；要办完这一段，建议加到 {enough}" if enough else ""))
-    needs += {"capacity": ["换一个装得下的模型，或者缩小范围；加上限没有用"], "unanswered": [] if reason == "uncertain_answered" else ["未收到有效响应的那几件，逐件决定"],
-              "commission": ["照上面说的重新确认"], "connection": ["先把连接、API 密钥或者余额弄好"]}.get(kind, [])
+            needs.append(f"金额保护至少加到 {least} {guard['currency']}，只够发送下一件" + (f"；要办完这一段，建议 {enough}" if enough else ""))
+    needs += {"capacity": ["换一个装得下的模型，或者缩小范围；提高上限没有用"], "unanswered": [] if reason == "uncertain_answered" else ["未收到有效响应的那几件，逐件决定"],
+              "batch": ["先决定整批没有结果的几件怎样处理"] if batches.undone(store) else [], "commission": ["照上面说的重新确认"], "connection": ["先处理好连接、API 密钥或余额"]}.get(kind, [])
     return {**out, "kind": kind, "words": book_app._stop_words(reason), "can_continue": not needs or kind == "connection", "needs": needs,
             "resign": kind in ("token", "money", "commission", "capacity") or bool(out["short_tokens"] or out["short_money"])}
 
@@ -237,7 +239,7 @@ def _stop(store: Any, sums: dict[str, int], one: dict[str, Any] | None, guard: d
 def _item_words(item: dict[str, Any], money: pricing.Money) -> str:
     """一件一行。"""
     parts = [time.strftime("%m-%d %H:%M", time.localtime(item["at"])), f"{item['label']}（{'、'.join(item['units'][:3])}{' 等' if len(item['units']) > 3 else ''}）",
-             item["model"], item["why"], item["result"], money.words(item["charged"])]
+             item["model"], item["way"], item["why"], item["result"], money.words(item["charged"])]
     if item["input"] is not None:
         parts.append(f"输入 {item['input']}、缓存读 {item['cache_read']}、缓存写 {item['cache_write']}、输出 {item['output']}（里面思考 {item['reasoning']}）")
     elif item["held_because"]:
@@ -250,7 +252,7 @@ def say_account(app: Any, args: argparse.Namespace) -> int:
     with book_app.reading(args.folder) as store:
         made, money = account(store), pricing.money(store)
         asked = len(reissue_asked(store.conn))
-    app.say("\n".join([*made["words"], *([f"有 {asked} 件没有回音，等你逐件定，请敲：\n{book_app._command('没回音', args.folder)}"] if asked else []),
+    app.say("\n".join([*made["words"], *([f"有 {asked} 件未收到有效响应，等你逐件决定，请敲：\n{book_app._command('没回音', args.folder)}"] if asked else []),
                        *([_item_words(i, money) for i in made["items"]] if args.each else [])]))
     return book_app.OK
 
@@ -265,9 +267,9 @@ def say_unknown(app: Any, args: argparse.Namespace) -> int:
         which = ("--件", i["attempt"], "--码", i["token"])
         app.say("\n".join([
             f"{i['label']}（{'、'.join(i['units'])}），交给 {i['model']}，发送号 {i['attempt']}", i["words"],
-            *(["你已经同意再付一次了；书在办就会发；没在办的，先看这次会发哪几件：\n" + book_app._command("继续", args.folder, "--看")] if i["granted"] else []),
-            *([f"同意再付一次、只补发这一件：\n{book_app._command('补发', args.folder, *which)}"] if i["can_reissue"] and not i["granted"] else []),
-            *([f"不补发，记没办成：\n{book_app._command('不补发', args.folder, *which)}"] if i["can_decline"] else [])]))
+            *(["已批准补发；书在办理的会随即发送，没有在办理的，先看这次会发哪几件：\n" + book_app._command("继续", args.folder, "--看")] if i["granted"] else []),
+            *([f"批准补发这一件：\n{book_app._command('补发', args.folder, *which)}"] if i["can_reissue"] and not i["granted"] else []),
+            *([f"不再补发，按未完成记下：\n{book_app._command('不补发', args.folder, *which)}"] if i["can_decline"] else [])]))
     return book_app.OK
 
 
@@ -309,8 +311,8 @@ def decide(app: Any, args: argparse.Namespace) -> int:
         raise book_app.Halt(book_app.UNCONFIRMED, f"{exc}：\n{book_app._command('没回音', args.folder)}") from exc
     except ValueError as exc:
         raise book_app.Halt(book_app.REFUSED, f"{exc}。什么都没有动。") from exc
-    said = f"记下了：只补发“{item['label']}”这一件，只这一次。" if again else f"“{item['label']}”这一件不补发，记没办成；先前占着的照最高的记着。"
-    go = f"现在没有发。先看这次一共会发哪几件，请敲：\n{book_app._command('继续', args.folder, '--看')}" if again else f"接着办请敲：\n{book_app._command('继续', args.folder)}"
+    said = f"已记录：批准“{item['label']}”这一件补发一次。" if again else f"“{item['label']}”这一件不再补发，按未完成记下；原预留仍按最高用量保留。"
+    go = f"现在没有发送。先看这次会发哪几件，请敲：\n{book_app._command('继续', args.folder, '--看')}" if again else f"接着办请敲：\n{book_app._command('继续', args.folder)}"
     app.say(said + ("正在办的那个窗口会接着办。" if run["working"] and run["run_state"] == "running" else go))
     return book_app.OK
 
@@ -320,7 +322,7 @@ def guard(app: Any, args: argparse.Namespace) -> int:
     if args.token is None:
         with book_app.reading(args.folder) as store:
             made = _guard_view(store, args.money)
-        said = [made["words"], *(f"现在不能开：{x}" for x in made["why_not"])]
+        said = [made["words"], *(f"现在不能启用：{x}" for x in made["why_not"])]
         if made["token"]:
             said += ["照这样改，请敲：", book_app._command("金额保护", args.folder, "--金额", "不用" if not args.money["on"] else args.money["cap"], "--码", made["token"])]
         app.say("\n".join(said))
@@ -332,7 +334,7 @@ def guard(app: Any, args: argparse.Namespace) -> int:
             raise book_app.Halt(book_app.UNCONFIRMED, f"{exc}：\n{book_app._command('金额保护', args.folder)}") from exc
         except ValueError as exc:
             raise book_app.Halt(book_app.REFUSED, f"{exc}。什么都没有动。") from exc
-        app.say(("记下了。" if fresh else "这一张早就点过头，没有再改。") + _guard_view(store, None)["words"])
+        app.say(("记下了。" if fresh else "先前已经确认过，没有改动。") + _guard_view(store, None)["words"])
     return book_app.OK
 
 
@@ -427,7 +429,7 @@ def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, A
 
     attempt = ask.get("attempt")
     if not isinstance(attempt, str) or not attempt:
-        raise Refused("要先说是哪一次发送。")
+        raise Refused("没有指明是哪一次发送。")
     try:
         only_note = again and ask.get("now") is False  # 确认框里写的是“现在不会发送”
         item, run = _decide(_of_a_book(folder), again, attempt, _token(ask), sending=(lambda: _sending(desk, ask.get("book"))) if only_note else None)
@@ -442,18 +444,18 @@ def _do(desk: Any, folder: Any, ask: dict[str, Any], again: bool) -> dict[str, A
     except (OSError, ValueError, sqlite3.Error, book_app.Halt):
         pass
     if not again:
-        return {**said, "started": False, "words": "记下了，正在办的那个窗口会接着办。" if run["working"] else "这一件不补发，记没办成。要接着办别的，点“查看继续清单”。"}
-    beside = "；同时会发的还有哪几件，现在取不出来，请看清单" if others is None else f"；原来就在等着的另外 {others} 件也会接着发" if others else ""
-    halt = f"。不过办到半路会停下：{said['going']['blocked']}" if said["going"] and said["going"]["blocked"] else ""
+        return {**said, "started": False, "words": "已记录，正在办理的窗口会继续。" if run["working"] else "这一件不再补发，按未完成记下。要继续办理，请点“查看继续清单”。"}
+    beside = "；同时会发送的其他件现在读不出来，请看清单" if others is None else f"；另外 {others} 件也会一起发送" if others else ""
+    halt = f"。中途会停下：{said['going']['blocked']}" if said["going"] and said["going"]["blocked"] else ""
     # 准许只记准许：哪怕书没有停，也不替他把整本开起来。书正在办的，那个窗口自己会领走这一件，话里要说在前头
     if run["run_state"] == "running" and (run["working"] or _sending(desk, ask.get("book"))):
-        return {**said, "started": False, "sends": "now", "words": "记下了。书正在办，那个窗口会随即补发这一件，只补发这一次。"}
-    return {**said, "started": False, "sends": "on_go_on", "words": "记下了，现在没有发。点“查看继续清单”，看过再确认，才发这一件" + beside + halt + "。"}
+        return {**said, "started": False, "sends": "now", "words": "已批准。书正在办理，会随即补发这一件，只一次。"}
+    return {**said, "started": False, "sends": "on_go_on", "words": "已批准，尚未发送。点“查看继续清单”并确认以后才发送这一件" + beside + halt + "。"}
 
 
 def _sending(desk: Any, name: Any) -> bool:
-    """工作台刚起、书锁还没拿到手的命令也算在办；停止和出网页不发件。"""
-    return any(j.running and j.action not in ("停止", "网页") for j in desk.jobs.get(name, []))
+    """工作台刚起、书锁还没拿到手的命令也算在办；停止、出网页和取回不发件。"""
+    return any(j.running and j.action not in ("停止", "网页", "取回") for j in desk.jobs.get(name, []))
 
 
 def keep_waiting(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
@@ -462,14 +464,14 @@ def keep_waiting(desk: Any, folder: Any, ask: dict[str, Any]) -> dict[str, Any]:
 
     attempt = ask.get("attempt")
     if not isinstance(attempt, str) or not attempt:
-        raise Refused("要先说是哪一次发送。")
+        raise Refused("没有指明是哪一次发送。")
     token = _token(ask)
     try:
         with _deciding(_of_a_book(folder), DEFAULT_CONFIG) as dispatcher:
             item = dispatcher.keep_waiting(attempt, token)
     except (ValueError, commission.StaleConfirmation, sqlite3.Error) as exc:
         raise Refused(book_app._plain(exc), HTTPStatus.CONFLICT) from exc
-    return {"attempt": attempt, "item": item, "words": "先留着：不会自动再发，占着的照占；回件要是来了，照实更正。以后还可以再来定。"}
+    return {"attempt": attempt, "item": item, "words": "已暂留：不会自动重发，预留保留；以后收到响应，按实际更正。以后可以改选。"}
 
 
 LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"account": look_account, "unknown": look_unknown, "go_on_list": look_going, "money_guard": look_guard}

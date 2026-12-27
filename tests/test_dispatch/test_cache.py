@@ -13,13 +13,14 @@ from unittest import mock
 from tests import api_wires as w
 from tests import money_by_hand as hand
 from tests.money_books import HOLD, PRICE, SONNET, Guarded, ok
-from tests.test_dispatch.test_token_gate import ANTHROPIC, GOOD, OPENAI
+from tests.test_dispatch.test_token_gate import ANTHROPIC, GOOD, OPENAI, UNITS
 from xinyiju import api_connector, api_protocols, cache_policy, commission as cm, connections, deepseek, money_guard as mg
 from xinyiju import plan as plans
 from xinyiju.config import FoundationConfig
 from xinyiju.connector import ConnectorRegistry
 from xinyiju.credentials import Secret
 from xinyiju.dispatch import BookDispatcher
+from xinyiju.registry import WorkUnit
 from xinyiju.storage import BookStore
 
 MARK = {"type": "ephemeral", "ttl": "5m"}
@@ -82,6 +83,11 @@ class Cached(Guarded):
         wire.answer = Served(self)
         return store, wire, disp, wire.answer
 
+    def hour(self, store: BookStore) -> None:
+        """换成一小时那一档：单子上现在不签它，先照签过的样子摆好，看请求、核对、记账认不认得。"""
+        plan = plans.current(store)
+        self.grant(store, {**plan, "cache": {ref: {**terms, "ttl": "1h"} for ref, terms in plan["cache"].items()}})
+
     def off(self, store: BookStore) -> None:
         plan = plans.current(store)
         self.grant(store, {k: v for k, v in plan.items() if k != "cache"})
@@ -114,6 +120,20 @@ class TheMark(Cached):
         self.assertFalse(marked(wire.sent[0]))
         self.assertIsInstance(json.loads(wire.sent[0]["body"])["system"], str)
 
+    def test_the_next_one_asks_something_else(self) -> None:
+        """后面还有同一道工序的，可是说明不一样（有表的另有话）：读不到这一份，也不白付写价。后面确有一样的才带。"""
+        table = [WorkUnit("U0003", {"source_text": "a\t1", "role": "表"})]
+        for name, more, want in (("后面那件不一样", (), False), ("再后面有一样的", (UNITS,), True)):
+            with self.subTest(name):
+                store, wire, disp = self.open(name, cap=99 * HOLD, orders=1)
+                for n, units in enumerate((table, *more), start=2):
+                    self.order(disp, f"tl_{n}", units=units)
+                self.one(disp)
+                self.assertEqual(marked(wire.sent[0]), want)
+                self.one(disp)  # 表那一件：后面没有一样的，总是不带
+                self.assertFalse(marked(wire.sent[1]))
+                self.assertNotEqual(*(hand.system_of(json.loads(s["body"])) for s in wire.sent))
+
     def test_expired_is_written_again_never_called_a_hit(self) -> None:
         store, wire, disp, service = self.served(orders=3)
         self.one(disp)
@@ -136,8 +156,9 @@ class TheMark(Cached):
         fact = connections.fact(ANTHROPIC)
         one = cache_policy.prefix(fact, "说明")
         others = [cache_policy.prefix(fact, "说明。"), cache_policy.prefix({**fact, "model": "claude-sonnet-5-6"}, "说明"),
-                  cache_policy.prefix({**fact, "base": "https://other.invalid/v1"}, "说明"), cache_policy.prefix({**fact, "connection": "anthropic-2"}, "说明")]
-        self.assertEqual(len({one, *others}), 5)
+                  cache_policy.prefix({**fact, "base": "https://other.invalid/v1"}, "说明"), cache_policy.prefix({**fact, "connection": "anthropic-2"}, "说明"),
+                  cache_policy.prefix(fact, "说明", "1h")]
+        self.assertEqual(len({one, *others}), 6)
 
     def test_two_books_never_lean_on_each_other(self) -> None:
         first, wire, disp, _ = self.served("甲", orders=2)
@@ -189,12 +210,29 @@ class WhoMayUseIt(Cached):
 
     def test_prices_in_tiers_are_not_guessed(self) -> None:
         rates = {**PRICE, "currency": "USD", "tiers": [{"above": 100_000, "input": "8"}]}
-        self.assertIn("分档", cache_policy.why_not(ANTHROPIC, connections.fact(ANTHROPIC), rates))
+        self.assertIn("阶梯价", cache_policy.why_not(ANTHROPIC, connections.fact(ANTHROPIC), rates))
         plan = plans.make({"default": ANTHROPIC})
-        self.assertTrue(any("分档" in x for x in mg.eligible(plan, rates=lambda ref: rates)["why_not"]))
+        self.assertTrue(any("阶梯价" in x for x in mg.eligible(plan, rates=lambda ref: rates)["why_not"]))
 
-    def test_a_new_book_is_told_but_not_signed_up(self) -> None:
-        self.assertNotIn("cache", plans.make({"default": ANTHROPIC}))
+    def test_a_new_sheet_uses_it_unless_the_reader_says_no(self) -> None:
+        """新开的单子不提缓存就是用；读者说不用的，一处断点也没有。"""
+        self.assertIn(ANTHROPIC, plans.make({"default": ANTHROPIC})["cache"])
+        self.assertEqual(plans.make({"default": ANTHROPIC, "cache": "off"})["cache"], {})
+        for name, said, want in (("没提", {}, [True] * 3), ("说不用", {"cache": "off"}, [False] * 3)):
+            with self.subTest(name):
+                store, wire, disp = self.open(name, cap=99 * HOLD, orders=3)
+                self.grant(store, plans.make({"default": ANTHROPIC, **said}))
+                for _ in want:
+                    self.one(disp)
+                self.assertEqual([s["body"].count(b'"cache_control":') for s in wire.sent], [int(x) for x in want])
+                self.tally(store, wire)
+
+    def test_a_model_that_could_not_use_it_never_chose(self) -> None:
+        """签的时候用的型号谈不上缓存，后来另选了能用的：照新开的单子算。只是照旧重拼的，不替读者改。"""
+        store = self.book(default=OPENAI)
+        self.assertNotIn("cache", plans.current(store))
+        self.assertIn(ANTHROPIC, plans.make({"default": ANTHROPIC}, store)["cache"])
+        self.assertNotIn("cache", plans.make(None, store))
 
     def test_an_old_book_stays_off_until_the_reader_asks(self) -> None:
         store, wire, disp, _ = self.served()
@@ -271,6 +309,34 @@ class TheMoney(Cached):
         self.assertEqual((row["marked"], row["hits"], row["written"], row["saved"]), (3, 0, 3000, "-0.003"))  # 3000 × (5 − 4)，每百万
         self.tally(store, wire)
 
+    def test_an_hour_is_held_checked_and_settled_as_an_hour(self) -> None:
+        """一小时那一档：标的是一小时，占额一个不少，一小时里的下一件读得到，写了多少照回件实报的档位记。"""
+        store, wire, disp = self.open(cap=99 * HOLD, orders=3)
+        self.hour(store)
+        wire.script = [ok(cache_creation_input_tokens=1000, cache_creation={"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 1000}),
+                       ok(cache_read_input_tokens=1000),
+                       ok(cache_creation_input_tokens=1000, cache_creation={"ephemeral_5m_input_tokens": 1000, "ephemeral_1h_input_tokens": 0})]
+        spent = []
+        for _ in range(3):
+            self.one(disp)
+            spent.append(self.tally(store, wire)[0])
+            self.now += 3000  # 过了五分钟，没过一小时
+        for sent in wire.sent:
+            self.assertEqual((json.loads(sent["body"])["system"][0]["cache_control"], sent["body"].count(b'"cache_control":')), ({"type": "ephemeral", "ttl": "1h"}, 1))
+            self.assertEqual(hand.held(sent), HOLD)
+        rows = [json.loads(r[0]) for r in store.conn.execute("SELECT detail_json FROM order_events WHERE event_type = 'gate_passed_and_reserved' ORDER BY event_id")]
+        self.assertEqual([(r["cache"]["ttl"], r["cache"]["expect"], r["money"]["hold_nano"]) for r in rows], [("1h", "write", HOLD), ("1h", "read", HOLD), ("1h", "read", HOLD)])
+        # 每件都有 1000×4 ＋ 200×20；另加一小时写 1000×8、读 1000×0.2、报的是五分钟就照五分钟 1000×5，每百万
+        self.assertEqual(spent, [8_000_000 + 8_000_000, 24_000_000 + 200_000, 32_200_000 + 5_000_000])
+
+    def test_an_hour_later_it_is_cold_again(self) -> None:
+        store, wire, disp = self.open(cap=99 * HOLD, orders=2)
+        self.hour(store)
+        self.one(disp)
+        self.now += 3601
+        self.one(disp)  # 最后一件，一小时也过了：不带
+        self.assertEqual([marked(s) for s in wire.sent], [True, False])
+
     def test_a_new_price_needs_a_new_yes(self) -> None:
         """开没开金额保护都一样：价变了不照旧办法发，也不悄悄改回普通办法。"""
         for name, guarded in (("开着", True), ("没开", False)):
@@ -319,25 +385,33 @@ class Tampered(Cached):
                 return json.dumps(body, separators=(",", ":")).encode()
             return made
 
-        bad = {"一小时": lambda b: b["system"][0]["cache_control"].update(ttl="1h"), "没见过的期限": lambda b: b["system"][0]["cache_control"].update(ttl="24h"),
+        bad = {"另一档": lambda b: b["system"][0]["cache_control"].update(ttl="5m" if b["system"][0]["cache_control"]["ttl"] == "1h" else "1h"), "没见过的期限": lambda b: b["system"][0]["cache_control"].update(ttl="24h"),
                "挪了地方": lambda b: (b["system"][0].pop("cache_control"), b["messages"].__setitem__(0, {"role": "user", "content": [{**block, "cache_control": MARK}]})),
                "多一处": lambda b: b["system"].append({**block, "cache_control": MARK}), "嵌在里面": lambda b: b.update(messages=[{"role": "user", "content": [{**block, "x": {"cache_control": MARK}}]}]),
                "最外层": lambda b: b.update(cache_control=MARK), "拿掉了": lambda b: b["system"][0].pop("cache_control"), "另收费": lambda b: b.update(speed="fast")}
-        store, wire, disp = self.open(cap=9 * HOLD, orders=2)
-        for name, change in bad.items():
-            with self.subTest(name), mock.patch.object(api_protocols, "encode", spoil(change)):
-                disp.resume_book()
-                self.one(disp)
-                self.assertEqual((wire.opened, mg.tally(mg.ledger(store), [], "USD").total), (0, 0))
-                self.assertRegex(self.why(store), "缓存标记|计费项")  # 是那两道闸拦的，不是改坏的那一步自己出错
-        disp.resume_book()
-        self.assertIsNotNone(self.one(disp))
-        self.assertEqual(len(wire.sent), 1)
+        for n, (guarded, ttl) in enumerate(((True, "5m"), (False, "5m"), (True, "1h"), (False, "1h"))):  # 断点开没开金额保护都核
+            store, wire, disp = self.open(f"{ttl}{guarded}", cap=9 * HOLD, orders=2, book_id=f"b{n}")
+            if ttl == "1h":
+                self.hour(store)
+            if not guarded:
+                self.sign(store, None)
+            for name, change in bad.items():
+                if name == "另收费" and not guarded:
+                    continue  # 这一项归金额保护管
+                with self.subTest(name, guarded=guarded, ttl=ttl), mock.patch.object(api_protocols, "encode", spoil(change)):
+                    disp.resume_book()
+                    self.one(disp)
+                    self.assertEqual((wire.opened, mg.tally(mg.ledger(store), [], "USD").total), (0, 0))
+                    self.assertRegex(self.why(store), "缓存标记|计费项")  # 是那两道闸拦的，不是改坏的那一步自己出错
+            disp.resume_book()
+            self.assertIsNotNone(self.one(disp))
+            self.assertEqual(len(wire.sent), 1)
 
     def test_words_in_the_book_are_not_marks(self) -> None:
-        body = api_protocols.encode(w.fact("anthropic"), '说明 "cache_control":', ['{"cache_control":{"type":"ephemeral"}}'], 9, cached=True)
-        self.assertFalse(api_protocols.marks_wrong(body, True))
-        self.assertEqual(api_protocols.unpriced(body, cached=True), [])
+        for ttl in ("5m", "1h"):
+            body = api_protocols.encode(w.fact("anthropic"), '说明 "cache_control":', ['{"cache_control":{"type":"ephemeral"}}'], 9, cached=ttl)
+            self.assertFalse(api_protocols.marks_wrong(body, ttl))
+            self.assertEqual(api_protocols.unpriced(body, cached=ttl), [])
 
     def test_changed_after_the_hold_is_not_sent(self) -> None:
         store, wire, disp = self.open(cap=9 * HOLD, orders=2)
@@ -350,15 +424,15 @@ class Tampered(Cached):
     def test_signed_but_no_longer_possible_stops_instead_of_switching(self) -> None:
         """签了用缓存，服务说明却说用不成了：停下来问，不悄悄改走普通办法。"""
         store, wire, disp = self.open(cap=9 * HOLD, orders=2)
-        with mock.patch.object(cache_policy, "least", lambda fact: None):
+        with mock.patch.object(cache_policy, "least", lambda fact, ttl: None):
             self.assertIsNone(disp.claim_next_attempt())
         self.assertEqual((wire.opened, store.get_book_meta()["run_state"]), (0, "paused"))
         self.assertIn("你确认过用缓存", self.why(store))
 
     def test_no_other_protocol_takes_a_mark(self) -> None:
-        for which in ("openai", "gemini", "deepseek"):
+        for which, ttl in (("openai", "5m"), ("gemini", "5m"), ("deepseek", "5m"), ("anthropic", "24h")):  # 没核过价的期限也不收
             with self.subTest(which), self.assertRaises(api_protocols.CannotSend):
-                api_protocols.encode(w.fact(which), "说明", ["字"], 9, cached=True)
+                api_protocols.encode(w.fact(which), "说明", ["字"], 9, cached=ttl)
 
 
 class Lost(Cached):

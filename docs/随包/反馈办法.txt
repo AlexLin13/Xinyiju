@@ -8,7 +8,7 @@ https://github.com/AlexLin13/Xinyiju/security/policy
 
 报告问题请写：
 
-版本：新译局 v1.1.0
+版本：新译局 v1.2.0
 系统：Windows 11 ____（设置 → 系统 → 系统信息，抄“版本”和“操作系统内部版本”）
 屏幕缩放：____%　　　杀毒软件：____
 

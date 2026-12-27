@@ -15,7 +15,7 @@ from tests.test_dispatch import test_pay_again as pay  # 只借它的办法；�
 from tests.test_dispatch.test_pay_again import one_unit
 from tests.test_dispatch.test_token_gate import ANTHROPIC, OPENAI, Ledger, on_the_wire
 from xinyiju import commission as cm
-from xinyiju import connections, decisions
+from xinyiju import connections, decisions, unanswered
 from xinyiju import plan as plans
 from xinyiju.connector import ConnectorResponse
 from xinyiju.dispatch import BookDispatcher, FaultInjectionConfig
@@ -99,6 +99,17 @@ class Listed(Ledger):
             BookRunner(disp).run_until_idle()
             self.assertEqual((len(wire.sent), store.get_book_meta()["run_state"]), (3, "stopped"))
 
+    def test_an_old_list_does_not_raise_the_cap_either(self) -> None:
+        """加授权和核清单在一个事务里：清单过时了，停着的、正开着的两条路都不提上限。"""
+        store, disp, wire, _ = self.mixed()
+        cap = store.get_book_meta()["budget_limit_micros"]
+        shown = unanswered.go_on_list(store, cap=cap + 5, now=self.now, wait_seconds=10.0, most_out=8, connector=disp.connectors.get("api"))["token"]
+        self.order(disp, "tl_7", units=one_unit(7))
+        for way in (disp.check_list, disp.resume_book):
+            with self.subTest(way.__name__), self.assertRaises(cm.StaleConfirmation):
+                way(listed=shown, increase_budget_to_micros=cap + 5)
+            self.assertEqual((store.get_book_meta()["budget_limit_micros"], cm.current(store)["cap_micros"], len(wire.sent)), (cap, cap, 3))
+
     def test_the_list_stops_where_the_gate_would(self) -> None:
         store, disp, wire, _ = self.mixed()
         spent = store.recompute_summary()["committed_micros"]
@@ -106,7 +117,7 @@ class Listed(Ledger):
             conn.execute("UPDATE book_meta SET budget_limit_micros = ?", (spent + 5,))
         got = disp.go_on_list()
         self.assertEqual(got["counts"], {"ordinary": 0, "reissue": 0})
-        self.assertIn("还能占用 5 Token", got["blocked"])
+        self.assertIn("剩余额度 5 Token", got["blocked"])
         self.go_on(disp)
         self.assertEqual((len(wire.sent), store.get_book_meta()["stop_reason"]), (3, "budget_exhausted"))
         store, disp, wire, _ = self.mixed("名额满")

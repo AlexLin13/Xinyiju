@@ -65,7 +65,7 @@ class DraftBrowser(ApiBookCase):
         """发送确认：框里写着这几句才点下去。"""
         self.page.wait("document.querySelector('dialog.ask').open")
         said = self.words("dialog.ask")
-        for words in (*says, "接收方", "内容", "新增预留", "费用", "授权范围", "不会发送", "不能撤回"):
+        for words in (*says, "接收方", "内容", "新增预留", "费用", "授权范围", "不能撤回"):
             self.assertIn(words, said)
         self.page.run("document.querySelector('dialog.ask .yes').click()")
 
@@ -96,7 +96,10 @@ class DraftBrowser(ApiBookCase):
         self.click("start")
         self.assertEqual(self.heard, [])  # 只是打开确认框，还一件没发
         self.agree("确认发送试读", "照录、核对第 30、31 页", "只到试读结束", "累计上限 3M Token")
-        self.page.wait(READY, 90)
+        self.page.wait("document.querySelector('[data-k=deal-way-now]')", 90)
+        self.assertFalse(self.page.run(READY))  # 办理方式不预先选中，没选以前签不了
+        self.click("deal-way-now")
+        self.page.wait(READY, 60)
         self.name = next(iter(self.desk.jobs))
         self.sent = len(self.heard)
 
@@ -206,7 +209,7 @@ class TestTheDealIsWhatTheScreenSays(DraftBrowser):
         page = self.page
         self.to_book(ready="document.querySelector('[data-k=draft-confirm]')")
         self.assertEqual(self.shown(), MINE)
-        self.assertIn("说明在存草稿以后改过", self.words(".draft"))
+        self.assertIn("资料在保存草稿以后改过", self.words(".draft"))
         self.assertFalse(page.run(READY))
         self.click("draft-confirm")
         page.wait(READY, 60)
@@ -220,7 +223,7 @@ class TestTheDealIsWhatTheScreenSays(DraftBrowser):
         self.click("sign")
         self.agree("确认翻译整书")
         page.wait("document.querySelector('[data-key=said]')", 60)
-        self.assertIn("对不上", self.words("[data-key=said]"))
+        self.assertIn("报价已经变化", self.words("[data-key=said]"))
         page.call("Page.reload")
         page.wait(READY, 60)
         self.assertEqual(self.shown(), MINE)
@@ -358,13 +361,14 @@ class FirstPage(PageCase):
 
 class TestChoosingBeforeTheFirstPayment(FirstPage):
     def test_nothing_is_chosen_for_the_reader(self) -> None:
-        """建议摆着不改选，缓存没选派单里就没有这一项；确认框写全，取消了一件不发，确认的正是看过的那一张。"""
+        """建议摆着不改选；缓存默认勾着、写明是估计，读者没动过派单里就没有这一项，由后台照默认定；确认框写全，取消了一件不发，确认的正是看过的那一张。"""
         page = self.page
         self.new()
         two = page.run("document.querySelector('[data-key=two]').innerText")  # 建议和缓存都在确认以前
         for words in ("采用", "费用差", "缓存（估计）", "都是估计"):
             self.assertIn(words, two)
-        self.assertFalse(page.run("document.querySelector('[data-k=open-cache-on]').checked"))
+        self.assertTrue(page.run("document.querySelector('[data-k=open-cache-on]').checked"))
+        self.assertIn("这张报价会用", two)
         self.assertEqual(self.priced[-1]["plan"], {"default": "jia/see-1", "processes": {}, "second": ""})
         self.click("start")
         said = self.box()
@@ -383,7 +387,7 @@ class TestChoosingBeforeTheFirstPayment(FirstPage):
         self.assertEqual(page.troubles, [])
 
     def test_a_changed_choice_voids_the_old_sheet_and_the_draft_keeps_it(self) -> None:
-        """点“采用”、改选、勾缓存：旧数当场作废，算好以前按不下去；草稿存得回，交上去的是新码。"""
+        """点“采用”、改选、去掉缓存：旧数当场作废，算好以前按不下去；草稿存得回，交上去的是新码。"""
         page, off, cache = self.page, "document.querySelector('[data-k=start]').disabled", "document.querySelector('[data-k=open-cache-on]')"
         self.new()
         old = self.token(self.priced[-1])
@@ -403,23 +407,23 @@ class TestChoosingBeforeTheFirstPayment(FirstPage):
         page.run(f"{cache}.click()")
         self.assertTrue(page.run(off))
         page.wait(self.START)
-        plan = {"default": "jia/see-1", "processes": {"transcribe": "jia/see-2"}, "second": "", "cache": "on"}
+        plan = {"default": "jia/see-1", "processes": {"transcribe": "jia/see-2"}, "second": "", "cache": "off"}
         self.assertEqual(self.priced[-1]["plan"], plan)
         self.assertEqual(self.kept()["plan"], plan)
 
         self.open("#/connect", "document.querySelector('.keyline')")
         self.open("#/new", self.START)
-        self.assertTrue(page.run(f"{cache}.checked"))
+        self.assertFalse(page.run(f"{cache}.checked"))  # 说过不用的，重开以后还是不用，不跟着默认变回去
         self.assertEqual(self.value("plan-transcribe"), "jia/see-2")
-        page.run(f"{cache}.click()")  # 选过又去掉，是“不用”，不是没选
+        page.run(f"{cache}.click()")  # 去掉又勾回来，是“用”，不是没选
         self.assertTrue(page.run(off))
         page.wait(self.START)
-        self.assertEqual(self.kept()["plan"]["cache"], "off")
+        self.assertEqual(self.kept()["plan"]["cache"], "on")
         self.click("start")
         self.box()
         self.answer("yes")
         (asked,) = self.sent("sign")
-        self.assertEqual(asked["plan"], {**plan, "cache": "off"})
+        self.assertEqual(asked["plan"], {**plan, "cache": "on"})
         self.assertEqual(asked["token"], self.token(asked))
         self.assertNotEqual(asked["token"], old)
         self.assertEqual(page.troubles, [])
@@ -513,7 +517,7 @@ class TestWhatTheServiceIsSaidToBe(FirstPage):
         self.put("jia-context", "200K")
         self.assertEqual(self.told_wrong("jia-context"), "")
         self.click("jia-save")
-        page.wait("document.querySelector('.toast').textContent.includes('下一件发出前会停下')")
+        page.wait("document.querySelector('.toast').textContent.includes('会在下一件发送前停下')")
         (made,) = self.sent("save_connection")
         self.assertEqual(made["models"][-1], {"name": "see-9", "sees_images": None, "context_tokens": 200_000, "max_output_tokens": 64_000, "image_tokens": None})
 

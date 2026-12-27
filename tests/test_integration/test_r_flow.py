@@ -140,9 +140,9 @@ class TestReadThenEditThenFinish(TextCase):
         self.web(copy_pages=False)
         first = files_of(self.web(copy_pages=False).index_path.parent)
 
-        # 附项办到写注，停下；等在外的都有了交代，才准改
+        # 附项办到写注和导读，停下；等在外的都有了交代，才准改
         def cut(point: str) -> None:
-            if point == "n_guide":
+            if point == "n_audit":
                 raise KeyboardInterrupt
 
         with self.assertRaises(KeyboardInterrupt):
@@ -200,7 +200,7 @@ class TestReadThenEditThenFinish(TextCase):
         self.assertIn(r_edit.gate(self.store)["state"], ("先停派", "等在途"))
         self.disp.stop_book()
         self.assertEqual(r_edit.gate(self.store)["state"], "等在途")
-        with self.assertRaisesRegex(ValueError, "没有交代"):
+        with self.assertRaisesRegex(ValueError, "还没有结果"):
             self.change(sid, "抢着改。")
         self.assertEqual(self.words(sid), before)
 

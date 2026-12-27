@@ -34,7 +34,7 @@ class TestAskingAboutATokenBook(ApiBookCase):
         book = self.shelf / "改"
         seeing, text_only = self.ref["甲家"], self.ref["乙家"]
         plan = ("--型号", seeing, "--工序型号", f"translate={text_only}", f"ripple_review={text_only}")
-        self.tell("委托", self.pdf, book, *plan, "--上限", "3M", "--试读", 1, code=7)
+        self.tell("委托", self.pdf, book, *plan, "--上限", "3M", "--试读", 1, "--批处理", "都即时", code=7)
         self.confirm(book, "开工单", code=7)
         self.confirm(book, "报价", "--缺页", "照做", code=0)
 

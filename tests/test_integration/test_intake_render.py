@@ -129,6 +129,28 @@ class RenderBesideTheShellTest(unittest.TestCase):
         self.assertIsNone(first.poll(), "占着的那一个一直没有动过")
 
 
+def leftovers(work: Path) -> list[Path]:
+    """作业夹里没清掉的文件。只放过网页组件自己的缓存：intake-某次/profile/EBWebView 底下的；别处同名的夹不算。"""
+    def cache(parts: tuple[str, ...]) -> bool:
+        return len(parts) > 3 and parts[0].startswith("intake-") and parts[1:3] == ("profile", "EBWebView")
+
+    return [p for p in work.rglob("*") if p.is_file() and not cache(p.relative_to(work).parts)]
+
+
+class LeftoversTest(unittest.TestCase):
+    def test_only_the_real_cache_is_let_off(self):
+        work = make_temp_dir("残留_")
+        self.addCleanup(rmtree_safe, work)
+        cache = work / "intake-1" / "profile" / "EBWebView" / "Default" / "c"
+        strays = [work / "intake-1" / "EBWebView" / "书稿.xhtml", work / "intake-1" / "site" / "EBWebView" / "书稿.xhtml",
+                  work / "EBWebView" / "书稿.txt", work / "intake-1" / "site" / "profile" / "EBWebView" / "书稿.xhtml",
+                  work / "intake-1" / "profile" / "书稿.pdf"]
+        for path in (cache, *strays):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        self.assertEqual(sorted(strays), sorted(leftovers(work)))
+
+
 class IntakeRenderTest(unittest.TestCase):
     def test_every_format_becomes_stable_pages(self):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -155,8 +177,7 @@ class IntakeRenderTest(unittest.TestCase):
             data = old_scan.scanned_pdf(self.dir, dpi=100)
             self.assertEqual(["", "", ""], texts(data))
             self.assertEqual({1, 2, 3}, {block["page"] for block in old_scan.expected()})
-        left = [p for p in (self.dir / "work").rglob("*") if p.is_file() and "EBWebView" not in p.parts]
-        self.assertEqual([], left, "书的材料要清干净；网页组件自己晚放手的缓存不算")
+        self.assertEqual([], leftovers(self.dir / "work"), "书的材料要清干净；网页组件自己晚放手的缓存不算")
 
     def prepare(self, name: str, data: bytes) -> intake.Prepared:
         path = self.dir / name

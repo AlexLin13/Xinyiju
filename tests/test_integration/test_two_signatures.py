@@ -51,7 +51,7 @@ class TwoSignatures(ApiBookCase):
     def pick(self) -> dict:
         self.desk.picked = {"id": "x", "paths": [self.pdf], "name": self.pdf.name, "pages": len(self.book.data["照录"]), "format": "pdf", "generated": False, "notes": [], "pdf": self.pdf.read_bytes(),
                             "seal": [hashlib.sha256(self.pdf.read_bytes()).hexdigest()]}
-        return {"pdf": "x", "plan": {"default": self.ref["甲家"], "processes": {}, "second": ""}}
+        return {"pdf": "x", "plan": {"default": self.ref["甲家"], "processes": {}, "second": "", "批处理": []}}  # 都即时办理；没选办理方式的签不了，见 test_batch_book
 
     def look(self, what: str, **asked) -> dict:
         return self.desk.ask({"what": what, "book": "书", "book_id": self.id, **asked})
@@ -150,7 +150,7 @@ class TestFirstSignature(TwoSignatures):
             self.assertNotEqual(self.code, 0, (action, self.said))
         # 绕过命令，直接开单派发：闸在领活的事务里拒
         def force(store: BookStore) -> None:
-            link = ApiConnector(key=lambda _: Secret("sk" + "-fake"), services=lambda _: {}, rates=lambda _: None)
+            link = ApiConnector(key=lambda _: Secret("sk" + "-fakeNOTREAL"), services=lambda _: {}, rates=lambda _: None)
             link.bind_book(store)
             disp = BookDispatcher(store, ConnectorRegistry({"api": link}))
             disp.create_work_order(order_id="tl_force", round_no=11, process_name="translate", units=[WorkUnit("U0001", {"source_text": "x"})], max_cost_micros=1)
@@ -182,13 +182,13 @@ class TestFirstSignature(TwoSignatures):
         look = lambda **more: self.desk.ask({"what": "opening_deal", **ask, **more})  # noqa: E731
         empty = look()
         self.assertFalse(empty["can_sign"])  # 建议只摆着，不替他填
-        with self.assertRaisesRegex(workbench.Refused, "先写这一次"):
+        with self.assertRaisesRegex(workbench.Refused, "请填写累计最多"):
             self.desk.do({"action": "sign", "sheet": "opening", "token": empty["token"], **ask})
         with self.assertRaisesRegex(workbench.Refused, "不在准许翻看"):
             look(pages="2-4")
         seen = look(cap="400K")
         connections.set_rates(self.ref["甲家"], {"input": "5", "output": "20"})  # 看完以后改了价，旧码不认
-        with self.assertRaisesRegex(workbench.Refused, "不一样了"):
+        with self.assertRaisesRegex(workbench.Refused, "报价和你看的时候不一样"):
             self.desk.do({"action": "sign", "sheet": "opening", "token": seen["token"], **ask, "cap": "400K"})
         self.assertFalse((self.shelf / "书").exists())
         bare = connections.save("没填钥匙的", "anthropic", self.service.url + "/bare/v1", [{"name": "see-1", "sees_images": True, "context_tokens": 400_000, "max_output_tokens": 64_000, "image_tokens": 1600}])
@@ -224,7 +224,7 @@ class TestTryTranslate(TwoSignatures):
         self.do("sign", sheet="deal", stop="定名", token=sheet["stops"]["定名"]["token"])  # 双击旧单：不重放
         self.assertEqual((self.code, self.sent("translate"), self.sent("naming")), (7, 1, 1), self.said)
         quoted = self.look("deal")
-        self.assertIn("照重译算在里面", "".join(quoted["estimate_words"]))  # 定了名，和试译那时不一样
+        self.assertIn("按重译计算", "".join(quoted["estimate_words"]))  # 定了名，和试译那时不一样
         self.assertIsNone(quoted["through"])
 
     def test_after_reading_once_whatever_comes_back(self) -> None:
@@ -338,10 +338,10 @@ class TestThrough(TwoSignatures):
         self.assertNotEqual(low[True, True] - low[False, False], low[True, True] - low[False, True] + low[True, True] - low[True, False])  # 共用复审，两个差额不能相加
         self.deal(cap="9M", notes=False, guide=False)
         self.assertEqual(self.code, 0, self.said)
-        self.assertIn("照你看试读时签的接着开译", self.said)
+        self.assertIn("按试读以后的确认继续开译", self.said)
         self.assertFalse({"note_plan", "note_write", "guide", "note_audit"} & {r.process_name for r in self.heard})
         history = self.look("deals")["history"]
-        self.assertEqual([h["what"] for h in history], ["开书时估的前期", "开书时粗估的整本", "点头办到成书时估的", "正式报价"])
+        self.assertEqual([h["what"] for h in history], ["开书时估的前期", "开书时粗估的整本", "确认办到成书时的估算", "正式报价"])
         kept = self.look("deal", version=history[-1]["version"])
         self.assertEqual((kept["kind"], kept["through"]["为什么停下"]), ("record", []))
         said = self.facts(lambda s: [(x.kind, x.subject, bool(x.used_for)) for x in decisions.listed(s)])
@@ -363,10 +363,10 @@ class TestThrough(TwoSignatures):
         self.blocked, self.short = [], ["通读最大的一件发出以前最多要占 9M，授权只剩 8M"]
         self.assertIn("授权只剩 8M", why())
         self.blocked, self.short = [{"words": "统筹写回来的装不下", "stops": False, "only": "AI 注"}], []
-        self.assertEqual((why(), self.facts(quote.through)["lacks"]), ("", ["AI 注办不了，正文照出：统筹写回来的装不下"]))  # 只欠附项，不挡正文
+        self.assertEqual((why(), self.facts(quote.through)["lacks"]), ("", ["AI 注不能办理，不影响正文：统筹写回来的装不下"]))  # 只欠附项，不挡正文
         self.blocked = []
         connections.set_rates(self.ref["甲家"], {"input": "1"})
-        self.assertIn("价改过", why())
+        self.assertIn("费率改过", why())
         connections.set_rates(self.ref["甲家"], None)
         real = quote._making
 
@@ -375,7 +375,7 @@ class TestThrough(TwoSignatures):
             return {**est, "高": est["高"] + 10_000_000}
 
         with mock.patch.object(quote, "_making", dear):
-            self.assertRegex(why(), "超过签的时候说的.*上限 9,000,000 不够")
+            self.assertRegex(why(), "超过确认时的.*上限 9,000,000 不够")
         with mock.patch.object(decisions, "identity", lambda s: {"书号": "别的"}):
             self.assertIn("另一份副本", why())
         self.edit(lambda s: s.conn.execute("UPDATE book_meta SET budget_limit_micros = 100000 WHERE id = 1"))
@@ -383,15 +383,17 @@ class TestThrough(TwoSignatures):
         self.edit(lambda s: s.conn.execute("UPDATE book_meta SET budget_limit_micros = 9000000 WHERE id = 1"))
         self.assertEqual(why(), "")
         self.start("书", "改名", [str(self.shelf / "书"), "--名", "Merab=米拉布"])
-        self.start("书", "改名", [str(self.shelf / "书"), "--名", "Merab=梅拉布"])  # 改回来也算改过
+        self.assertEqual((why(), self.facts(quote.through)["carry"]), ("", ["确认以后你又定过：Merab → 米拉布"]))  # 改名不拦，带着往下办
+        self.blocked = [{"words": "定名写回来的装不下", "stops": True, "only": ""}]
         self.go_on(7)
-        self.assertEqual(self.quoted(), ["签了以后你改过名字，这张报价要你再看一遍"])
+        self.assertEqual(self.quoted(), ["有一件装不下：定名写回来的装不下"])
+        self.blocked = []
         old = self.look("deal", notes=False)
         self.start("书", "停止", [str(self.shelf / "书")])
         self.do("sign", sheet="quote", token=old["token"], notes=False)
         self.assertEqual((self.code, self.sent("translate")), (3, 0), self.said)
         self.go_on(7)
-        self.assertIn("签了以后停过或者暂停过", "".join(self.quoted()))
+        self.assertIn("确认以后停止或暂停过", "".join(self.quoted()))
         self.do("sign", sheet="quote", token=old["token"], notes=False)  # 停过以前看的那张不认
         self.assertEqual((self.code, self.sent("translate")), (5, 0), self.said)
 
@@ -423,7 +425,7 @@ class TestThrough(TwoSignatures):
         with self.assertRaisesRegex(workbench.Refused, "没有发送"):
             self.do("sign", sheet="deal", stop="成书", token=mine["stops"]["成书"]["token"], cap="9M", plan=moved)
         slot = credentials.slot(cid, self.service.url + "/other/v1")
-        credentials.hold(slot, credentials.check("sk" + "-fakeNEW0123456789abcdef", slot))
+        credentials.hold(slot, credentials.check("sk" + "-fakeNEWNOTREAL0123456789abcdef", slot))
         self.addCleanup(credentials.hold, slot, None)
         self.do("sign", sheet="deal", stop="成书", token=mine["stops"]["成书"]["token"], cap="9M", plan=moved)
         self.assertEqual((self.code, len(self.service.received)), (5, count), self.said)  # 换了地址，看过的那张不算
@@ -434,11 +436,10 @@ class TestMissingPage(TwoSignatures):
 
     def test_reread_is_signed_apart_and_never_opens_translation(self) -> None:
         self.opened()
-        self.deal(cap="9M")
+        self.deal("定名")  # 只办到定名的停在报价，要不要重读在那里选
         self.assertEqual((self.code, self.sent("translate")), (7, 0), self.said)
         seen = self.look("deal")
-        self.assertTrue(any("第 7 页没有抄出来" in w.replace("原书", "") for w in seen["through"]["why"]), seen["through"]["why"])
-        self.assertEqual([w["gaps"] for w in seen["ways"]], ["照做", "重读", None])
+        self.assertEqual((seen["pending"], seen["can_sign"], [w["gaps"] for w in seen["ways"]]), ([7], True, [None, "重读"]))
         again = self.look("deal", gaps="重读")
         before = {k: self.sent(k) for k in ("transcribe", "overview", "translate")}
         self.do("sign", sheet="quote", token=again["token"], gaps="重读")

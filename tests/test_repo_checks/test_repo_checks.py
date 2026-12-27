@@ -1,4 +1,4 @@
-"""仓库自查，和测试各档的用时上限。"""
+"""仓库自查，和测试报告怎样说对错、超时。"""
 
 from __future__ import annotations
 
@@ -90,11 +90,11 @@ class TestRepoChecks(unittest.TestCase):
         self.assertIn("rule3_local_path", cli.stdout)
         self.assertIn("rule4_missing_status", cli.stdout)
 
-    def test_timing_report_marks_over_limit_as_failed_and_lists_slowest_5(self) -> None:
-        """计时超出档位上限必须判未通过，并列出最慢 5 项。"""
+    def test_timing_report_warns_over_limit_and_lists_slowest_10(self) -> None:
+        """全部通过而总用时超了报警线：仍判通过，写明超时，列出最慢 10 项。"""
         outcomes = [
             SingleTestOutcome(test_id=f"case_{i}", passed=True, duration_seconds=float(i))
-            for i in range(1, 8)
+            for i in range(1, 13)
         ]
         md = format_report_markdown(
             label="快检超限演练",
@@ -105,11 +105,11 @@ class TestRepoChecks(unittest.TestCase):
             total_wall_seconds=12.5,
             outcomes=outcomes,
         )
-        self.assertIn("未通过", md)
-        self.assertIn("超时未过", md)
-        self.assertIn("case_7", md)
+        self.assertIn("结果：**通过**", md)
+        self.assertIn("超过报警线", md)
+        self.assertIn("case_12", md)
         self.assertIn("case_3", md)
-        self.assertNotIn("case_2", md)  # 只列最慢 5 项（7,6,5,4,3）
+        self.assertNotIn("case_2", md)  # 只列最慢 10 项（12 到 3）
 
     def test_detects_unc_tilde_paths_and_extensionless_files(self) -> None:
         """能查出 UNC 路径、~/ 开头路径以及没有扩展名的文本文件里的违规内容。"""

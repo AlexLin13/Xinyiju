@@ -1,7 +1,7 @@
 """长书装不装得下：照连接的真实预核逐件算最大的那几件，只算不发，不要钥匙。
 
 四个时机用同一套：点选了原书、还没开书，照每页大约多少字估低高两档（by_pages）；试读以后照这本书的疏密；开译以前照实有的底本、
-译名表重排；译稿定了以后，注释导读照真要发的材料。算法只有一份，就是领活时那道闸用的 api_connector.measure（deepseek 旧书是 pricing.measure）；
+译名表重排；译稿定了以后，注释导读照真要发的材料。算法只有一份，就是领活时那道闸用的 api_connector.measure；
 装不下的办法也和真办时一样：通读、统筹、写注、复审能分的先分，分不了的才算装不下。不截材料，不少留回件的地方，不替读者换型号。
 
 一件发不出去有四种，分开说：回件写不下（输出）、装不进（总长）、至少要写的就超了（最低写量）、授权占不住（余额）。
@@ -35,12 +35,12 @@ from .storage import space_for
 TYPICAL, DENSE = (749, 1492), (1498, 2984)
 DENSER = 1.5  # 只看过几页时，别的页可能更密
 SEGMENTS, CHAPTER_PAGES = 3, 25  # 每页几段、一章几页（待试验）
-SAMPLE_WORDS = "样书不连真服务，没有装不装得下的事。"
-FROM_PAGES, FROM_TRIAL, FROM_BOOK = "照每页大约多少字估的", "照试读页的疏密估的", "照实有的材料算的"
+SAMPLE_WORDS = "示例书不连接真实服务，不需要核对容量。"
+FROM_PAGES, FROM_TRIAL, FROM_BOOK = "按每页大约多少字估算", "照试读页的疏密估的", "照实有的材料算的"
 ANNEX = ("AI 注", "导读")
 PAGE_BYTES = 1_500_000  # 还没出图时，一页图按多大估
 
-_FREE_WAYS = "换一个一次装得更多、写得更多的型号，要重出一张单子给你看过；或者只办其中几部分，重新报价。加授权没有用"
+_FREE_WAYS = "换一个上下文和输出更大的模型，或者只办其中几部分，都要重新报价。提高上限没有用"
 
 
 @dataclass(frozen=True)
@@ -210,7 +210,7 @@ def planning_count(plan: dict[str, Any], pages: int, density: float, names: int,
             return candidates, str(exc)
         if not result["kind"]:
             return math.ceil(candidates / len(piece.materials["candidates"])), ""
-    return candidates, "按目前疏密估计，统筹单条也可能装不下。请检查型号容量"
+    return candidates, "按目前的文字密度估计，统筹单条也可能装不下，请检查模型容量"
 
 
 def _writing(b: _Book) -> Iterable[Callable[[], _Piece]]:
@@ -311,24 +311,24 @@ def _row(ways: list[Callable[[], _Piece]], measure: Measure, basis: str, left: i
 
 def _told(rows: list[dict[str, Any]], keeps: str, last: str, high: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """拼成交回去的样子。last 是第一步以前已经到了哪里。"""
-    blocked = [{**r, "stops": not r["only"], "keeps": keeps if not r["only"] else "正文照出，别的附项照办", "ways": _FREE_WAYS} for r in rows if not r["ok"]]
+    blocked = [{**r, "stops": not r["only"], "keeps": keeps if not r["only"] else "不影响正文和其他附项", "ways": _FREE_WAYS} for r in rows if not r["ok"]]
     risky = [r["what"] for r, h in zip(rows, high or ()) if r["ok"] and not h["ok"]]
     stop = next((i for i, r in enumerate(rows) if not r["ok"] and not r["only"]), None)
     until = "成书" if stop is None else rows[stop - 1]["what"] if stop else last
-    money = [f"{r['what']}最大的一件发出以前最多要占 {tokens.short(r['bound'])}，授权只剩 {tokens.short(max(r['left'], 0))}" for r in rows if r["short_of_money"]]
-    words = [("照现在知道的，每一步都装得下" if not blocked else "正文办得到头" if stop is None else f"照现在知道的，只能办到“{until}”")
+    money = [f"{r['what']}最大的一件最多要预留 {tokens.short(r['bound'])}，上限只剩 {tokens.short(max(r['left'], 0))}" for r in rows if r["short_of_money"]]
+    words = [("按现有资料，每一步都装得下" if not blocked else "正文办得到头" if stop is None else f"按现有资料，只能办到“{until}”")
              + f"（{rows[0]['basis']}）。" if rows else "没有要办的了。"]
-    words += [x["words"] + "。" + (f"装不下只欠{x['only']}，不挡正文。" if x["only"] else f"到那时{keeps}。") for x in blocked]
+    words += [x["words"] + "。" + (f"装不下时只缺{x['only']}，不影响正文。" if x["only"] else f"到那时{keeps}。") for x in blocked]
     if blocked:
         words.append(_FREE_WAYS + "。")
     if risky:
-        words.append(f"书要是比照着估的更密，{'、'.join(risky)}可能装不下，试读以后再算一次。")
+        words.append(f"文字比估计更密时，{'、'.join(risky)}可能装不下，试读以后会再算一次。")
     if money:
-        words.append("另外，授权占不住和装不下是两回事：" + "；".join(money) + "。加授权就能接着办。")
+        words.append("另外，上限不够预留：" + "；".join(money) + "。提高上限就能继续。")
     largest = max(rows, key=lambda r: r["need"], default=None)
     return {"ok_until": until, "blocked": blocked, "largest": {} if largest is None else {
         **largest, "words": f"最大的一件是{largest['what']}（{largest['where']}）：材料 {tokens.short(largest['input'])}，给回件留 {tokens.short(largest['output'])}，"
-                            f"型号一次能装 {tokens.short(largest['context'])}。发出以前最多占 {tokens.short(largest['bound'])}"},
+                            f"模型一次能装 {tokens.short(largest['context'])}。最多预留 {tokens.short(largest['bound'])}"},
         "rows": rows, "risky": risky, "short_of_money": money, "words": "".join(words)}
 
 
@@ -414,8 +414,8 @@ def _stage(store: Any) -> tuple[str, str, str]:
     if where in (front_desk.READ, front_desk.REREAD):
         return "看接缝", "试读", "读好的页都留着"
     if where == front_desk.NAMING:
-        return "定名", "复看", "读好、对校过的底本都留着，能看、能带走"
-    return "翻译", "定名", "底本和译名表都留着，译好的段也留着"
+        return "定名", "复看", "已照录、对校的底本都保留，可以查看"
+    return "翻译", "定名", "底本、译名表和译好的段都保留"
 
 
 def _drafted(store: Any) -> dict[str, Any] | None:
@@ -450,7 +450,7 @@ def forecast(store: Any, plan: dict[str, Any] | None = None, *, pages: int | Non
         return {**NOTHING, "words": SAMPLE_WORDS}
     plan = plans.make(plan, store) if plan is not None and "services" not in plan else plan or plans.current(store) or _chosen_then(store)
     if plan is None and pricing.by_token(store):
-        return {**NOTHING, "ok_until": "还没开始", "words": "还没有选服务和模型。选好以后才量得出装不装得下，那时也只能先按页估。"}
+        return {**NOTHING, "ok_until": "还没开始", "words": "还没有选择服务和模型，选好以后才能估算是否装得下。"}
     measure = _by_fact(plan) if plan else _by_store(store)
     c, start, before, keeps = cm.current(store), *_stage(store)
     choices = cm.late_choices(store) or dict.fromkeys(ANNEX, c is None or c["stage"] != cm.TRANSLATING)
@@ -460,7 +460,7 @@ def forecast(store: Any, plan: dict[str, Any] | None = None, *, pages: int | Non
         count = pages or (len(c["pages"]) if c else len(d.page_ids(store)))
         density = tokens.density(store)
         told = _by_guess(measure, count, density, choices, start if start not in ("定名", "翻译") else "识书", left, keeps, before)
-        return {**told, "words": "底本还没有读出来，现在只能按页估。" + told["words"]}
+        return {**told, "words": "底本还没有读出来，现在按页估算。" + told["words"]}
     texts, count = [x["text"] for x in snapshot["segments"]], max(len(c["pages"]) if c else len(snapshot["pages"]), 1)
     density, names, real = (round(sum(map(deepseek.fit_tokens, texts)) / count), round(sum(map(len, texts)) / count)), None, {}
     if start == "定名":
@@ -501,7 +501,7 @@ def _annexes(store: Any, snapshot: dict[str, Any], measure: Measure, choices: di
     for row in (*facts.blocked.values(), *blocked):
         if row["kind"] != n_state.MONEY and not any(x["kind"] == row["kind"] and x["words"].endswith(row["why"]) for x in told["blocked"]):
             told["blocked"].append({"what": row["step"], "kind": row["kind"], "only": "导读" if row["step"] == n_state.INTRO or row["id"] == "guide" else "AI 注", "stops": False,
-                                    "ok": False, "words": f"{row['step']}装不下：{row['why']}", "keeps": "正文照出，别的附项照办", "ways": _FREE_WAYS})
+                                    "ok": False, "words": f"{row['step']}装不下：{row['why']}", "keeps": "不影响正文和其他附项", "ways": _FREE_WAYS})
     return told
 
 
@@ -515,8 +515,8 @@ def space(folder: Path, adds: int) -> dict[str, Any]:
     def size(n: int) -> str:
         return f"{n / 1024 ** 3:.1f} GB" if n >= 1024 ** 3 / 10 else f"{n / 1024 ** 2:.0f} MB"
 
-    return {**got, "words": f"往下办大约还要写 {size(adds)}，盘上空着 {size(got['free'])}" + (
-        "，够。" if got["ok"] else f"，不够：另外还要留 {size(got['keep'])} 的余地。请先腾出地方，或者换一个盘。")}
+    return {**got, "words": f"后续大约写入 {size(adds)}，磁盘剩余 {size(got['free'])}" + (
+        "，够。" if got["ok"] else f"，不够：另外要留出 {size(got['keep'])}。请先腾出空间，或者换一个磁盘。")}
 
 
 def _still_to_write(store: Any) -> int:
@@ -589,7 +589,7 @@ def add_arguments(action: str, parser: argparse.ArgumentParser) -> None:
     parser.add_argument("folder", type=book_app._folder)
 
 
-USAGE: dict[str, str] = {"装得下吗": "装得下吗 <书文件夹>；照现在的型号算往下每一步最大的一件装不装得下，不发请求"}
+USAGE: dict[str, str] = {"装得下吗": "装得下吗 <书文件夹>；按现在的模型核对之后每一步最大的一件能否装下，不发送请求"}
 ACTIONS: dict[str, Callable[[Any, argparse.Namespace], int]] = {"装得下吗": _say}
 LOOK: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {"fit": fit}
 DO: dict[str, Callable[[Any, Any, dict[str, Any]], dict[str, Any]]] = {}

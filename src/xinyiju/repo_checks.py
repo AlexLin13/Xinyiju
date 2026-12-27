@@ -1,7 +1,8 @@
 """仓库自查：不该进仓的东西没有进来，文档都写明了状态。
 
 只扫传入的仓库目录内部，绝不读取仓库外的任何文件夹。
-- 规则三（代号 rule3_…）：仓库里没有本机绝对路径、私人书文件、真接口地址与钥匙（含 .env）、符号链接逃逸，文件之间的相对链接（含图片）不断。
+- 规则三（代号 rule3_…）：仓库里没有本机绝对路径、私人书文件、真接口地址与钥匙（含 .env）、服务端的批次和文件编号、符号链接逃逸，
+  文件之间的相对链接（含图片）不断。钥匙和编号连文件名一起查；样本里要放的，那一串里写上假标记 NOTREAL。压缩包内部和提交说明这里不查。
 - 规则四（代号 rule4_…）：每份 Markdown 文件在标题下第一句写状态（现行、已结案、被哪份取代等）。
 """
 
@@ -30,6 +31,10 @@ _ALLOWED_PUBLIC_FIXTURE_PDF_SHA256 = frozenset(
 _TEXT_EXTS = frozenset(
     {
         ".py",
+        ".cs",
+        ".css",
+        ".manifest",
+        ".svg",
         ".md",
         ".txt",
         ".json",
@@ -73,12 +78,34 @@ _REAL_ENDPOINTS = (
 # 官方四家的地址只许写在连接表里，旧的 DeepSeek 连接自己留着一份；别的文件里出现仍算违规
 _ALLOWED_ENDPOINTS = {("src/xinyiju/deepseek.py", "api." + "deepseek.com"),
                       *(("src/xinyiju/connections.py", host) for host in _REAL_ENDPOINTS[:4])}
+# 假钥匙、假编号在那一串里写上它就放行；不带的一律当真的
+FAKE_MARK = "NOTREAL"
 _KEY_PATTERNS = (
     re.compile("sk" + r"-[A-Za-z0-9_-]{20,}"),
     re.compile("AI" + r"za[0-9A-Za-z_-]{30,}"),
     re.compile("gsk" + r"_[A-Za-z0-9]{20,}"),
     re.compile("xai" + r"-[A-Za-z0-9]{20,}"),
+    re.compile(r"(?<![A-Za-z0-9])" + "AQ" + r"\.[A-Za-z0-9_-]{30,}"),  # Gemini 的新式钥匙
 )
+# 服务端编号：前缀后面一长串不带分隔的字母数字，里头有数字。files/、batches/ 后面带扩展名的是平常的路径，不算；别的带了也算，回执常照编号存成文件
+_ID_PATTERNS = tuple(
+    re.compile(r"(?<![A-Za-z0-9_-])" + prefix + r"(?=[A-Za-z]*[0-9])[A-Za-z0-9]{" + str(least) + r",}(?![A-Za-z0-9_-]"
+               + (r"|\.[A-Za-z0-9])" if prefix.endswith("/") else ")"))
+    for prefix, least in (("msgbatch_", 16), ("batch_", 16), ("file-", 16), ("batches/", 10), ("files/", 10))
+)
+
+
+def find_secrets(text: str) -> list[tuple[str, str]]:
+    """像真钥匙、真编号的各串：（叫法，那一串）。带假标记的不算。"""
+    return [(kind, m.group()) for kind, patterns in (("钥匙", _KEY_PATTERNS), ("服务端编号", _ID_PATTERNS))
+            for pattern in patterns for m in pattern.finditer(text) if FAKE_MARK not in m.group()]
+
+
+def _masked(text: str) -> str:
+    """输出里不照录找到的那一串。"""
+    for _, found in find_secrets(text):
+        text = text.replace(found, "（略）")
+    return text
 
 # 同时覆盖普通链接 [text](target) 与图片链接 ![alt](target)
 _MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
@@ -228,6 +255,9 @@ def check_repository(root_dir: Path | str) -> list[RepoViolation]:
             if file_path.is_dir():
                 continue
 
+        violations += [RepoViolation("rule3_real_endpoint_or_key", rel, None, f"文件名里像是带着真的{kind}")
+                       for kind, _ in find_secrets(rel)]
+
         # 规则三：禁止私人书文件（仅放行 tests/fixtures/ 下校验值匹配的已登记公版测试 PDF）
         if file_path.suffix.lower() in _PRIVATE_BOOK_EXTS:
             is_allowed_public_fixture = False
@@ -296,16 +326,15 @@ def check_repository(root_dir: Path | str) -> list[RepoViolation]:
                             message=f"检测到真接口地址：{endpoint}",
                         )
                     )
-            for kp in _KEY_PATTERNS:
-                if kp.search(line):
-                    violations.append(
-                        RepoViolation(
-                            rule="rule3_real_endpoint_or_key",
-                            rel_path=rel,
-                            line_no=line_no,
-                            message="检测到疑似真实 API 钥匙",
-                        )
+            for kind, _ in find_secrets(line):
+                violations.append(
+                    RepoViolation(
+                        rule="rule3_real_endpoint_or_key",
+                        rel_path=rel,
+                        line_no=line_no,
+                        message=f"检测到疑似真实的{kind}（样本里要放的，写上假标记 {FAKE_MARK}）",
                     )
+                )
 
         # Markdown 专项检查：规则三的相对链接（含图片）不断，规则四的标题下第一句写状态
         if file_path.suffix.lower() == ".md":
@@ -346,4 +375,4 @@ def check_repository(root_dir: Path | str) -> list[RepoViolation]:
             if rule4_v is not None:
                 violations.append(rule4_v)
 
-    return violations
+    return [RepoViolation(v.rule, _masked(v.rel_path), v.line_no, _masked(v.message)) for v in violations]

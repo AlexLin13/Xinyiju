@@ -123,7 +123,7 @@ class WhyItCannotBeGuarded(Guarded):
         connections.set_rates(ANTHROPIC, {**PRICE, "input": "6"})
         ((model, words),) = [(x["model"], x["words"]) for x in unanswered.changed(store)]
         self.assertEqual(model, ANTHROPIC)
-        self.assertIn("和你签金额保护时的不一样了", "".join(words))
+        self.assertIn("和确认金额保护时不同", "".join(words))
 
 
 if __name__ == "__main__":

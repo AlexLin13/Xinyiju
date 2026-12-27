@@ -116,6 +116,7 @@ class TestWorkOrderDInterfacesEndToEndDispatch(unittest.TestCase):
                     "decisions",  # 读者的一次性决定，见 decisions.py
                     "adopted_versions",
                     "work_orders",
+                    "batches",  # 交出去的批，见 batches.py
                     "send_attempts",
                     "findings_records",
                     "salvaged_drafts",

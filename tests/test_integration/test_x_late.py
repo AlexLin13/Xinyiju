@@ -152,7 +152,9 @@ class TestOldOrders(NoteBook):
                                 for name, x in made.items()}
                     return build
 
-                with mock.patch.dict(n_flow._SHEETS, {kinds[order_id]: old(kinds[order_id])}):
+                # 导读和写注同一轮派，跟着写注那一步拟出来：旧拟法要换在拟它的地方，不然开出来的就是新拟法的单，没有什么可作废
+                with mock.patch.dict(n_flow._SHEETS, {kinds[order_id]: old(kinds[order_id])}) if order_id != "gd_book" \
+                        else mock.patch.object(n_flow, "_intro", old(n_state.INTRO)):
                     self.stop_at(order_id, sent=sent)
                 self.assertTrue(self.annotate())
                 self.assertEqual(set(self.in_use()), {LAMP, LOG, PETREL})

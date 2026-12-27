@@ -229,7 +229,7 @@ class TestLedger(unittest.TestCase):
         self.send("c/a", "settled", actual=99, usage=used(1, 1, 1, 1))  # 分项对不上实记的数，不认
         self.assertEqual(tokens.detail(self.store)["total"]["unsplit"], 99)
         with self.store.immediate_transaction() as conn:
-            conn.execute("UPDATE book_meta SET selected_connector_name = 'deepseek'")
+            conn.execute("UPDATE book_meta SET selected_connector_name = 'fake_front'")
         self.assertRaises(ValueError, tokens.usage, self.store)
 
 

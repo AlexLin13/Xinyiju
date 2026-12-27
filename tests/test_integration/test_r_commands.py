@@ -143,7 +143,7 @@ class TestCommands(ReviseBook):
         self.assertIn("还没有收清", self.tell("查错", self.folder, self.wreck, "--版", self.version(), "--问", "沙洲", code=2))
         self.assertIn("没有花钱", self.tell(*give_up))
         self.assertIn("放弃了", self.tell("建议", self.folder))
-        self.assertIn("v0002 和现在这份书一样", self.tell("网页", self.folder, code=None))  # 没再改过，不另出
+        self.assertIn("v0002 和现在的书稿相同", self.tell("网页", self.folder, code=None))  # 没再改过，不另出
         self.tell("继续", self.folder, "--收件记录", self.ledger)
         said = self.tell("查错", self.folder, self.wreck, "--版", self.version(), "--问", "沙洲在哪", "--收件记录", self.ledger)
         self.assertIn("C0002", said)

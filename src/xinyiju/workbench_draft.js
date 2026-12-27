@@ -8,7 +8,7 @@ const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameRows = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => alike(a[k], b[k]));
 const raws = (rows) => Object.fromEntries(Object.entries(rows || {}).map(([k, x]) => [k, x.raw]));
 const yesNo = (v) => (v ? "要" : "不要");
-export const planWords = (v) => (v ? named([v.default || "没有选", ...Object.entries(v.processes || {}).map(([k, x]) => `${k}用 ${x}`), v.second ? `再看一次用 ${v.second}` : "", { on: "使用缓存", off: "不用缓存" }[v.cache]].filter(Boolean).join("；")) : "没有另选");
+export const planWords = (v) => (v ? named([v.default || "没有选", ...Object.entries(v.processes || {}).map(([k, x]) => `${k}用 ${x}`), v.second ? `再看一次用 ${v.second}` : "", { on: "使用缓存", off: "不用缓存" }[v.cache], v["批处理"] ? (v["批处理"].length ? `${v["批处理"].join("、")}走批处理` : "都即时办理") : ""].filter(Boolean).join("；")) : "没有另选");
 const sayRaw = (f, v) => (v === undefined ? "没有另定" : f.say ? f.say(v) : typeof v === "boolean" ? yesNo(v) : f.k === "plan" ? planWords(v) : typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k} ${x || "空着"}`).join("；") : v.trim() ? v : "空着");
 
 let live = null, turns = 0, left = Promise.resolve(null);
@@ -111,7 +111,7 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
   const differing = (a, b) => fields.filter((f) => !alike(a[f.k], b[f.k]));
   const draw = () => {
     if (!bound()) return;
-    line.replaceChildren(`${called}还没有确认发送。`, { clean: savedAt ? `草稿已保存，${clock(savedAt)}。关闭以后再打开，可以接着填。` : "还没有改动。改动会自动保存成草稿，只存在本机。", dirty: "改动尚未保存……", saving: "正在保存……", failed: "刚改的没有保存成功。", clash: "刚改的没有保存：另一个窗口也在改。" }[mode]);
+    line.replaceChildren(`${called}还没有确认发送。`, { clean: savedAt ? `草稿已保存，${clock(savedAt)}，只存在本机。` : "还没有改动。改动会自动保存成草稿，只存在本机。", dirty: "改动尚未保存……", saving: "正在保存……", failed: "刚改的没有保存成功。", clash: "刚改的没有保存：另一个窗口也在改。" }[mode]);
     line.dataset.mode = broken ? "broken" : mode;
     line.className = ["failed", "clash"].includes(mode) || broken ? "bad" : "hint";
     const rows = [];
@@ -121,14 +121,14 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
       await save();
       tell(`已移开，保留的文件名是“${x.kept}”。`);
     }, { "data-k": "draft-aside" })));
-    else if (mode === "failed") rows.push(p(why), p("屏幕上填的都还在。保存成功以前不能确认发送。"), acts(button("重新保存", () => save(), { class: "go", "data-k": "draft-retry" }),
+    else if (mode === "failed") rows.push(p(why), p("填写的内容还在屏幕上。保存成功以前不能确认发送。"), acts(button("重新保存", () => save(), { class: "go", "data-k": "draft-retry" }),
       button(saved ? `放弃改动，恢复 ${clock(savedAt)} 保存的` : "放弃改动，恢复默认", () => { put(saved || base); mode = "clean"; draw(); relay(); }, { "data-k": "draft-discard" })));
     else if (mode === "clash" && theirs) {
       const other = theirs.fields ? raws(theirs.fields) : first, mine = now(), off = differing(mine, other);
       rows.push(p(theirs.fields ? `另一个窗口在 ${clock(theirs.saved_at)} 保存过这张报价的草稿。两边不同的：` : "另一个窗口已把这张报价恢复默认，或者已经确认发送。两边不同的："),
         off.length ? table(["项目", "这个窗口", "另一个窗口"], off.map((f) => [f.name, sayRaw(f, mine[f.k]), sayRaw(f, other[f.k])])) : p("填写的内容相同。"), p("选定以前不能确认发送。"),
         acts(button("使用这个窗口的", () => { const kept = saved || {}, rows = now(); rev = theirs.rev; theirs = null; mode = "dirty"; return save({ unsure: stale.map((x) => x.field).filter((k) => alike(rows[k], kept[k])) }); }, { "data-k": "draft-mine" }), button("使用另一个窗口的", () => take(theirs), { "data-k": "draft-theirs" })));
-    } else if (stale.length) rows.push(p(el("b", {}, "先前填写的几项需要重新确认：")), list(stale.map((x) => named(x.words))), p("现在显示的仍是你原来填的，没有换成默认。请看过、改好以后再确认。"),
+    } else if (stale.length) rows.push(p(el("b", {}, "先前填写的几项需要重新确认：")), list(stale.map((x) => named(x.words))), p("显示的仍是原来填写的内容，请核对或修改以后再确认。"),
       acts(button("已看过，这几项按屏幕上的确认", () => save({ confirm: stale.map((x) => x.field) }), { "data-k": "draft-confirm" })));
     trouble.replaceChildren(...(rows.length ? [el("div", { class: "tellme" }, rows)] : []));
     quiet();
@@ -136,7 +136,7 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
   const reset = button("恢复默认…", (me) => {
     const off = differing(now(), first);
     if (!off.length) { wrong(me, "现在显示的就是默认值，没有要恢复的。"); return; }
-    undo.replaceChildren(el("div", { class: "inset" }, p(`只恢复${called}，其他报价和已经确认的都不变，也不发送。会变的是：`), table(["项目", "现在", "恢复成"], off.map((f) => [f.name, sayRaw(f, now()[f.k]), sayRaw(f, first[f.k])])),
+    undo.replaceChildren(el("div", { class: "inset" }, p(`只恢复${called}，其他报价和已经确认的不变，不发送。将恢复：`), table(["项目", "现在", "恢复成"], off.map((f) => [f.name, sayRaw(f, now()[f.k]), sayRaw(f, first[f.k])])),
       acts(button("确认恢复", async () => {
         if (busy) await busy;
         clearTimeout(timer);
@@ -154,7 +154,7 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
     const moved = rows.filter(([k, v]) => k in was.rows && was.rows[k] !== v), off = rows.filter(([k, v]) => (held[k] && held[k] !== v) || (k in was.rows && was.rows[k] !== v));
     diff.replaceChildren(...(off.length ? [moved.length ? p([el("b", {}, was.at ? `和 ${clock(was.at)} 看过的报价相比，变了：` : "和刚打开时的报价相比，变了："), moved.map(([k]) => k).join("、"), "。先前那张报价作废，请按这一张重新确认。"]) : null,
       fold("draft-diff", `与${got.now ? "现在生效的确认、" : ""}上次看过的报价对比（${off.length} 处不同）`, table(["项目", ...(got.now ? ["现在生效的"] : []), "上次看过的报价", "这张草稿"], off.map(([k, v]) => [k, ...(got.now ? [held[k] || ""] : []), was.rows[k] ?? "", v])),
-        hint(got.now ? "修改草稿不影响现在生效的确认，也不影响已经发出的请求；确认发送以后才换成这一张。" : "还没有生效的确认，确认发送以后才有。"))].filter(Boolean) : []));
+        hint(got.now ? "修改草稿不影响现在生效的确认和已经发出的请求，确认发送以后才换成这一张。" : "还没有生效的确认，确认发送以后才有。"))].filter(Boolean) : []));
     seen(rows);
   };
 
@@ -171,7 +171,7 @@ const keeper = (stage, who, id, called, got, broken, orphan) => {
       const back = fields.filter((f) => f.k in from && !alike(from[f.k], first[f.k]));
       if (back.length) put({ ...first, ...from });
       if (!saved) base = now();
-      if (back.length && !orphan) again.replaceChildren(p([el("b", {}, got.fields ? "接着上次没有确认的：" : `沿用${got.carried.words}：`), back.map((f) => `${f.name} ${sayRaw(f, from[f.k])}`).join("；"), "。只是恢复原来填写的内容，没有发送。"], { class: "tellme" }));
+      if (back.length && !orphan) again.replaceChildren(p([el("b", {}, got.fields ? "接着上次没有确认的：" : `沿用${got.carried.words}：`), back.map((f) => `${f.name} ${sayRaw(f, from[f.k])}`).join("；"), "。没有发送。"], { class: "tellme" }));
       if (orphan) { mode = "dirty"; timer = setTimeout(save, WAIT); }
       draw();
       return back.length > 0 || Boolean(got.fields);

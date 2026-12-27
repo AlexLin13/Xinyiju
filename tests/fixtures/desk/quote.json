@@ -129,7 +129,7 @@
  "chosen": {
   "notes": true,
   "guide": true,
-  "keep_missing": false
+  "keep_missing": true
  },
  "options": {
   "notes": {
@@ -470,7 +470,7 @@
   "asked": {
    "notes": true,
    "guide": true,
-   "keep_missing": false,
+   "keep_missing": true,
    "choices": null
   }
  }

@@ -191,8 +191,9 @@ def outstanding(places: dict[str, Path]) -> list[dict[str, str]]:
                 book, left = brief(store), book_app._unsettled(store)
         except (book_app.Halt, OSError, sqlite3.Error, StorageError, ValueError, KeyError, d.DraftCheckError):
             continue  # 打不开的书架上本来就写着
-        lost, away = left.get("uncertain", 0), sum(left.values()) - left.get("uncertain", 0)
-        said = [words for words, true in (("正在办", book["working"]), (f"{away} 件在途，等待响应", away), (f"{lost} 件未收到有效响应，结果不明", lost)) if true]
+        lost, batch = left.get("uncertain", 0), left.get("awaiting_batch", 0)
+        away = sum(left.values()) - lost - batch
+        said = [words for words, true in (("正在办", book["working"]), (f"{away} 件在途，等待响应", away), (f"{batch} 件交给了批处理，等取回", batch), (f"{lost} 件未收到有效响应，结果不明", lost)) if true]
         if said:
             out.append({"name": name, "title": book["title"], "words": f"办到“{book['stage']}”，{'；'.join(said)}"})
     return out
@@ -202,8 +203,8 @@ def outstanding(places: dict[str, Path]) -> list[dict[str, str]]:
 
 _STOPS = {
     "book_stopped": "停止", "book_paused": "暂停", "gate_blocked_budget": "额度不够", "gate_blocked_commission": "委托没有准许",
-    "gate_blocked_money": "金额保护里剩的钱不够再发下一件", "gate_blocked_capacity": "有一件发不出去", "gate_blocked_uncertain": "有一项未收到有效响应，等你决定",
-    "gate_blocked_place": "书换了地方，等你认",
+    "gate_blocked_money": "金额保护的剩余金额不够再发下一件", "gate_blocked_capacity": "有一件发不出去", "gate_blocked_uncertain": "有一项未收到有效响应，等你决定",
+    "gate_blocked_place": "书换了地方，等你认", "gate_blocked_batch": "批处理有一处要你看过再办",
     "not_accepted_timeout_paused": "模型那边一直没受理", "connector_unavailable_stopped": "连接用不了",
     "consecutive_failures_triggered_stop": "连着几件没办成",
 }
@@ -364,7 +365,7 @@ class Register:
                         got["notes"].append(f"这本书的文件夹改过名，原来叫“{moved['name']}”。")
                     kept[name] = {**(moved or {"hidden": False, "opened": None}), "name": name, "place": "", "book_id": "", "title": ""}
                 elif got["who"] and kept[name]["book_id"] not in ("", got["who"]["book_id"]):
-                    got["notes"].append(f"这个文件夹里原来是另一本《{kept[name]['title']}》，现在换过了。")
+                    got["notes"].append(f"这个文件夹里原来是另一本《{kept[name]['title']}》，现在换成了这一本。")
             for name, row in kept.items():
                 who = seen[name]["who"]
                 if who and (name in present or row["book_id"] in ("", who["book_id"])):
@@ -383,7 +384,7 @@ class Register:
             same_title = [r["name"] for r in others if r["title"] == row["title"] and r["book_id"] != row["book_id"]] if got["who"] else []
             notes = list(got["notes"])
             if same_book:
-                notes.append(f"和“{'”“'.join(same_book)}”是同一本书的几份拷贝，账和进度各记各的。不要两处都办。")
+                notes.append(f"和“{'”“'.join(same_book)}”是同一本书的几份拷贝，费用和进度各自记录。不要在两处办理，否则会各自计费。")
             if same_title:
                 notes.append(f"和“{'”“'.join(same_title)}”同名，但是不同的书。")
             out.append({"name": name, "place": str(self._place(row)), "inside": not name.startswith(OUTSIDE), "book_id": row["book_id"],
@@ -431,7 +432,7 @@ class Register:
         if row is None or row["hidden"]:
             raise ShelfError("列表里没有这本书。")
         if row["book_id"] != book_id:
-            raise ShelfError("这一行已经换成别的书了，请刷新书架再点。")
+            raise ShelfError("这一行已经换成别的书了，请刷新书架再试。")
         return rows, row
 
     def remove(self, name: Any, book_id: Any) -> None:
@@ -454,7 +455,7 @@ class Register:
                 raise ShelfError(f"这里是《{book['title']}》，和要找的《{row['title']}》不是同一本书（书号不一样）。没有改动。")
             old = _look_at(self._place(row))["who"]
             if old is not None and old["book_id"] == row["book_id"]:
-                raise ShelfError("原来那一处还在，也打得开，这里的是一份拷贝。两份都要列请用“添加”，不要两处都办。没有改动。")
+                raise ShelfError("原位置的书还在，也打得开，这里的是一份拷贝。两份都要列出，请用“找回已有书档”，但不要在两处办理。没有改动。")
             opened = row.get("opened")
             rows.remove(row)
             self._save(rows)

@@ -15,8 +15,6 @@ from unittest import mock
 
 from tests import api_wires as w
 from tests.helpers import make_temp_dir, rmtree_safe
-from tests.x_deepseek import FakeWire
-from tests.x_deepseek import connector as old_connector
 from xinyiju import commission as cm
 from xinyiju import connections, front_desk, quote
 from xinyiju import d_draft as d
@@ -69,7 +67,7 @@ class Ledger(unittest.TestCase):
         store = BookStore.create_book(self.root / name, book_id=book_id, title="同一个书名", selected_connector_name="api",
                                       selected_model=default, budget_limit_micros=cap)
         self.addCleanup(store.close)
-        self.grant(store, plans.make({"default": default, "processes": processes or {}}), cap)
+        self.grant(store, plans.make({"default": default, "processes": processes or {}, "cache": "off"}), cap)  # 这里考账和闸；缓存在 test_cache
         return store
 
     def grant(self, store: BookStore, plan: dict[str, Any], cap: int = CAP) -> None:
@@ -250,21 +248,15 @@ class OneEachTime(Ledger):
         self.assertEqual([(a[2], a[3]) for a in self.attempts(store)], [(on_the_wire(s), 150) for s in wire.sent])
         self.assertEqual((len(wire.sent), self.money(store)), (3, (450, 0, 0)))
 
-    def test_the_old_deepseek_book_still_holds_139342_after_a_contradictory_503(self) -> None:
-        store = BookStore.create_book(self.root / "旧", book_id="b", title="t", selected_connector_name="deepseek",
-                                      selected_model="deepseek-flash", budget_limit_micros=CAP)
-        self.addCleanup(store.close)
-        wire = FakeWire((503, b'{"error":{"code":"server_overloaded","message":"Request completed and billed"}}'))
-        link = old_connector(wire)
-        link.bind_book(store)
-        disp = BookDispatcher(store, ConnectorRegistry({"deepseek": link}), clock=lambda: self.now,
-                              config=FoundationConfig(uncertain_wait_seconds=10.0))
-        self.addCleanup(disp.close)
+    def test_a_contradictory_503_on_deepseek_keeps_the_reserve(self) -> None:
+        store = self.book(default=DEEPSEEK)
+        wire = w.ApiWire((503, b'{"error":{"code":"server_overloaded","message":"Request completed and billed"}}'))
+        disp = self.dispatcher(store, wire)
         self.order(disp)
         for _ in range(3):
             BookRunner(disp).run_until_idle()
             self.now += 11
-        self.assertEqual((len(wire.sent), self.money(store)), (1, (0, 0, 139342)))
+        self.assertEqual((len(wire.sent), self.money(store)), (1, (0, 0, on_the_wire(wire.sent[0]))))
 
 
 class WhatTheUsageSays(Ledger):
@@ -309,7 +301,7 @@ class WhatTheUsageSays(Ledger):
         self.one(disp)
         for _ in range(2):
             self.assertIsNone(self.one(disp))
-            self.assertIn("超过了发出以前算的最高数", store.get_book_meta()["stop_reason"])
+            self.assertIn("超过了发送前计算的最高数", store.get_book_meta()["stop_reason"])
             disp.resume_book()
         self.assertEqual((len(wire.sent), self.money(store)), (1, (900050, 0, 0)))
 

@@ -122,7 +122,7 @@ class Lost(Guarded):
         self.assertEqual(self.tally(store, wire), (0, HOLD))
         self.assertIsNone(self.one(disp))
         self.assertEqual((len(wire.sent), self.why(store)), (1, "money_exhausted"))
-        got = disp.connectors.get("api")._read(self._request(first), w.fact("anthropic"), mock.Mock(input_tokens=4135, output_tokens=32768), 200, ok(), PRICE)
+        got = disp.connectors.get("api")._read(self._request(first).attempt_id, w.fact("anthropic"), mock.Mock(input_tokens=4135, output_tokens=32768), 200, ok(), PRICE)
         self.assertTrue(disp.deliver_external_response(got))
         self.assertEqual(self.tally(store, wire), (ONE, 0))
         for _ in range(3):
@@ -184,10 +184,10 @@ class WhatCannotBePriced(Guarded):
                 connections.set_rates(ANTHROPIC, {**PRICE, key: value, "source": "合成"})
                 self.refused(self.book(f"缺{n}{value}", default=ANTHROPIC, book_id=f"b{n}{value}"), mg.PRICE_WORDS[key])
         connections.set_rates(OPENAI, PRICE)
-        self.refused(self.book("别家", default=OPENAI), "暂不支持金额保护")
+        self.refused(self.book("别家", default=OPENAI), "不支持金额保护")
         connections.set_rates(SONNET, {**PRICE, "currency": "CNY"})
         connections.set_rates(ANTHROPIC, PRICE)
-        self.refused(self.book("两种币", default=ANTHROPIC, processes={"translate": SONNET}), "不是一种币")
+        self.refused(self.book("两种币", default=ANTHROPIC, processes={"translate": SONNET}), "币种不同")
 
     def test_unknown_charges_stop_the_next_one(self) -> None:
         odd = {"服务档": {"service_tier": "priority"}, "快档": {"speed": "fast"}, "工具": {"server_tool_use": {"web_search_requests": 1}}, "新项": {"audio_tokens": 3},
@@ -240,7 +240,7 @@ class WhatCannotBePriced(Guarded):
         lost = hand.up(sum(hand.bounds(wire.sent[1])), "20", "1.1")
         made = mg.offer(store, {"on": True, "cap": mg.text(ONE + lost + HOLD)})
         self.assertEqual((made["view"]["spent"], made["view"]["held"], made["view"]["backfill"]["items"]), ("0.008", mg.text(lost), 2))
-        self.assertIn("照现在所填的价补算", made["view"]["words"])
+        self.assertIn("按现在所填的费率补算", made["view"]["words"])
         self.assertTrue(mg.accept(store, made["token"], {"on": True, "cap": mg.text(ONE + lost + HOLD)}))
         self.assertEqual([tuple(r) for r in store.conn.execute("SELECT * FROM send_attempts")], before)  # 原记录一个字不改
         self.assertIsNotNone(self.one(disp))  # 恰好够
@@ -264,7 +264,7 @@ class Changing(Guarded):
         store, wire, disp = self.open(cap=HOLD - 1, orders=3)
         self.assertIsNone(self.one(disp))
         db = store.db_path
-        self.assertEqual(schema_version(db), 5)
+        self.assertEqual(schema_version(db), 7)
         seen = {cap: mg.offer(store, {"on": cap != "", "cap": cap}) for cap in ("2", "3", "")}
         self.assertEqual(len({x["token"] for x in seen.values()}), 3)
         self.assertTrue(mg.accept(store, seen["2"]["token"], {"on": True, "cap": "2"}))
@@ -285,7 +285,7 @@ class Changing(Guarded):
         self.assertIsNone(self.one(disp))
         self.assertEqual((len(wire.sent), self.why(store)), (2, "money_exhausted"))
         self.sign(store, None)
-        self.assertEqual((schema_version(db), mg.current(store), app_ledger.account(store)["guard"]), (4, None, {"on": False, "cap": None, "currency": "USD"}))
+        self.assertEqual((schema_version(db), mg.current(store), app_ledger.account(store)["guard"]), (6, None, {"on": False, "cap": None, "currency": "USD"}))
         disp.resume_book()
         self.assertIsNotNone(self.one(disp))
         self.assertEqual(len(wire.sent), 3)
@@ -304,7 +304,7 @@ class Changing(Guarded):
         self.keys.clear()  # 没有钥匙：发不出去的那一种停
         self.one(disp)
         disp.resume_book()
-        self.assertEqual([s["why"][:8] for s in bookshelf._stops(store)], ["金额保护里剩的钱", "翻译这一步没有发"])
+        self.assertEqual([s["why"][:8] for s in bookshelf._stops(store)], ["金额保护的剩余金", "翻译这一步没有发"])
 
     def test_a_failed_signature_leaves_the_number_alone(self) -> None:
         store = self.book(default=ANTHROPIC)
@@ -312,7 +312,7 @@ class Changing(Guarded):
         with mock.patch.object(decisions, "use", side_effect=RuntimeError("写完保护、换过结构号以后断了")), self.assertRaises(RuntimeError):
             mg.accept(store, made["token"], {"on": True, "cap": "30"})
         store.checkpoint()
-        self.assertEqual((schema_version(store.db_path), mg.signed(store)), (4, (None, None)))
+        self.assertEqual((schema_version(store.db_path), mg.signed(store)), (6, (None, None)))
         self.assertEqual(store.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 0)
 
     def test_a_new_price_must_be_signed_again(self) -> None:
@@ -323,7 +323,7 @@ class Changing(Guarded):
         dear = {k: str(float(v) * 2) for k, v in PRICE.items()}
         connections.set_rates(ANTHROPIC, dear)
         self.assertIsNone(self.one(disp))
-        self.assertEqual((len(wire.sent), self.why(store).startswith("money_guard:"), "重新看过再签" in self.why(store)), (2, True, True))
+        self.assertEqual((len(wire.sent), self.why(store).startswith("money_guard:"), "请重新确认" in self.why(store)), (2, True, True))
         self.assertEqual(app_ledger.account(store)["stop"]["kind"], "money")
         self.sign(store, "30")
         disp.resume_book()
@@ -346,9 +346,9 @@ class SignedOnPurpose(Guarded):
                 before, asked = mg.signed(store), {"plan": {"default": ref, "processes": {}, "second": ""}}
                 sheet = plans.change_offer(store, **asked)
                 self.assertEqual((sheet["can_sign"], sheet["money"]["resign"], sheet["why_not"] == sheet["money"]["why_not"]), (False, True, True))
-                self.assertIn("逐档核过", "".join(sheet["why_not"]))
+                self.assertIn("逐档核对", "".join(sheet["why_not"]))
                 self.assertEqual([p["model"] for p in sheet["money"]["prices"]], [ref])  # 要核的五档价摆得出来
-                with self.assertRaisesRegex(ValueError, "重签"):
+                with self.assertRaisesRegex(ValueError, "重新确认金额"):
                     plans.accept_change(store, sheet["token"], **asked)
                 disp.resume_book()
                 self.assertEqual((mg.signed(store), plans.current(store)["default"]), (before, ANTHROPIC))
@@ -364,7 +364,7 @@ class SignedOnPurpose(Guarded):
         store, wire, disp = self.open(cap=9 * HOLD, script=(ok(),))
         self.one(disp)
         fresh = self.book("没开过", default=ANTHROPIC)
-        for name, book, cap, words in (("没写金额", fresh, "", "先写金额保护的累计金额"), ("清空了", store, "", "先写金额保护的累计金额"), ("低于已花", store, "0.001", "不能低于已经花掉和占着的 0.008 USD")):
+        for name, book, cap, words in (("没写金额", fresh, "", "请填写金额保护的累计金额"), ("清空了", store, "", "请填写金额保护的累计金额"), ("低于已花", store, "0.001", "不能低于已用和预留的 0.008 USD")):
             with self.subTest(name):
                 made = mg.propose(book, plans.current(book), {"on": True, "cap": cap})
                 self.assertIn(words, "".join(made["view"]["why_not"]))
@@ -435,7 +435,7 @@ class NoWayAround(Guarded):
         self.assertEqual((len(wire.sent), "money" in detail, mg.mark(store)), (1, False, {}))
         store.checkpoint()
         with closing(sqlite3.connect(store.db_path)) as conn:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 6)
 
 
 if __name__ == "__main__":

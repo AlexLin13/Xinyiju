@@ -113,7 +113,7 @@ namespace Xinyiju2.Shell
             }
             catch (Exception e)
             {
-                Popup.Show(null, "新译局打不开：程序夹里的文件不全，或者数据目录建不起来。\n请把整个程序夹完整地拷过来再试。\n\n" + e.Message,
+                Popup.Show(null, "新译局不能打开：程序文件夹里的文件不全，或者不能建立数据目录。\n请重新解压完整的程序再试。\n\n" + e.Message,
                     "新译局", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
@@ -127,7 +127,7 @@ namespace Xinyiju2.Shell
                     // 先开的那个正在退出：等它放手，接着当第一个。
                     if (!Take(mutex, 10000))
                     {
-                        Popup.Show(null, "新译局已经开着，但是没有回应。请在托盘图标上点右键退出，再打开。", "新译局", MessageBoxButtons.OK, MessageBoxIcon.None);
+                        Popup.Show(null, "新译局已经打开，但没有回应。请在托盘图标上点右键退出，再打开。", "新译局", MessageBoxButtons.OK, MessageBoxIcon.None);
                         return 1;
                     }
                 }

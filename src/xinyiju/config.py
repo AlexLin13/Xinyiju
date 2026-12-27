@@ -23,6 +23,8 @@ PENDING_TRIAL_FIELDS: Final[dict[str, str]] = {
     "audit_notes_per_order": "待试验（一次复审最多定几条注）",
     "whole_text_chars": "待试验（译文多少字以内，写导读、复审时直接给全书译文；和通读一次读完的数一致）",
     "lookup_segments": "待试验（在本书译文里查一次，最多给几段）",
+    "batch_look_seconds": "待试验（交出去的批，至少隔几秒去问一次办完没有）",
+    "batch_look_most_seconds": "待试验（交出去的批等得久了，最多隔几秒去问一次）",
     "page_image_long_side_px": "待试验（整页图长边像素，一律照此出，不判断原件够不够大）",
     "crop_scale_factor": "待试验（裁图清晰度，暂定整页图的 2 倍）",
     "zoom_min_side_ratio": "待试验（照录要求放大的框最少占整页宽、高的比例，太小的照这个放宽）",
@@ -59,12 +61,17 @@ class FoundationConfig:
     audit_notes_per_order: int = field(default=30, kw_only=True)  # 待试验
     whole_text_chars: int = field(default=60_000, kw_only=True)  # 待试验
     lookup_segments: int = field(default=12, kw_only=True)  # 待试验
+    # 交出去的批，头一次隔几秒去问，等得久了最多隔几秒问一次
+    batch_look_seconds: float = field(default=30.0, kw_only=True)  # 待试验
+    batch_look_most_seconds: float = field(default=300.0, kw_only=True)  # 待试验
 
     def __post_init__(self) -> None:
         if min(self.scout_first_pages, self.scout_more_pages, self.default_trial_pages) < 1:
             raise ValueError("识书和试读页数必须为正")
         if min(self.notes_per_order, self.audit_notes_per_order, self.lookup_segments, self.whole_text_chars) < 1:
             raise ValueError("写注、复审一组的条数，查译文的段数和给全书译文的字数必须为正")
+        if min(self.batch_look_seconds, self.batch_look_most_seconds) < 0:
+            raise ValueError("隔几秒去问一次批的进度不能是负的")
         if self.batch_size < 1:
             raise ValueError("batch_size 必须 >= 1")
         if self.read_through_chars < 1:

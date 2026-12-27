@@ -147,7 +147,7 @@ class TheWholeWay(ApiBookCase):
 
     def finish(self, name: str) -> Path:
         book = self.shelf / name
-        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 2, code=7)
+        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "3M", "--试读", 2, "--批处理", "都即时", code=7)
         self.confirm(book, "开工单", "--上限", "3M", code=7)
         self.confirm(book, "报价", code=0)
         return book

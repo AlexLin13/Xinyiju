@@ -2,35 +2,27 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import http.client
 import json
 import re
 import socket
 import ssl
 import time
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Container
 
 from .connector import (
-    Bound,
     CannotSend,
-    ConnectorQueryResult,
     ConnectorRequest,
     ConnectorResponse,
-    ModelConnector,
     ModelLimits,
-    capacity_problem,
 )
-from .credentials import KeyProblem, Secret
 from .registry import PROCESS_REGISTRY
 from .e_formats import ALL_MORE, more_words  # 登记处建好以后才取得到，排在它后面
 
 NAME = "deepseek"
-HOST, PATH = "api.deepseek.com", "/chat/completions"
+HOST = "api.deepseek.com"
 
 MAX_OUTPUT_TOKENS = 393_216  # 两个型号一样
 
@@ -46,7 +38,6 @@ MODELS = {m.name: m for m in (
     Model("deepseek-flash", "DeepSeek-V4.1-Flash-1214", ModelLimits(1_000_000, MAX_OUTPUT_TOKENS, True)),
     Model("deepseek-v4-pro", "DeepSeek-V4-Pro-0813", ModelLimits(1_000_000, MAX_OUTPUT_TOKENS, False)),
 )}
-DEFAULT_MODEL = "deepseek-flash"
 
 
 # --- 每一件最多让它写多长 ---
@@ -123,14 +114,6 @@ def load_of(process_name: str, units: list[Any], context: dict[str, Any]) -> Loa
     room = ROOMS.get(process_name, _OTHER_ROOM)
     text = units if room.text == "units" else context.get(room.text)
     return Load(len(units), len(context.get(room.items) or ()) + (context.get(room.allow) or 0), fit_tokens(_dumps(text)) if text else 0)
-
-
-def _load(request: ConnectorRequest) -> Load:
-    return load_of(request.process_name, request.wire_units_dicts(), request.step_context)
-
-
-def _room_for(request: ConnectorRequest) -> int:
-    return max_tokens(request.process_name, request.step_no, _load(request))
 
 
 def total_seconds(output_tokens: int) -> float:
@@ -288,7 +271,18 @@ def compose(request: ConnectorRequest, registered: Container[str]) -> tuple[str,
     parts: list[str | Picture] = [text]
     for picture in pictures.values():
         parts += [f"{picture.label}＝{picture.words}", picture]
-    return f"{request.format_instructions}{more_words(spoken(request.process_name), units, given)}\n{_RULES}", parts
+    return _instructions(request, units, given), parts
+
+
+def _instructions(request: ConnectorRequest, units: list[dict[str, Any]], given: dict[str, Any]) -> str:
+    return f"{request.format_instructions}{more_words(spoken(request.process_name), units, given)}\n{_RULES}"
+
+
+def instructions(request: ConnectorRequest) -> str:
+    """这一件的说明那一整块，和 compose 交回的头一样是同一份；不拼材料。"""
+    units = request.wire_units_dicts()
+    context = {k: v for k, v in request.step_context.items() if k != "glossary"}  # 译名表大，又不管说明怎样写
+    return _instructions(request, units, wire_materials(request.process_name, units, context))
 
 
 def _dumps(value: Any) -> str:
@@ -303,19 +297,6 @@ def _kind_of(head: bytes) -> str | None:
 
 
 # --- 传输 ---
-
-
-class Https:
-    """一次请求一条新连接：校验证书，不跟跳转，不看代理设置，不自己重试，不打调试日志。"""
-
-    def open(self) -> "Link":
-        connection = self._connection()
-        connection.set_debuglevel(0)
-        connection.connect()
-        return Link(connection)
-
-    def _connection(self) -> http.client.HTTPConnection:
-        return http.client.HTTPSConnection(HOST, 443, timeout=CONNECT_SECONDS, context=tls_context())
 
 
 def tls_context() -> ssl.SSLContext:
@@ -371,12 +352,16 @@ class Link:
         self._sock = connection.sock
         self.seen: dict[str, Any] = {}  # 收到哪里了：status、declared、received。断在半路也留着，给诊断用
 
-    def begin(self, headers: dict[str, str]) -> None:
-        self._post(PATH, headers)
-
     def _post(self, path: str, headers: dict[str, str]) -> None:
+        self._head("POST", path, headers)
+
+    def get(self, path: str, headers: dict[str, str]) -> None:
+        """只读的请求，没有正文，见 readonly。"""
+        self._head("GET", path, headers)
+
+    def _head(self, method: str, path: str, headers: dict[str, str]) -> None:
         self._sock.settimeout(WRITE_SECONDS)
-        self._connection.putrequest("POST", path)
+        self._connection.putrequest(method, path)
         for name, value in headers.items():
             self._connection.putheader(name, value)
         self._connection.endheaders()
@@ -384,18 +369,20 @@ class Link:
     def write(self, body: bytes) -> None:
         self._connection.send(body)
 
-    def read(self, seconds: float) -> tuple[int, bytes]:
-        """等回件，一共至多等这么久。等的时候对方会不断送空行，所以每收一截都看一次时限。
+    def read(self, seconds: float, most: int | None = None) -> tuple[int, bytes]:
+        """等回件，一共至多等这么久、至多收 most 个字节（不给就照 MAX_REPLY_BYTES）。等的时候对方会不断送空行，所以每收一截都看一次时限。
 
         交回的一定是收齐的：对方说了长度的，照字节数核过；分块送的，标准库见不到收尾那一块会报错。
-        说了长度却提前关线，标准库只当成读完了，不核就会把半份当整份。没说长度的以关线为完，只能靠后面核 JSON。
+        说了长度却提前关线，标准库只当成读完了，不核就会把半份当整份。没说长度的以关线为完，whole 记成假，只能靠后面核 JSON。
         """
-        until = time.monotonic() + seconds
+        most, until = MAX_REPLY_BYTES if most is None else most, time.monotonic() + seconds
         self._sock.settimeout(seconds)
         reply = self._connection.getresponse()
         self.headers = dict(reply.headers)  # 新连接照它认限流标头，见 api_pace
         self.seen.update(status=reply.status, received=0)
         self.seen["declared"] = declared = _declared(reply)
+        if declared is not None and declared > most:
+            raise TooLong
         got = bytearray()
         while True:
             left = until - time.monotonic()
@@ -405,19 +392,20 @@ class Link:
             piece = reply.read1(65536)
             got += piece
             self.seen["received"] = len(got)
-            if len(got) > MAX_REPLY_BYTES:
+            if len(got) > most:
                 raise TooLong
             # 照长度收满时套接字当场就关了，再去设时限会报错，把收齐的回件当成断线
             if not piece or reply.isclosed():
                 if declared is not None and len(got) != declared:
                     raise CutShort
+                self.whole = declared is not None or reply.chunked or reply.status in (204, 304)
                 return reply.status, bytes(got)
 
     def close(self) -> None:
         self._connection.close()
 
 
-# --- 发送骨架（新旧两种连接共用） ---
+# --- 发送骨架 ---
 
 
 def unsent(attempt_id: str, status: str, words: str) -> ConnectorResponse:

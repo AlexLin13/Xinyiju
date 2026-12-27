@@ -38,6 +38,9 @@ def _safe_sqlite_text(text: str) -> str:
         return text.encode("utf-8", errors="backslashreplace").decode("utf-8")
 
 
+NOW, PROBE, BATCH = "即时", "探路", "批处理"  # 探路的那一件也是即时办，只是缓存照批里的写法带，好让后面整批读得到
+
+
 @dataclass(frozen=True)
 class ConnectorRequest:
     """程序经由统一连接口子发出的请求（不含任何环境变量钥匙与内部依据快照）。"""
@@ -57,6 +60,7 @@ class ConnectorRequest:
     include_required_markers: bool | None = None
     # 本地派发信息，不进 to_payload_dict。收件闸只包住实收，等待回件时不占书库写锁。
     round_no: int | None = None
+    way: str = NOW  # 怎样办，见下面三种；也是本地的事，不进 to_payload_dict
     _receipt_gate: AbstractContextManager[None] | None = field(default=None, repr=False, compare=False)
 
     def wire_units_dicts(self) -> list[dict[str, Any]]:
@@ -174,6 +178,7 @@ class Bound:
     output_tokens: int
     cost_micros: int
     cache: dict[str, Any] | None = None  # 这一件带缓存断点的话，过闸时要一起记下的，见 cache_policy
+    body_bytes: int = field(default=0, compare=False)  # 请求正文至多几个字节：只拿来切批，不管占额，也不算同不同
 
 
 class CannotSend(Exception):
@@ -230,6 +235,26 @@ class ModelConnector(ABC):
         """不看是哪一件，这个型号签过的资料现在就不作数的，说为什么；能发是空的。只看，不要钥匙。"""
         return ""
 
+    def batch(self, model: str) -> BatchLink | None:
+        """这个型号的批处理；没有、资料没有写明有、这一版还没有适配的，都是空。"""
+        return None
+
+    def batch_why_not(self, model: str) -> str:
+        """为什么不能走批处理；能是空的。"""
+        return "这条连接没有批处理"
+
+    def batch_rules(self, model: str) -> dict[str, int | None]:
+        """一批最多几条、多少字节，同时最多几批，排队的 Token 和条数额度。空的是不知道。"""
+        return {}
+
+    def batch_line(self, request: ConnectorRequest, key: str) -> bytes:
+        """请求文件里的一行，和即时发的是同一份正文。"""
+        raise CannotSend(self.batch_why_not(request.model_name))
+
+    def batch_reply(self, attempt_id: str, model: str, data: bytes) -> ConnectorResponse:
+        """批里的一份原样回件，照即时回件同一套核法认；价照过闸时记下的提交记录。"""
+        raise NotImplementedError
+
     @abstractmethod
     def query(
         self, attempt_id: str, provider_request_id: str | None = None
@@ -269,6 +294,71 @@ class ModelConnector(ABC):
     def reissue_question(self, reserved_micros: int, why: str) -> str | None:
         """结果不明又查不到，等到了上限能不能自动补发。能就交回空；要读者点头的，交回问他的话。"""
         return None
+
+
+@dataclass(frozen=True)
+class BatchLook:
+    """问一批现在怎样。state：running 还没有结果；ended 有了结局；missing 完整查过、对方那里没有；unreachable 这一次没问到，什么也说明不了。
+
+    how 是结局：done、failed、cancelled、expired；where 是到哪里取结果，只有转接自己看得懂；free 是没有结果的件，对方写明不收费。
+    """
+
+    state: str
+    remote_id: str | None = None
+    told: str = ""
+    how: str = ""
+    counts: dict[str, int] = field(default_factory=dict)
+    where: dict[str, Any] = field(default_factory=dict)
+    free: bool = False
+    words: str = ""
+
+
+@dataclass(frozen=True)
+class BatchLine:
+    """结果里的一条，只认编号，次序不作数。kind：reply 有回件，data 是原样；failed 对方明说这一条出了错；undone 因取消、过期没有办。"""
+
+    key: str
+    kind: str
+    data: bytes = b""
+    words: str = ""
+    free: bool = False
+
+
+@dataclass(frozen=True)
+class BatchSent:
+    """交一批的结果。state：submitted 对方给了编号；refused 对方明说没收；unsent 建批的请求没有送出去；unsure 送出去以后说不清。"""
+
+    state: str
+    remote_id: str | None = None
+    told: str = ""
+    words: str = ""
+
+
+class BatchHalted(Exception):
+    """写请求、上传的半路上书停了。还没有建批，什么也没有交出去。"""
+
+
+class BatchLink(ABC):
+    """一家服务的批处理：交、查、取、取消四个动作。核心只认这四个，按编号入账，不知道对面是哪一家。note 是 batches 表里那一行。"""
+
+    @abstractmethod
+    def submit(self, batch_id: str, path: Path, count: int, *, go: Any, stopped: Any, wrote: Any) -> BatchSent:
+        """path 是逐行写好的请求。要上传的先上传，断了可以重传；建批以前调 go()，它交回假就不建。请求写出去以后调 wrote()。
+
+        batch_id 要让对方记着，回头找得到：查不到编号时凭它认。上传和建批都不许把停着的书再往下送，等的时候问 stopped()。
+        """
+
+    @abstractmethod
+    def look(self, note: Any) -> BatchLook:
+        """note 没有对方编号的，照本地编号去找；找全了都没有才能说 missing。"""
+
+    @abstractmethod
+    def results(self, note: Any, look: BatchLook) -> list[BatchLine] | None:
+        """取回全部结果；没取全的交回空，下次再取。"""
+
+    @abstractmethod
+    def cancel(self, note: Any) -> str:
+        """叫对方取消。交回空是对方收到了，不然是为什么没有取消成。"""
 
 
 class ConnectorNotSelectedError(Exception):

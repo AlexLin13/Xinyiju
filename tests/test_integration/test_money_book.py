@@ -28,7 +28,7 @@ class MoneyBook(TwoSignatures):
         there.start()
         self.addCleanup(there.stop)
         slot = credentials.slot("anthropic", base)
-        credentials.hold(slot, credentials.check("sk" + "-fakeTHREE0123456789abcdef", slot))
+        credentials.hold(slot, credentials.check("sk" + "-fakeTHREENOTREAL0123456789abcdef", slot))
         self.addCleanup(credentials.hold, slot, None)
         self.other, self.ref["甲家"] = self.ref["甲家"], OPUS
         connections.set_rates(OPUS, hand.PRICE)
@@ -71,9 +71,9 @@ class TestTheWholeWay(MoneyBook):
             self.assertEqual((self.code, len(self.service.received)), (3, stopped), self.said)
         stop = self.account()["stop"]  # 照着填的数进到分；至少要多少、建议多少，两个都说
         self.assertRegex(stop["least_money"], r"^\d+(\.\d{1,2})?$")
-        self.assertIn(f"至少加到 {stop['least_money']} USD，只够发下一件", "".join(stop["needs"]))
+        self.assertIn(f"至少加到 {stop['least_money']} USD，只够发送下一件", "".join(stop["needs"]))
         past = self.look("history")
-        self.assertEqual((len(past["stops"]), {s["why"] for s in past["stops"]}), (3, {"金额保护里剩的钱不够再发下一件"}))
+        self.assertEqual((len(past["stops"]), {s["why"] for s in past["stops"]}), (3, {"金额保护的剩余金额不够再发下一件"}))
         self.assertEqual([g["words"] for g in past["guards"]], ["金额保护：开，0.5 USD"])
         self.assertEqual(self.resign("20")["granted"], "20")
         self.go_on(7)
@@ -139,7 +139,7 @@ class TestTheWholeWay(MoneyBook):
         self.trouble = lambda r: None
         with mock.patch.object(connections, "rates", lambda ref: {**hand.PRICE, "output": "21"}):
             sheet = self.look("redo_annex", annex="导读")
-            self.assertEqual((sheet["token"], sheet["can_sign"], "重签" in sheet["words"]), (None, False, True))
+            self.assertEqual((sheet["token"], sheet["can_sign"], "重新确认金额" in sheet["words"]), (None, False, True))
         self.resign(str(self.by_hand() / 10**9))
         stale = self.look("redo_annex", annex="导读")["token"]
         count = len(self.service.received)

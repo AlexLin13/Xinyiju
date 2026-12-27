@@ -11,12 +11,11 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from tests import f_book_runs
-from tests.h_books import ANSWERS, CONFIG, unittest
+from tests.h_books import CONFIG, unittest
 from tests.helpers import REPO_ROOT
 from tests.test_translate.test_names import Broken, NamesCase
 from xinyiju import d_draft as d
-from xinyiju import e_flow, e_names, e_state, front_desk, n_flow, n_state, quote, workbench
+from xinyiju import e_flow, e_names, e_state
 from xinyiju.d_deliver import read_snapshot
 from xinyiju.registry import PROCESS_REGISTRY
 
@@ -140,37 +139,6 @@ class TestHalfWay(OldRules):
                 read = [s["segment_id"] for shown in parts.values() for s in shown]
                 self.assertEqual(len(read), len(set(read)))
                 self.assertEqual(set(read), {sid for sid, s in states.items() if s.state == "译成"} - {self.seg("BOOKS PRINTED")})
-
-
-class TestRetiredSample(NamesCase):
-    """海港小书换过一版。先前照旧那一版开了、没办完的，凭原件的校验值认得出旧回件册，接着办得完；开新书的单子里没有它。"""
-
-    OLD = "海港小书（虎贲版）"
-
-    def test_a_book_begun_on_the_old_sample_is_finished(self) -> None:
-        self.staged(sample=self.OLD)
-        front_desk.accept_start(self.store, self.to_start_offer()["token"])
-        self.reopen()  # 停在正式读页当中
-        self.assertEqual(self.fake.book.name, self.OLD)
-        self.read()
-        self.assertTrue(quote.name_book(self.store, self.disp))
-        quote.accept_quote(self.store, quote.make_quote(self.store, gaps="照做")["token"], gaps="照做")
-        self.before = 0
-        self.stop_after("tl_")
-        self.reopen()
-        self.assertEqual({s.state for s in self.translate().values()}, {"译成", "不译"})
-        self.assertFalse([s for s in read_snapshot(self.store)["segments"] if s["text"].startswith("That winter")])
-        self.assertTrue(n_flow.annotate_book(self.store, self.disp))
-        self.assertTrue(n_state.annotations(self.store).notes)
-
-    def test_it_cannot_be_opened_again(self) -> None:
-        self.assertNotIn(self.OLD, [s["name"] for s in workbench.samples().values()])
-        self.assertEqual(len(workbench.samples()), 2)
-        folder, pdf = self.tmp / "新书", self.tmp / "旧样书.pdf"
-        pdf.write_bytes(next(b.pdf for b in ANSWERS.values() if b.name == self.OLD))
-        for source in (self.OLD, pdf):
-            code, said = f_book_runs.command("委托", source, folder, "--收件记录", self.tmp / "账")
-            self.assertEqual((code, folder.exists()), (2, False), said)
 
 
 class TestStillNotFooled(OldRules):

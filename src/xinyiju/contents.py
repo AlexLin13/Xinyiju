@@ -24,7 +24,6 @@ from typing import Any, Iterable
 from . import commission, e_state, front_desk, quote
 from .models import GAP_MARKER_RE, NOTE_MARKER_RE
 
-SINCE = 6       # 网页格式从这一号起，目录照这里的排
 GAP = "　"      # 章号和章名之间空一个字
 WITH = "连着"   # 并进这一条的那一段，记在制作依据的“目录”里
 _STARTS = "起章"
@@ -300,7 +299,7 @@ def _in_step(numbers: list[_Row], rows: list[_Row]) -> bool:
 
 
 def rows_of(store: Any, snapshot: dict[str, Any], states: dict[str, dict[str, Any]], aside: frozenset[str], title: str) -> list[dict[str, Any]]:
-    """这一份书展示用的目录，连着制作依据一起钉住：旧版照它自己的重做，不看现在的。
+    """这一份书展示用的目录，连着制作依据一起钉住：补制从前出过的一版照它自己的那一份，不看现在的。
 
     一项一条：segment_id、parent、text（整段是题名的留空，写就位的字）；并进来的那一段记在“连着”里，它自己不另列一条。
     states 是各段的状态和译文版本。"""

@@ -129,13 +129,11 @@ class FirstLook(ReuseCase):
 
     def test_a_changed_service_or_wording_opens_nothing(self) -> None:
         source, name = self.first_proof(), w.ref(w.fact("openai"))
-        good = self.facts[name]
         for key, value in (("base", w.THIRD), ("context_tokens", 9_999_999), ("max_output_tokens", 60_000), ("image_tokens", 1)):
-            changed = {**good, key: value}
-            self.facts[name] = {**changed, "host": "third.example.invalid"} if key == "base" else changed
+            self.facts[name] = w.fact("openai", **{key: value})  # 摘要跟着重算，不然是说明坏了，不是换了
             with self.subTest(key), self.assertRaises(ReuseMismatch):
                 self.proof("pr_2", 2, self.look(), reused_step1=source)
-        self.facts[name] = {**good, "label": "改了个叫法"}  # 只是叫法变了，照样是同一处
+        self.facts[name] = w.fact("openai", label="改了个叫法")  # 只是叫法变了，照样是同一处
         self.proof("pr_2", 2, self.look(), reused_step1=source)
         said_before = self.disp.registry.build_format_instructions
         self.disp.registry.build_format_instructions = lambda *a, **k: said_before(*a, **k) + "另加一句"  # type: ignore[method-assign]

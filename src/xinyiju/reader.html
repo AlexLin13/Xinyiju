@@ -10,7 +10,7 @@
 <body>
 <a class="skip" href="#text">跳到正文</a>
 <header class="bar">
-  <p id="sham" class="sham" hidden>模拟服务，不发到外面，不扣钱</p>
+  <p id="sham" class="sham" hidden>模拟服务，不向外发送，不产生费用</p>
   <a id="shelf" class="quiet" href="/#/">回到书房</a>
   <button type="button" data-open="toc">目录</button>
   <span class="chapters" role="group" aria-label="换章">
@@ -31,7 +31,7 @@
   </div>
   <div id="banner" class="banner" hidden></div>
 </header>
-<p id="keys" hidden>上下方向键换一段，回车看这一段的原文、原页或者改它，左右方括号换章。</p>
+<p id="keys" hidden>上下方向键换段，回车查看这一段的原文、原页或修改，左右方括号换章。</p>
 <main id="text" class="page" tabindex="-1" aria-describedby="keys"><p class="loading">正在打开……</p></main>
 
 <aside id="side" class="side" aria-labelledby="side-title" tabindex="-1" hidden>
@@ -49,49 +49,48 @@
 
 <aside id="note" class="note-panel" role="dialog" aria-label="注释" hidden>
   <div class="note-bar">
-    <button type="button" id="note-back">退回</button>
+    <button type="button" id="note-back">返回</button>
     <button type="button" id="note-end">到书末看</button>
     <button type="button" id="note-close">关闭</button>
   </div>
   <div id="note-body"></div>
 </aside>
-<button type="button" id="return" class="return" hidden>回到刚才读的地方</button>
+<button type="button" id="return" class="return" hidden>回到刚才的位置</button>
 <p id="said" class="said" role="status"></p>
 
 <dialog id="toc" class="drawer left" aria-label="目录">
   <form method="dialog" class="head"><h2>目录</h2><button>关闭</button></form>
   <nav id="toc-list" aria-label="目录"></nav>
   <p class="version"><label>版次 <select id="version"></select></label></p>
-  <p id="older" hidden></p>
-  <details id="editions"><summary>历次各版</summary><div id="editions-list"></div></details>
+  <details id="editions"><summary>历史版本</summary><div id="editions-list"></div></details>
 </dialog>
 
 <dialog id="find" class="drawer" aria-label="本书查找">
   <form method="dialog" class="head"><h2>本书查找</h2><button>关闭</button></form>
   <form id="find-form" class="find-form">
-    <input id="words" type="search" aria-label="要找的字" required autofocus>
-    <button>找</button>
+    <input id="words" type="search" aria-label="查找内容" required autofocus>
+    <button>查找</button>
   </form>
   <p id="found" role="status"></p>
   <ol id="hits"></ol>
-  <button type="button" id="more-hits" hidden>接着列</button>
+  <button type="button" id="more-hits" hidden>更多结果</button>
 </dialog>
 
 <dialog id="look" class="drawer" aria-label="排版">
   <form method="dialog" class="head"><h2>排版</h2><button>关闭</button></form>
   <p><label>字号 <select data-pref="size"></select></label></p>
   <p><label>行距 <select data-pref="line"></select></label></p>
-  <p><label>纸色 <select data-pref="paper"></select></label></p>
+  <p><label>背景 <select data-pref="paper"></select></label></p>
   <p><label>一行的字数 <select data-pref="width"></select></label></p>
   <p><label>对照时 <select data-pref="columns"></select></label></p>
-  <h3>只用键盘时</h3>
+  <h3>键盘操作</h3>
   <dl class="keys">
-    <dt>Tab</dt><dd>走到正在读的那一段，再走到段里的注号</dd>
-    <dt>↑ ↓</dt><dd>换到上一段、下一段</dd>
-    <dt>← →</dt><dd>段里的宽表左右挪</dd>
+    <dt>Tab</dt><dd>移到正在读的段，再移到段里的注号</dd>
+    <dt>↑ ↓</dt><dd>上一段、下一段</dd>
+    <dt>← →</dt><dd>左右滚动段里的宽表</dd>
     <dt>[ ]</dt><dd>上一章、下一章</dd>
-    <dt>回车</dt><dd>看这一段的原文、原页，或者改它</dd>
-    <dt>Esc</dt><dd>一层一层退回来</dd>
+    <dt>回车</dt><dd>查看这一段的原文、原页，或者修改</dd>
+    <dt>Esc</dt><dd>逐层返回</dd>
     <dt>← → ＋ － 0</dt><dd>在原页上翻页、放大、缩小、复位</dd>
   </dl>
 </dialog>

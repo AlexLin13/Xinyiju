@@ -57,7 +57,7 @@ class TestOneBookByHand(unittest.TestCase):
         until(lambda: not second.still_working() and not first.still_working())
         seen = second.look(name)
         self.assertEqual([j["code"] for j in seen["jobs"]], [0], seen["jobs"])
-        self.assertIn("可以整个文件夹拷走", seen["jobs"][0]["said"])
+        self.assertIn("可以拷走整个文件夹", seen["jobs"][0]["said"])
         self.assertEqual(first.look(name)["jobs"][0]["code"], 3)
         ledger = Path(default_ledger_path(f.rows(book, "SELECT book_id FROM book_meta")[0][0]))
         self.assertTrue(ledger.is_relative_to(root))

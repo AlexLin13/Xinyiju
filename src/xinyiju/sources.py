@@ -12,7 +12,7 @@ from . import d_draft as d
 
 KIND = "source_map"
 FIELDS = ("format", "generated", "files", "origins", "notes")
-MORE = ("encoding",)  # 后来添的，旧书没有；v1.0.0 读的时候不核字段，照样打得开
+MORE = ("encoding",)  # 只有 TXT 才记的
 
 
 def check(content: dict[str, Any]) -> None:
@@ -51,7 +51,7 @@ def of(store: Any) -> dict[str, Any] | None:
 
 
 def encoding_of(store: Any) -> str:
-    """这本 TXT 是照哪种编码读的；不是 TXT 的、v1.0.0 建的没有记，是空串。"""
+    """这本 TXT 是照哪种编码读的；不是 TXT 的没有记，是空串。"""
     return (of(store) or {}).get("encoding", "")
 
 

@@ -7,7 +7,7 @@ import unittest
 
 from tests.test_dispatch.test_real_connection import GOOD, RealCase
 from tests.test_integration import test_real_book
-from tests.x_deepseek import FAKE_KEY, FakeWire, connector, reply
+from tests import api_wires as w
 from xinyiju.resume import BookRunner
 
 
@@ -19,9 +19,9 @@ class TestACopyIsNotTheSameTask(test_real_book.TestRealBook):
         """整夹复制一份，原处还在：两份各拿着同一份授权，各自发、各自记账，合起来花得比准许的多。"""
         book, copy = self.shelf / "原书", self.root / "别处的拷贝"
         self.key = None
-        self.tell("委托", self.pdf, book, "--连接", "deepseek", "--上限", "0.5", "--试读", 1, code=3)
+        self.tell("委托", self.pdf, book, "--型号", test_real_book.REF, "--上限", "3M", "--试读", 1, "--批处理", "都即时", code=3)
         shutil.copytree(book, copy)
-        self.key = FAKE_KEY
+        self.key = w.FAKE_KEY
         self.tell("继续", book, code=7)
         sent = len(self.wire.sent)
         try:
@@ -34,15 +34,15 @@ class TestACopyIsNotTheSameTask(test_real_book.TestRealBook):
 class TestBrokenCeilingStaysBroken(RealCase):
     def test_reopening_does_not_trust_the_ceiling_again(self) -> None:
         """有一件的用量超过了占额的最高数，算钱的办法已经靠不住：说好先不再发，换个进程点继续也不该又发出去。"""
-        wire = FakeWire(reply(GOOD, prompt=900_000, output=20), answer=lambda _: reply(GOOD))
+        wire = w.ApiWire(w.ds(GOOD, prompt=900_000, output=20), answer=lambda _: w.ds(GOOD))
         store = self.book()
-        disp = self.dispatcher(store, connector(wire))
+        disp = self.dispatcher(store, wire)
         self.order(disp)
         self.order(disp, "tl_2")
         BookRunner(disp).run_until_idle()
         self.assertEqual((len(wire.sent), store.get_book_meta()["run_state"]), (1, "paused"))
         disp.close()
-        again = self.dispatcher(store, connector(wire))  # 换一个进程，连接是新的
+        again = self.dispatcher(store, wire)  # 换一个进程，连接是新的
         again.resume_book()
         BookRunner(again).run_until_idle()
         self.assertEqual(len(wire.sent), 1)

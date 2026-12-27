@@ -35,6 +35,9 @@ CHECKS = {
     "pf2_p5": ([1, 2], ["p5", "p6"], [], "自己"),
     "rc2_p3": ([1, 2], ["p3", "p4"], ["p5"], "自己"), "rc2_p5": ([1, 2], ["p5", "p6"], [], "自己"),
 }
+# 先看原页是和看接缝同一轮办的，那时还不知道哪页空白、哪页抄不出来：
+EARLY = {"pf2_p3": ["p3", "p4"]}  # 先只看了两页；后来知道第 4 页空白，要连着第 5 页看，从头一步重办，先看的那一遍不拿来充数
+WASTED = {"pf2_p6": ["p6"]}       # 看过了，可是没抄出来，没有底本可对：单子作废，照旧写着没对校
 # 最后的底本：（身份，文字，印在哪几页，管着或归着第几段）。注号写成指到第几段，缺口写成【缺】
 FINAL = [
     ("标题", "ОТЧЕТЪ О ПОРТОВЫХЪ СБОРАХЪ", ["p1"], []),
@@ -123,8 +126,9 @@ class TestSixPages(SixPages):
 
     def check_what_was_sent(self, auditor: six.Auditor) -> None:
         orders = {r[0]: r[1] for r in self.store.conn.execute(
-            "SELECT order_id, reused_json FROM work_orders WHERE process_name = 'proofread'")}
+            "SELECT order_id, reused_json FROM work_orders WHERE process_name = 'proofread' AND status != 'voided'")}
         self.assertEqual(set(orders), set(CHECKS))
+        self.assertEqual({r[0] for r in self.store.conn.execute("SELECT order_id FROM work_orders WHERE status = 'voided'")}, set(WASTED))
         attempts = [r[0] for r in self.store.conn.execute(
             "SELECT a.order_id FROM send_attempts a JOIN work_orders o USING (order_id) WHERE o.process_name = 'proofread' ORDER BY a.sent_at, a.rowid")]
         heard = auditor.of("proofread")
@@ -132,6 +136,12 @@ class TestSixPages(SixPages):
         seen: dict[str, list] = {}
         for order_id, got in zip(attempts, heard):
             seen.setdefault(order_id, []).append(got)
+        for order_id, shown in {**EARLY, **WASTED}.items():
+            look = seen[order_id].pop(0)
+            self.assertEqual((look.step_no, list(look.pictures.items()), look.step_context.get("later_pages")),
+                             (1, [(f"page_img_{p}", six.PICTURES[p]) for p in shown], None), order_id)
+            self.no_draft_in(look, order_id)
+        self.assertEqual([seen[order_id] for order_id in WASTED], [[]])  # 只看过一眼，再没有发过
         for order_id, (steps, pair, later, origin) in CHECKS.items():
             page = order_id.split("_")[1]
             got = seen[order_id]

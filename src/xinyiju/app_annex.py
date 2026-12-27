@@ -20,8 +20,8 @@ from .n_formats import GUIDE
 
 ANNEXES = (n_state.NOTES, n_state.INTRODUCTION)
 USAGE: dict[str, str] = {
-    "补办": "补办 <书文件夹> --附项 <AI 注，或者 导读>；把没办成的列一张单子，只看不办",
-    "确认补办": "确认补办 <书文件夹> --附项 <同上> --码 <码> [--收件记录 <文件>] [--假模型慢回 <秒>]；准许单子上的那几件重办，接着办",
+    "补办": "补办 <书文件夹> --附项 <AI 注，或者 导读>；列出没有办成的，只看不办",
+    "确认补办": "确认补办 <书文件夹> --附项 <同上> --码 <码> [--收件记录 <文件>] [--假模型慢回 <秒>]；确认重办列出的几件，然后继续",
 }
 
 
@@ -79,21 +79,21 @@ def offer(store: Any, annex: Any) -> dict[str, Any]:
     given = {"annex": annex, "items": items, "estimate": estimate, "most": most, "cap": cap, "left": cap - spent, "unit": money.unit, "token": None,
              "money": guard["view"], "why_not": guard["why"], "can_sign": not guard["why"]}
     if not items:
-        return {**given, "words": f"{annex}没有要补办的。没选的、明说不写的、审完删去的都不重试。"}
+        return {**given, "words": f"{annex}没有要补办的。没有选的、模型说明不写的、复审删去的都不重试。"}
     names = {n_state.PLAN: "决定哪些地方要注", n_state.WINDOW: "分窗决定哪些地方要注", n_state.WRITE: "写注", n_state.INTRO: "写导读", n_state.AUDIT: "复审"}
     counts = {step: sum(len(x["units"]) for x in items if x["step"] == step) for step in dict.fromkeys(x["step"] for x in items)}
     said = next(x for x in n_state.standing(store) if x["what"] == annex)
-    words = (f"{said['words']}。前面的几窗照用，不重付。" if any(x["step"] == n_state.WINDOW for x in items) else "") + "；".join(
+    words = (f"{said['words']}。前面的几窗沿用，不重复计费。" if any(x["step"] == n_state.WINDOW for x in items) else "") + "；".join(
         f"{names[step]}{'要重办' if said['state'] == n_state.WAITING else '没办成'} {n} 件" for step, n in counts.items()) + (
-        f"。重办预计再用{'多少说不准' if estimate is None else ' ' + money.words(estimate)}，这几件最多再占 {money.words(most)}；上限 {money.words(cap)}，还能用 {money.words(cap - spent)}。")
+        f"。重办预计再用{'量未知' if estimate is None else ' ' + money.words(estimate)}，这几件最多再预留 {money.words(most)}；上限 {money.words(cap)}，剩余 {money.words(cap - spent)}。")
     if any(x["step"] != n_state.AUDIT for x in items):
-        words += "补回来的还要再审" + ("，已经写好的导读跟着一起审、不重写" if annex == n_state.NOTES else "") + "；由它接出来的几件另按件占额，都算在上限里。"
-    words += "正文和已经留下的不重买；办齐以后另出完整的一版，手上那一版不动。"
+        words += "补回来的还要再审" + ("，已经写好的导读跟着一起审、不重写" if annex == n_state.NOTES else "") + "；由它产生的几件另行预留，都算在上限里。"
+    words += "正文和已完成的不重办；补齐以后另出完整的一版，现有的一版不变。"
     if ready := int(store.conn.execute("SELECT COUNT(*) FROM work_orders WHERE status = 'pending'").fetchone()[0]):
-        words += f"另有 {ready} 件已经开好、还没有发送，确认以后会一起发。"
+        words += f"另有 {ready} 件已经安排、还没有发送，确认以后会一起发送。"
     given["ready"] = ready
     if b._unsettled(store).get("uncertain"):
-        return {**given, "words": words + "眼下还有未收到有效响应的，先把它定下来，不能借补办跨过去。"}
+        return {**given, "words": words + "还有未收到有效响应的请求，请先处理，再补办。"}
     if guard["why"]:  # 这张单子不带金额，保护要重签的先去那边签
         return {**given, "words": words + "；".join(guard["why"]) + "。"}
     token = cm.token_of({"单子": "补办附项", **decisions.identity(store), **cm.stops(store), "附项": annex,
@@ -110,7 +110,7 @@ def accept(store: Any, annex: Any, token: Any) -> bool:
         if now["why_not"]:
             raise ValueError("；".join(now["why_not"]))
         if now["token"] is None or now["token"] != token:
-            raise cm.StaleConfirmation("给的码对不上现在要补办的这几件，请重新看过单子再确认")
+            raise cm.StaleConfirmation("要补办的几件已经变化，请重新核对报价再确认")
         units = [[x["order"], u] for x in now["items"] for u in x["units"]]
         made, _ = decisions.record(w.conn, decisions.REDO_ANNEX, annex, token, {"units": units, "most": now["most"]})
         decisions.use(w.conn, made, "、".join(x["order"] for x in now["items"]))  # 准许就是把这几件当没办过；再没办成要另点一次头
@@ -142,8 +142,8 @@ def confirm(app: Any, args: argparse.Namespace) -> int:
         args.listed = unanswered.go_on_list(store, wait_seconds=app.config.uncertain_wait_seconds,
                                             most_out=max(cm.at_once(store) or 0, app.config.max_in_flight_orders))["token"]
         if plan.stopped_times(store) != stops:
-            raise b.Halt(b.HALTED, f"准许记下了；这时另一个窗口敲了停止，没有接着办。要办请敲：\n{go_on}")
-        app.say("准许了，接着补办。" if fresh else "这一张早就准许过，没有重复办；接着往下办。")
+            raise b.Halt(b.HALTED, f"已确认；同时另一个窗口停止了发送，没有继续。要办请敲：\n{go_on}")
+        app.say("准许了，接着补办。" if fresh else "先前已经确认过，没有重复办理，继续往下办。")
         return app.work(store, args, *app.outside(store, args))
 
 
@@ -173,15 +173,15 @@ def left(store: Any, status: dict[str, Any]) -> list[dict[str, Any]]:
     ready = status["readable"]["ready"]
     if not (ready or status["settled"] or (c is not None and c["stage"] == cm.HELD)):
         if halted:
-            add(HALTED, "正文", f"停在“{stage}”，点继续才往下办；办好的都在")
+            add(HALTED, "正文", f"停在“{stage}”，点继续才往下办，已完成的都保留")
         elif status["your_turn"]:
-            add(PENDING, "正文", "等你看单子。你点头以前不往下办，也不再花钱")
+            add(PENDING, "正文", "等待确认报价，确认以前不继续，也不产生费用")
         elif status["working"]:
-            add(PENDING, "正文", f"正在办“{stage}”，后面的照次序来，没轮到的不算缺")
+            add(PENDING, "正文", f"正在办“{stage}”，后面的按次序办理，还没轮到的不算缺")
         else:
-            add(NOT_YET, "正文", f"办到“{stage}”，现在没有窗口在办")
+            add(NOT_YET, "正文", f"办到“{stage}”，现在没有在办理")
     if n := status["reissue_asked"]:
-        add(PENDING, "没有回音的", f"{n} 件，等你逐件定")
+        add(PENDING, "没有回音的", f"{n} 件，等你逐件决定")
     _pages_left(store, c, status["gaps"] or {}, add)
     chosen = cm.late_choices(store)
     for name in (() if chosen is None else ANNEXES):
@@ -199,7 +199,7 @@ def untranslated(store: Any) -> list[tuple[str, str]]:
     """不译的段：程序默认留原文的，和读者自己挑的，分开说。"""
     skipped = cm.left_out(store)
     usual = skipped & quote.left_by_default(store) if skipped else skipped
-    return [*([(KEPT, f"{len(usual)} 段是版权页一类的出版事务，程序默认不译，原文收在书末")] if usual else []),
+    return [*([(KEPT, f"{len(usual)} 段是版权页一类的出版事务，默认不译，原文收在书末")] if usual else []),
             *([(DECLINED, f"{len(skipped - usual)} 段，原文收在书末")] if skipped - usual else [])]
 
 
@@ -213,18 +213,18 @@ def _pages_left(store: Any, c: dict[str, Any] | None, gaps: dict[str, list[dict[
 
     lost = [numbers[p] for p, x in progress.items() if x["page_content_kind"] == "挂账"]
     if lost and c is not None and c["stage"] in (cm.EARLY, cm.READING, cm.REREADING):
-        add(FAILED, f"第 {said(lost)} 页", "没有抄出来。" + ("接着办整本的时候会再抄一次" if c["stage"] == cm.EARLY else "看正式报价的时候可以选重读"))
+        add(FAILED, f"第 {said(lost)} 页", "没有抄出来。" + ("办理整本时会再照录一次" if c["stage"] == cm.EARLY else "办到成书的照实标缺；只办到定名的，看正式报价时可以选重读"))
     elif lost:
-        add(GAP, f"第 {said(lost)} 页", "没有抄出来。成品里没有这几页的译文，写明缺了，能看原页")
+        add(GAP, f"第 {said(lost)} 页", "没有抄出来。成品里没有这几页的译文，写明缺页，可以查看原页")
     if pages := {n for x in gaps.get("没对校", ()) if x["kind"] == "页" for n in x["pages"]} - set(lost):
-        add(FAILED, f"第 {said(pages)} 页", "抄出来了，没有核过，可能有抄错、漏行没被发现")
+        add(FAILED, f"第 {said(pages)} 页", "抄出来了，没有核对，可能有未发现的错字、漏行")
     if bounds := [x["pages"] for x in gaps.get("没对校", ()) if x["kind"] == "页界" and not set(x["pages"]) & set(lost)]:
-        add(FAILED, "接缝", "、".join("第 {} 页和第 {} 页之间".format(*x) for x in bounds) + "没有核过，段落可能断错")
-    for name, words in (("没译成", "没有译成，成品里放原文；可以在“修订”里补译"), ("没校完", "译出来了，没有校完")):
+        add(FAILED, "接缝", "、".join("第 {} 页和第 {} 页之间".format(*x) for x in bounds) + "没有核对，段落可能断错")
+    for name, words in (("没译成", "没有译成，成品里放原文；在阅读页点开那一段，用“改这一段”可以自己补"), ("没校完", "译出来了，没有校完")):
         if found := gaps.get(name):
             add(FAILED, f"{len(found)} 段译文", f"第 {said(n for x in found for n in x['pages'])} 页的，{words}")
     if skipped := [numbers[p] for p, x in progress.items() if x["page_content_kind"] == NOT_ASKED]:
-        add(DECLINED, f"{len(skipped)} 页原书", "签单的时候没有放进要办的页，成品里照实写明")
+        add(DECLINED, f"{len(skipped)} 页原书", "确认时没有选入范围，成品里写明")
 
 
 # --- 工作台 ---
@@ -247,7 +247,7 @@ def _redo(desk: Any, folder: Path | None, ask: dict[str, Any]) -> dict[str, Any]
     from .workbench import Refused, _slow, _token
 
     if folder is None or ask.get("annex") not in ANNEXES:
-        raise Refused("要说清是哪一本书、补办哪一项。")
+        raise Refused("没有指明是哪一本书、补办哪一项。")
     return desk._start(ask["book"], "确认补办", [str(folder), "--附项", ask["annex"], "--码", _token(ask), *_slow(ask), *desk._ledger_argv(ask["book"])])
 
 

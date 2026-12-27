@@ -105,8 +105,8 @@ export const trialPicker = (file, { chosen, range = () => "", changed = () => {}
   const ready = () => !odd && (mine.size > 0 || later);
   return { pages: sorted, value: () => spans(sorted()), ready, why: () => (ready() ? "" : odd ? `${odd}。` : "还没有选试读哪几页。"), rescan, put, raw: () => typed.value, later: () => later, touched: () => touched,
     node: [said, file.pages > EACH ? acts(button("看开头", () => show(1), { class: "small" }), button("往前", () => show(from - EACH), { class: "small" }), button("往后", () => show(from + EACH), { class: "small" }), button("看末尾", () => show(file.pages), { class: "small" }),
-      el("label", { class: "inline" }, "看第 ", jump, " 页")) : null, grid, hint("点开可以放大，只在本机查看，不发送内容，不产生费用。相连的两页更容易有完整的段落。"),
-      el("div", { class: "form" }, field("试读哪几页", typed, "相连的两页正文最能看出译文质量；名单密集、版面特殊的页，能看出这本书办不办得了。")), oddly] };
+      el("label", { class: "inline" }, "看第 ", jump, " 页")) : null, grid, hint("点开可以放大。原页只在本机查看，不发送内容，不产生费用。"),
+      el("div", { class: "form" }, field("试读哪几页", typed, "相连的两页正文更容易有完整的段落，适合看译文质量；名单密集、版面特殊的页，适合看这本书能不能办。")), oddly] };
 };
 
 /* --- 三样东西 ---
@@ -114,14 +114,13 @@ export const trialPicker = (file, { chosen, range = () => "", changed = () => {}
 export const trialWays = (e, tickRow) => ({ prices: [
   el("div", { class: "priceline" }, el("span", {}, el("b", {}, "照录并核对原文"), "　检查识字和分段是否准确"), costCell(e.early)),
   el("div", { class: "priceline" }, tickRow, el("span", { class: "cost" }, "另加", costCell(e.try_translate.cost)))],
-  words: [hint("查看原页只在本机进行，不发送内容，不产生费用。"),
-  hint("照录只有原文，没有中文。想先看译文好不好读，请勾选中文样稿：选相连的两三段完整正文，最多发送一次，不自动重试。现在不勾，看完照录以后仍可单独试译。")] });
+  words: [hint("照录只有原文，没有中文。想先看译文，请勾选中文样稿：选相连的两三段完整正文，最多发送一次，不自动重试。现在不勾，看过照录以后仍可单独试译。")] });
 
 /* --- 停下来时手里有什么 ---
    s：LOOK trial 的 state，或者书的 tried（两处是同一份）。 */
 const GOOD = new Set(["译回", "一部分"]);
 export const sampleState = (s) => (s ? el("ul", { class: "lists", "data-key": "trial-state" },
-  el("li", {}, "原页可以在本机查看，不产生费用"),
+  el("li", {}, "原页可以在本机查看"),
   el("li", {}, s.copied.length ? `原文照录了 ${s.copied.length} 页：第 ${spans(s.copied)} 页` : "没有一页照录成功", s.blank.length ? `，其中第 ${spans(s.blank)} 页没有正文` : "", s.lost.length ? el("span", { class: "bad" }, `；第 ${spans(s.lost)} 页没有照录成功`) : ""),
   el("li", { class: ["没办成", "结果不明", "没有发"].includes(s.chinese) ? "bad" : null }, GOOD.has(s.chinese) ? el("b", {}, s.words) : s.words)) : null);
 
@@ -132,10 +131,10 @@ export const sampleBlock = (view) => {
   if (done) {
     const on = (id) => view.pages.filter((t) => t.segments.some((s) => s.segment_id === id)).map((t) => t.no).join("、");
     return section("sample", got.length ? "中文样稿" : "", sampleState(view.state),
-      got.length ? el("p", {}, el("b", {}, "这是中文样稿，全书译名还没有定，也没有校对。"), "正式翻译时会统一译名和文风，可能会再译一遍；内容与这次完全相同的才沿用，沿用的也照样校对、通读。") : null,
+      got.length ? el("p", {}, el("b", {}, "这是中文样稿，全书译名还没有定，也没有校对。"), "正式翻译时会统一译名和文风，可能会再译一遍；内容与这次完全相同的才沿用，沿用的也会校对、通读。") : null,
       got.map((x) => el("div", { class: "zh" }, el("div", { class: "read" }, el("b", {}, `${x.role}　第 ${on(x.segment_id)} 页`), x.text), fold(`zh-${x.segment_id}`, "对照原文", el("div", { class: "read" }, x.source)))),
-      got.length < done.segments.length && got.length ? p(`发送了 ${done.segments.length} 段，其中 ${done.segments.length - got.length} 段没有收到译文。不会自动重试。`, { class: "bad" }) : null,
-      done.why ? p(`${done.why}。${got.length ? "" : "没有自动重试，也不会再发送。照录仍然保留，可以继续下一步。"}`, { class: "bad" }) : null,
+      got.length < done.segments.length && got.length ? p(`发送了 ${done.segments.length} 段，其中 ${done.segments.length - got.length} 段没有收到译文，不会自动重试。`, { class: "bad" }) : null,
+      done.why ? p(`${done.why}。${got.length ? "" : "不会自动重试。照录仍然保留，可以继续下一步。"}`, { class: "bad" }) : null,
       fold("sample-cost", "这次的用量、没有译的段", facts(["预计", done.expected ? done.expected.words : "没有记录"], ["实际用量", done.actual ? `${fullText(done.actual.tokens, "Token")}（${done.actual.how}）` : "未知"]),
         done.left_out?.length ? list(done.left_out.map((x) => `第 ${x.pages.map((n) => n.slice(1)).join("、")} 页 ${x.role}：${x.why}`)) : null));
   }
@@ -143,8 +142,8 @@ export const sampleBlock = (view) => {
 };
 /* 发送确认要写的，都照手上这张单子；picked 是勾着的几段 */
 const sampleSend = (now, picked, to) => ({ title: "确认发送中文样稿", yes: "确认并发送", count: "最多 1 次，不自动重试", to, what: `第 ${[...new Set(picked.flatMap((x) => x.pages.map((n) => Number(String(n).slice(1)))))].sort((a, b) => a - b).join("、")} 页里 ${now.count ?? picked.length} 段的原文，连同前后相邻的原文，不发页图`,
-  hold: now.bound ? amtText(now.bound.total, "Token") : undefined, cost: costSaid(now.cost), scope: `只译这几段，只发送一次。整本翻译另行确认。累计上限 ${amtText(now.cap.will_be ?? now.cap.granted, "Token")}`,
-  not: "没有勾选的段、整本翻译；没有译成、译文不全的也不会自动重试" });
+  hold: now.bound ? amtText(now.bound.total, "Token") : undefined, cost: costSaid(now.cost), scope: `只译这几段，整本翻译另行确认。累计上限 ${amtText(now.cap.will_be ?? now.cap.granted, "Token")}`,
+  not: "没有勾选的段、整本翻译" });
 const offerBlock = (view) => {
   const o = view.offer;
   if (!o) return null;
@@ -159,7 +158,7 @@ const offerBlock = (view) => {
   const send = async (me) => {
     const now = shown[0], picked = ticks.filter(([, t]) => t.box.checked).map(([x]) => x), conn = keys.used().find((c) => c.models.some((m) => m.ref === now.model));
     if (!await askSend(sampleSend(now, picked, conn && `${conn.label}（${conn.host}），模型 ${conn.models.find((m) => m.ref === now.model).name}`))) return;
-    if (now !== shown[0]) { wrong(me, "报价刚刚变了，没有发送。请看过新的报价再确认。"); return; }
+    if (now !== shown[0]) { wrong(me, "报价刚刚变了，没有发送。请核对新的报价再确认。"); return; }
     await doHere("try_translate", { token: now.token, ...asked() }, "", me);
   };
   const lay = (now, sample, short) => { shown = [now, sample, short]; guard.lay(now.money ?? undefined); box.replaceChildren(...flat([sample ? p(`${sample.words}。`) : null,
@@ -187,7 +186,7 @@ const offerBlock = (view) => {
   cap.addEventListener("input", (e) => { if (!e.isTrusted) changed(); else if (!capOff()) wrong(cap, ""); });  // “采用建议”是程序填进来的，没有 change
   lay(...shown);
   keys.take().catch(() => {});  // 书目取过连接以后，密钥可能查过、填过
-  return el("div", { class: "tellme" }, el("h4", {}, "中文样稿（可选）"), p("把下面几段译成中文，看过再决定要不要翻译整本。不做也可以继续下一步。最多发送一次，没有译成或译文不全都不自动重试。"), box,
+  return el("div", { class: "tellme" }, el("h4", {}, "中文样稿（可选）"), p("把下面几段译成中文，看过再决定是否翻译整本，也可以跳过。最多发送一次，没有译成或译文不全都不自动重试。"), box,
     fold("try-pick", "更换段落", ticks.map(([, t]) => t.row)));
 };
 

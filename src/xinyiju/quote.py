@@ -3,8 +3,10 @@
 - 译名表只有一张（对象号 book），每改一次添一版。读者定的一律照用，以后定名、补定名都不碰它。
 - 报价每次现拼。码由底本版本、译名表版本、范围、选择、上限和账算出；改了哪一样都要重新看过再确认，改回同样的字也一样。
 - AI 注、导读默认都要，分列费用；不要注照样通读，只交译文疑问。开译以后、出网页以前还能改名，下一个轮界上找旧译法复看。
-- 看过试读时点到成书的（贯通），报价照出、照存；签下的条件逐条对过全符合，才替读者接着开译，见 through。改过、停过、超过签的数，都停在报价。
-- 有没抄出来的页，读者要么说照做，要么加钱重读；重读先只准那几页和补定一次名，办完出新的报价，再确认才开译。
+- 看过试读时点到成书的（贯通），报价照出、照存；签下的条件逐条对过全符合，才替读者接着开译，见 through。停过、超过签的数、授权不再算数的，都停在报价；
+  内容上的缺口和后来改的名字不拦，带着往下办，写进成书。
+- 没抄出来的页默认照实标缺，不必选；读者也可以加钱重读：先只准那几页和补定一次名，办完出新的报价，再确认才开译。
+- 读者定的名字互相打架的不停下问，以后定的为准，见 clashes。
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from typing import Any
 
 from . import commission as cm
 from . import d_draft as d
-from . import api_connector, capacity, connections, d_phase, decisions, deepseek, e_names, e_state, e_store, estimate_scope, money_guard, pricing, scenes, tokens, tryout
+from . import api_connector, batches, capacity, connections, d_phase, decisions, deepseek, e_names, e_state, e_store, estimate_scope, money_guard, pricing, scenes, tokens, tryout
 from . import plan as plans
 from .config import DEFAULT_CONFIG, FoundationConfig
 from .d_deliver import _PROOFREAD_DONE, NOT_ASKED, open_questions, read_snapshot
@@ -66,10 +68,10 @@ def renaming_closed(store: Any) -> str:
     if c is None or c["stage"] != cm.TRANSLATING:
         return ""
     if cm.late_choices(store) is None:
-        return "已经确认开译了，这本书照当时的报价办，译名不能再从这里改"
+        return "已经确认开译，这本书按当时的报价办理，不能再从这里修改译名"
     request = e_store.current_web_request(store)
     if request is not None and e_store.web_request_state(store, request)[0] != e_store.REQUEST_VOID:
-        return "已经出过网页了，改译名要走改书"
+        return "已经生成过阅读版，不能再从这里修改译名表；要改某一段，请在阅读页点开它，用“改这一段”"
     return ""
 
 
@@ -398,9 +400,12 @@ def _optional(notes: bool, guide: bool, chapters: int) -> dict[str, int]:
 
 
 def make_quote(store: Any, *, cap_micros: int | None = None, choices: dict[str, bool] | None = None, gaps: str | None = None,
-               notes: bool = True, guide: bool = True, keep_missing: bool = False, plan: dict[str, Any] | None = None,
+               notes: bool = True, guide: bool = True, keep_missing: bool = True, plan: dict[str, Any] | None = None,
                config: FoundationConfig = DEFAULT_CONFIG, money: Any = None) -> dict[str, Any]:
-    """照现在的事实拼一张正式报价。不给的都有默认：各部分照通书认定，缺页不替读者定，注和导读都要，交付前有缺口再问。"""
+    """照现在的事实拼一张正式报价。不给的都有默认：各部分照通书认定，注和导读都要，缺口照实标出、交书前不问。
+
+    gaps 空着就是没有另选：没抄出来的页照实标缺。明说照做的，另选了交书前问也不再为这几页问。
+    """
     c, snapshot, names = cm.current(store), read_snapshot(store), table(store)
     numbers = {p["page_id"]: p["source_page_no"] for p in snapshot["pages"]}
     pending = [p for p in snapshot["pending_pages"]]
@@ -456,8 +461,9 @@ def make_quote(store: Any, *, cap_micros: int | None = None, choices: dict[str, 
                    (p in pending or progress[p]["proofread_state"] not in _PROOFREAD_DONE)]
     between = {f"{p}_{q}": [numbers[p], numbers[q]] for p, q in zip(numbers, list(numbers)[1:])}
     return {
-        "token": cm.token_of(basis), "basis": basis, "money": guard["view"], "why_not": guard["why"], "gaps": gaps, "pages": c["pages"], "model": basis["型号"], "plan": plan,
-        **({"suggest_cap": tokens.suggest_cap(spent, est, est["单件最大"]), "rates": basis["价"], "reused": saved} if plan else {}),
+        "token": cm.token_of(basis), "basis": basis, "money": guard["view"], "why_not": [*batches.unchosen(plan), *guard["why"]], "gaps": gaps, "pages": c["pages"], "model": basis["型号"], "plan": plan,
+        **({"suggest_cap": (suggest := tokens.suggest_cap(spent, est, est["单件最大"])), "rates": basis["价"], "reused": saved,
+            "batch": batches.on_sheet(plan, est, spent, basis["上限"], suggest, guard["view"])} if plan else {}),
         **({"scope": estimate_scope.scope(store, estimate_scope.REREADING if gaps == READ_AGAIN else estimate_scope.MAKING, est, pages=c["pages"],
                                           options={NOTES: notes, GUIDE: guide}, spent=spent, reused=saved)} if plan else {}),
         "numbers": [numbers[p] for p in c["pages"]],
@@ -494,9 +500,9 @@ def _making(store: Any, plan: dict[str, Any], snapshot: dict[str, Any], names: d
         for side in ("低", "高", "预计"):
             est[side] = sum(r[side + "输入"] + r[side + "输出"] for r in est["分项"])
         est["分列"]["试译沿用"] = [est["低"] - before[0], est["高"] - before[1]]
-        est["words"] = [*est["words"], f"试译过的那几段和开译时要送的一样，不再重译，少算 {tokens.short(sum(saved))}；照样要校对和通读"]
+        est["words"] = [*est["words"], f"试译过的几段和开译时要发送的相同，不再重译，少算 {tokens.short(sum(saved))}；仍要校对和通读"]
     elif tryout.agreed(store) is not None:
-        est["words"] = [*est["words"], "试译过的那几段，定名以后要送的和那时不一样，照重译算在里面"]
+        est["words"] = [*est["words"], "试译过的几段在定名以后内容有变，按重译计算"]
     return est
 
 
@@ -523,19 +529,22 @@ def accept_quote(store: Any, token: str, **asked: Any) -> bool:
         if c is not None and c["stage"] in (cm.REREADING, cm.TRANSLATING) and c["token"] == token:
             return False
         if step(store) != WAIT_QUOTE:
-            raise cm.StaleConfirmation("现在没有等着确认的正式报价")
+            raise cm.StaleConfirmation("现在没有等待确认的正式报价")
         offer = make_quote(store, **asked)
         if offer["token"] != token:
-            raise cm.StaleConfirmation("给的码对不上现在这张报价：译名、范围、选择、上限或者账变过。请看过新的一张再确认")
-        if offer["pending"] and offer["gaps"] is None:
-            raise ValueError(f"原书第 {'、'.join(map(str, offer['pending']))} 页没有抄出来，要先选“{KEEP_GAPS}”还是“{READ_AGAIN}”")
+            raise cm.StaleConfirmation("报价已经变化：译名、范围、选项、上限或费用记录变过。请核对新的报价再确认")
+        if why := batches.unchosen(offer["plan"]):
+            raise ValueError(why[0])
         _grant(w, offer, "读者照报价点头", [], money=asked.get("money"))
         return True
 
 
-def _grant(w: d.Writer, offer: dict[str, Any], by: str, why: list[str], lacks: list[str] = (), money: Any = None) -> None:
+def _grant(w: d.Writer, offer: dict[str, Any], by: str, why: list[str], lacks: list[str] = (), money: Any = None,
+           carry: list[str] = (), then: dict[str, Any] | None = None) -> None:
+    """then 是照看试读时签的接着办的，要一并记下的签字那时的事实。"""
     store, token = w.store, offer["token"]
     again, service = offer["gaps"] == READ_AGAIN, {cm.SERVICE: offer["plan"]} if offer["plan"] else {}
+    clash = [] if again else clashes(store)
     said, _ = decisions.record(w.conn, decisions.SIGN, "正式报价", token, {
         "凭": by, "停点": cm.TO_NAMES if again else cm.TO_BOOK, "上限": offer["cap_micros"], "选项": {k: offer["basis"][k] for k in (NOTES, GUIDE, KEEP_MISSING)}})
     cm.grant(w, {
@@ -543,12 +552,13 @@ def _grant(w: d.Writer, offer: dict[str, Any], by: str, why: list[str], lacks: l
         "cap_micros": offer["cap_micros"], "basis": offer["basis"],
         "choices": {**service, cm.STOP_AT: cm.TO_NAMES} if again else {
             **service, cm.STOP_AT: cm.TO_BOOK, "缺页照做": offer["gaps"] == KEEP_GAPS, "不译的段": offer["basis"]["不译的段"],
-            **{k: offer["basis"][k] for k in (NOTES, GUIDE, KEEP_MISSING)},
+            **{k: offer["basis"][k] for k in (NOTES, GUIDE, KEEP_MISSING)}, **(then or {}), **({cm.CLASHES: clash} if clash else {}),
             "收在书末": [sid for p in offer["parts"] if not p["translate"] for sid in p["segment_ids"]]}}, money_guard.take(store, offer["plan"], money, token))
     decisions.use(w.conn, said, f"委托 {cm.adopted_version(store, 'commission')}")
-    _keep_record(w, offer, by, why, lacks)
+    _keep_record(w, offer, by, why, lacks, carry)
     if not again:
         _save_titles(w, table(store)["titles"])
+        _last_word(w, clash)
     else:
         d_phase.open_phase(w, d_phase.REREAD, [f"p{n}" for n in offer["pending"]])
 
@@ -569,44 +579,46 @@ def through_asked(store: Any, signed: dict[str, Any]) -> dict[str, Any]:
 
 
 def through(store: Any) -> dict[str, Any]:
-    """报价出来以后，符不符合看试读时签下的条件。每条不符写一句人话；全符合才许替读者接着开译。只看，不写。"""
+    """报价出来以后，符不符合看试读时签下的条件。每条不符写一句人话；全符合才许替读者接着开译。只看，不写。
+
+    why 只有三类：钱，授权还算不算数，办不办得动。内容上的缺口、签字以后改的名字在 carry 里：带着往下办，成书里照实写明。
+    """
     signed = signed_through(store)
     if signed is None:
-        return {"ok": False, "why": [], "lacks": [], "offer": make_quote(store), "asked": {}}
+        return {"ok": False, "why": [], "lacks": [], "carry": [], "offer": make_quote(store), "asked": {}}
     asked = through_asked(store, signed)
     offer = make_quote(store, **asked)
     now, bound, cap = offer["spent"] + offer["estimate"]["高"], signed["预计累计界"], offer["cap_micros"]
     why = []
     if decisions.identity(store) != signed["身份"] or cm.adopted_version(store, "book_place") != signed["地方"]:
-        why.append("书换过地方，或者是另一份副本，那时签的不能带过来")
+        why.append("书换过位置，或者是另一份副本，先前的确认不能沿用")
     if cm.halts(store) != signed["停过"]:
-        why.append("签了以后停过或者暂停过")
+        why.append("确认以后停止或暂停过")
     if cm.current(store)["pages"] != signed["范围"]:
-        why.append("准许办的页和签的时候不一样")
+        why.append("办理范围和确认时不同")
     if not _same_served(offer["plan"], signed[cm.SERVICE]):
-        why.append("办书的服务、型号或者派单和签的时候不一样")
+        why.append("服务或模型和确认时不同")
     if offer["rates"] != signed["价"]:
-        why.append("填的价改过，要重新看一遍合不合算")
-    if _renamed_since(store, signed["译名表"]):
-        why.append("签了以后你改过名字，这张报价要你再看一遍")
+        why.append("费率改过，要重新确认")
     if now > bound:
-        why.append(f"照读完的书重算，累计约要用到 {now:,}，超过签的时候说的 {bound:,}")
+        why.append(f"读完全书重算，预计累计 {now:,}，超过确认时的 {bound:,}")
     if now > cap:
-        why.append(f"上限 {cap:,} 不够，累计约要用到 {now:,}")
+        why.append(f"上限 {cap:,} 不够，预计累计 {now:,}")
     why += _money_short(offer["money"])
+    carry = [f"确认以后你又定过：{'；'.join(names)}"] if (names := named_since(store, signed["译名表"])) else []
     if offer["pending"]:
-        why.append(f"原书第 {'、'.join(map(str, offer['pending']))} 页没有抄出来")
+        carry.append(f"原书第 {'、'.join(map(str, offer['pending']))} 页没有抄出来")
     if offer["unproofread"] or offer["unchecked_boundaries"]:
-        why.append("有没对校的地方：" + "、".join([*(f"第 {n} 页" for n in offer["unproofread"]), *(f"第 {a} 页与第 {b} 页之间" for a, b in offer["unchecked_boundaries"])]))
+        carry.append("有没对校的地方：" + "、".join([*(f"第 {n} 页" for n in offer["unproofread"]), *(f"第 {a} 页与第 {b} 页之间" for a, b in offer["unchecked_boundaries"])]))
     if unseen := [q for q in offer["open_questions"] if any(x in q["why"] for x in ("没有办成", "没有再复看", "没能"))]:
-        why.append(f"有 {len(unseen)} 处疑问还没有核完：" + "；".join(f"第 {'、'.join(map(str, q['pages']))} 页，{q['what']}" for q in unseen[:3]))
-    why += lock_conflicts(store)
+        carry.append(f"有 {len(unseen)} 处疑问还没有核完：" + "；".join(f"第 {'、'.join(map(str, q['pages']))} 页，{q['what']}" for q in unseen[:3]))
+    carry += lock_conflicts(store)
     room = capacity.forecast(store, offer["plan"])
     why += [f"有一件装不下：{x['words']}" for x in room["blocked"] if x["stops"]]
     why += room["short_of_money"]
     # 只欠附项的不挡正文：照走，把哪一项办不了写明
-    lacks = [f"{x['only']}办不了，正文照出：{x['words']}" for x in room["blocked"] if not x["stops"]]
-    return {"ok": not why, "why": why, "lacks": lacks, "offer": offer, "asked": asked, "bound": bound, "now": now}
+    lacks = [f"{x['only']}不能办理，不影响正文：{x['words']}" for x in room["blocked"] if not x["stops"]]
+    return {"ok": not why, "why": why, "lacks": lacks, "carry": carry, "offer": offer, "asked": asked, "bound": bound, "now": now}
 
 
 def _same_served(one: dict[str, Any], other: dict[str, Any]) -> bool:
@@ -619,9 +631,9 @@ def _same_served(one: dict[str, Any], other: dict[str, Any]) -> bool:
 def _money_short(guard: dict[str, Any]) -> list[str]:
     """开着金额保护的，替读者接着开译以前：保护不用重签，累计也不会超过它。"""
     if guard["resign"]:
-        return ["金额保护要你重新看一遍再签"]
+        return ["金额保护要重新确认"]
     if guard["on"] and guard["expected_total"] and money_guard.nano_of(guard["will_be"]) < money_guard.nano_of(guard["expected_total"][1]):
-        return [f"金额保护 {guard['will_be']} {guard['currency']} 不够，累计约要花到 {guard['expected_total'][1]}"]
+        return [f"金额保护 {guard['will_be']} {guard['currency']} 不够，预计累计 {guard['expected_total'][1]}"]
     return []
 
 
@@ -630,40 +642,98 @@ def go_through(store: Any) -> tuple[bool, dict[str, Any]]:
     with d.writing(store) as w:
         seen = through(store)
         if seen["ok"] and store.get_book_meta()["run_state"] == "running":
-            _grant(w, seen["offer"], "照看试读时签下的接着办", [], seen["lacks"])
+            _grant(w, seen["offer"], "按试读以后的确认继续", [], seen["lacks"], carry=seen["carry"], then={cm.NAMES_THEN: signed_through(store)["译名表"]})
             return True, seen
-        _keep_record(w, seen["offer"], "", seen["why"], seen["lacks"])
+        _keep_record(w, seen["offer"], "", seen["why"], seen["lacks"], seen["carry"])
         return False, seen
 
 
+# --- 读者定的名字：互相打架的，签字以后又定的 ---
+
+
+def clashes(store: Any) -> list[dict[str, Any]]:
+    """读者定死的名字互相打架的，一处一条：写了适用范围的那条是读者定的，同一个原名不分范围的另有译法。
+
+    以后定的为准（general_wins）：不分范围的那条是读者后来定的，先前分着范围定的跟着换；不然那个范围里照读者那条，别处照不分范围的，两条并存。
+    一次一起定的两条没有先后，是有意分开写的，也并存。
+    """
+    now, when = table(store) or _empty(), _fixed_when(store)
+    general = {n["source"]: n for n in now["names"] if not n["scope"]}
+    out = []
+    for n in now["names"]:
+        other = general.get(n["source"])
+        if n["by"] == READER and n["scope"] and other is not None and other["translation"] != n["translation"]:
+            wins = other["by"] == READER and when[other["source"], ""] > when[n["source"], n["scope"]]
+            out.append({"source": n["source"], "scope": n["scope"], "here": n["translation"], "general": other["translation"], "general_wins": wins})
+    return out
+
+
+def _fixed_when(store: Any) -> dict[tuple[str, str], int]:
+    """读者定的每一条译名，现在的译法是在译名表哪一版定下的。"""
+    out: dict[tuple[str, str], int] = {}
+    was: dict[tuple[str, str], str] = {}
+    for rec in store.list_artifact_versions(d.BOOK_ID, artifact_kind="name_table"):
+        fixed = {(n["source"], n["scope"]): n["translation"] for n in rec.content["names"] if n["by"] == READER}
+        out.update({k: rec.version_id for k, text in fixed.items() if was.get(k) != text})
+        was = fixed
+    return out
+
+
+def clash_words(x: dict[str, Any], who: str = "你") -> str:
+    """一处打架的名字怎样了结。who 是说给谁听的：单子上是“你”，成书里是“读者”。"""
+    if x["general_wins"]:
+        return f"“{x['source']}”（{x['scope']}）{who}先定的是“{x['here']}”，后来又定了“{x['general']}”，以后定的为准，都照“{x['general']}”"
+    return f"“{x['source']}”有两种译法：“{x['scope']}”照{who}定的“{x['here']}”，别处照“{x['general']}”"
+
+
 def lock_conflicts(store: Any) -> list[str]:
-    """读者定死的名字互相打架，或者题名里还写着别的译法。"""
-    now, out = table(store) or _empty(), []
-    fixed = [n for n in now["names"] if n["by"] == READER]
-    for n in fixed:
-        others = {m["translation"] for m in now["names"] if m["source"] == n["source"] and m["scope"] in ("", n["scope"]) and m["translation"] != n["translation"]}
-        if others:
-            out.append(f"“{n['source']}”你定的是“{n['translation']}”，表里另有“{'”“'.join(sorted(others))}”，要你定用哪个")
-    if _renamed_titles(store, now):
-        out.append("有题名还写着你改掉的旧译法")
-    return list(dict.fromkeys(out))
+    """读者定死的名字互相打架，或者题名里还写着别的译法：各自照什么办。不拦。"""
+    left = ["有题名仍用你改掉的旧译法，开译以后各复看一次"] if _renamed_titles(store, table(store) or _empty()) else []
+    return [*map(clash_words, clashes(store)), *left]
 
 
-def _locked(content: dict[str, Any] | None) -> Any:
-    """译名表里读者定的那几样。"""
+def _last_word(w: d.Writer, found: list[dict[str, Any]]) -> None:
+    """开译时照读者最后定的那一条换译名表，和他自己改名走同一个入口，留下换版记录。"""
+    if late := {(x["source"], x["scope"]): x["general"] for x in found if x["general_wins"]}:
+        now = table(w.store)
+        e_names.save_table(w, {**now, "names": [{**n, "translation": late.get((n["source"], n["scope"]), n["translation"])} for n in now["names"]]},
+                           by=e_names.BY_READER, reason="reader_last")
+
+
+def named_since(store: Any, version: int | None) -> list[str]:
+    """译名表 version 那一版以后，读者又定了哪些名字，照现在的写，一条一句；改过又改回来的，和那时一样，不列。"""
+    was, now = _by_reader(None if version is None else store.get_artifact_by_version_id(version).content), _by_reader(table(store))
+    fresh = {k: text for k, text in now.items() if was.get(k) != text}
+
+    def followed(source: str, scope: str, text: str) -> bool:
+        """分着范围的一条只是跟着不分范围的那条走，不是他又定了一次：段首兼着的题名照抄的，打架时跟着后定的换的。"""
+        general = ("译名", source, "")
+        if scope == e_state.HEADING and text in (was.get(general), now.get(general)):
+            return True
+        return bool(scope) and general in fresh and text == now[general]
+
+    names = [(source, scope, text) for (kind, source, scope), text in fresh.items() if kind == "译名" and not followed(source, scope, text)]
+    titles = sum(kind == "题名" for kind, *_ in fresh)
+    return [*(f"{kind}{f'《{text}》' if kind == '中文书名' else f' {text}'}" for (kind, *_), text in fresh.items() if kind in ("中文书名", "作者")),
+            *(f"{source}{f'（{scope}）' if scope else ''} → {text}" for source, scope, text in names), *([f"题名 {titles} 条"] if titles else [])]
+
+
+def _by_reader(content: dict[str, Any] | None) -> dict[tuple[str, str, str], str]:
+    """译名表里读者定的那几样：（哪一样，原名或者段号，适用范围） → 定成什么。"""
     if content is None:
-        return None
-    return {"书名": content["book_title"] if content["book_title"]["by"] == READER else None, "作者": content["author"] if content["author"]["by"] == READER else None,
-            "名": [n for n in content["names"] if n["by"] == READER], "题": {t["segment_id"]: t["text"] for t in content["titles"] if t["by"] == READER}}
+        return {}
+    return {**{(kind, "", ""): content[field]["text"] for kind, field in (("中文书名", "book_title"), ("作者", "author")) if content[field]["by"] == READER},
+            **{("译名", n["source"], n["scope"]): n["translation"] for n in content["names"] if n["by"] == READER},
+            **{("题名", t["segment_id"], ""): GAP_MARKER_RE.sub("", NOTE_MARKER_RE.sub("", t["text"])) for t in content["titles"] if t["by"] == READER}}
 
 
-def _renamed_since(store: Any, version: int | None) -> bool:
-    """签字以后读者动过名字没有；改过又改回来也算动过。"""
-    rows = [r for r in store.list_artifact_versions(d.BOOK_ID, artifact_kind="name_table") if version is None or r.version_id >= version]
-    was = [_locked(r.content) for r in rows]
-    if version is None and was and was[0] != _locked(_empty()):
-        return True
-    return any(a != b for a, b in zip(was, was[1:]))
+def told_in_book(store: Any) -> dict[str, str]:
+    """成书里“读者定的名字”要写的：照看试读时签的接着办的书，签字以后又定了哪些；开译时打架的名字怎样了结。没有的不写。"""
+    c = cm.current(store)
+    choices = c["choices"] if c is not None and c["stage"] == cm.TRANSLATING else {}
+    later = named_since(store, choices[cm.NAMES_THEN]) if cm.NAMES_THEN in choices else []
+    clash = [clash_words(x, "读者") for x in choices.get(cm.CLASHES, ())]
+    return {**({"签字以后定的名字": "；".join(later)} if later else {}), **({"定名冲突": "；".join(clash)} if clash else {})}
 
 
 # --- 报价留底 ---
@@ -674,9 +744,9 @@ def check_record(content: dict[str, Any]) -> None:
         raise ValueError("正式报价的留底要有码、单子和接没接着办")
 
 
-def _keep_record(w: d.Writer, offer: dict[str, Any], by: str, why: list[str], lacks: list[str] = ()) -> None:
+def _keep_record(w: d.Writer, offer: dict[str, Any], by: str, why: list[str], lacks: list[str] = (), carry: list[str] = ()) -> None:
     """正式报价整张存一版：底本、目录、译名表、书名、范围、选项、去向、价据、预计和上限都在里面。同一张不重存。"""
-    last, said = records(w.store)[-1:], {"凭": by, "为什么停下": why, "办不了的附项": list(lacks)}
+    last, said = records(w.store)[-1:], {"凭": by, "为什么停下": why, "办不了的附项": list(lacks), "照实标着办的": list(carry)}
     if last and (last[0]["token"], last[0]["through"]) == (offer["token"], said):
         return
     w.save("quote_record", d.BOOK_ID, {"token": offer["token"], "at": time.time(), "through": said, "sheet": offer}, "quote")

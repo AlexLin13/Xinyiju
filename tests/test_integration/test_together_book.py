@@ -430,10 +430,10 @@ class TestThroughToThePage(ApiBookCase):
 
     def test_three_bad_replies_on_the_way(self) -> None:
         book = self.shelf / "真的"
-        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "2M", "--试读", 1, code=7)
+        self.tell("委托", self.pdf, book, "--型号", self.ref["甲家"], "--上限", "2M", "--试读", 1, "--批处理", "都即时", code=7)
         self.confirm(book, "开工单", "--上限", "4M", code=7)
-        said = self.tell("报价", book, "--缺页", "照做", code=0)
-        asked = self.tell(*f.spoken_args([x for x in said.splitlines() if "--码" in x][-1]), code=5)  # 有没校完的，先停下问读者
+        said = self.tell("报价", book, "--缺页", "照做", "--交书前问我", code=0)
+        asked = self.tell(*f.spoken_args([x for x in said.splitlines() if "--码" in x][-1]), code=5)  # 选了交书前问的：有没校完的，先停下问读者
 
         captions = [r for r in self.heard if r.process_name == "translate" and any(u.payload["role"] == "图" for u in r.units)]
         self.assertEqual([len(r.units) > 1 for r in captions], [True, False])  # 漏了一只，只补那一只

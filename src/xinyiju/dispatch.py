@@ -17,12 +17,16 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Any, Callable, Iterator
 
 from .api_protocols import MOST_TOKENS
 from .config import DEFAULT_CONFIG, FoundationConfig
 from .connector import (
+    BATCH,
+    NOW,
+    PROBE,
     CannotSend,
     ConnectorNotSelectedError,
     ConnectorRegistry,
@@ -30,7 +34,7 @@ from .connector import (
     ConnectorResponse,
     ModelConnector,
 )
-from . import commission, decisions, money_guard, place, reuse, unanswered
+from . import batches, commission, decisions, money_guard, place, reuse, unanswered
 from .registry import PROCESS_REGISTRY, ProcessRegistry, WorkUnit, resolve_process_model
 from .reuse import ReuseMismatch
 from .storage import BookStore, OriginalIntegrityError, ProcessSessionLock, TERMINAL_ORDER_STATUSES
@@ -106,6 +110,15 @@ class FaultInjectionConfig:
                 os._exit(99)
 
 
+@dataclass
+class _Purse:
+    """过闸时看的账。一口气领几件的，领一件往上加一件。"""
+
+    committed: int
+    active: int
+    money: money_guard.Sum | None = None
+
+
 @dataclass(frozen=True)
 class ClaimedAttempt:
     """已过闸占额并落盘“在办”的待发出请求。"""
@@ -126,6 +139,8 @@ class ClaimedAttempt:
     superseded_attempt_id: str | None = None
     round_no: int | None = None
     epoch: int | None = None  # 领活时书是第几次继续：发出以前停过又继续了的，不凭旧的那一次放行
+    way: str = NOW
+    batch_key: str | None = None  # 走批处理的，它在那一批里的编号
 
 
 def reissue_asked(conn: sqlite3.Connection) -> list[str]:
@@ -167,6 +182,12 @@ class BookDispatcher:
         self.session_token = session_token or f"sess_{os.getpid()}_{uuid.uuid4().hex[:10]}"
         self._session_lock = ProcessSessionLock(self.store.locks_dir, self.session_token)
         self._session_lock.acquire()
+        self._since = int(store.conn.execute("SELECT COALESCE(MAX(event_id), 0) FROM order_events").fetchone()[0])  # 从这里起办的，见 put_down
+
+    def put_down(self, conn: sqlite3.Connection | None = None) -> bool:
+        """这一趟办起来以后，程序有没有因为退出、关机把书放下。放下不算停过，授权照旧；只是这个进程不再领活、不再交批，等读者下次点继续。"""
+        return (conn or self.store.conn).execute("SELECT 1 FROM order_events WHERE event_type = ? AND event_id > ? LIMIT 1",
+                                                 (batches.PUT_DOWN, self._since)).fetchone() is not None
 
     def close(self) -> None:
         self._session_lock.release()
@@ -180,6 +201,7 @@ class BookDispatcher:
             try:
                 made = BookDispatcher(store, ConnectorRegistry({connector.name: connector}), config=self.config, registry=self.registry,
                                       clock=self.clock, fault_injector=self.fault_injector)
+                made._since = self._since
                 try:
                     yield made
                 finally:
@@ -190,11 +212,17 @@ class BookDispatcher:
         finally:
             store.close(do_checkpoint=False)
 
+    @cached_property
+    def batch_desk(self) -> batches.BatchDesk:
+        return batches.BatchDesk(self)
+
     def ready_count(self) -> int:
         """这一轮里等着发的有几件。只用来定起几个帮手，准不准发仍由闸定。"""
-        return int(self.store.conn.execute(
-            "SELECT COUNT(*) FROM work_orders WHERE status = 'pending' AND round_no = "
-            "(SELECT MIN(round_no) FROM work_orders WHERE status NOT IN ('completed', 'failed', 'voided'))").fetchone()[0])
+        if (round_no := unanswered.active_round(self.store.conn)) is None:
+            return 0
+        sorting = batches.sort_out(self.store, round_no, self._now())
+        waiting = {r["order_id"] for r in unanswered.pending_rows(self.store.conn, round_no, None)}
+        return len(waiting - (sorting.hold if sorting else set()))
 
     def _now(self) -> float:
         return float(self.clock())
@@ -225,19 +253,21 @@ class BookDispatcher:
         model_slot: str | None = None,
         single_send: bool = False,
         reused_step1: dict[str, str] | None = None,
+        later_round: int | None = None,
     ) -> str:
         """创建一张派工单，程序自动记录所依据的版本。
 
         single_send：这张单只准一次真实发送。回件坏、只交回一部分、没受理、说不清的，都不带毛病再派、不拆、不补发；收下的照收，其余记没办成。
         reused_step1（{"source_attempt_id", "source_order_id"}）：第一步沿用那一次已收的整份观察，从第二步起办。不逐项全等的抛 ReuseMismatch，
         单子不开，由调用的人改为照常全办。沿用不添发送记录，不占额。
+        later_round：头一步先办，第二步归这一轮。第二步的材料开单时还没有，到时候由 finish_materials 补；头一步办完，单子就挪到那一轮等着。
         """
         with self.store.immediate_transaction() as conn:
             order = self._open_order_in_tx(
                 conn, order_id=order_id, round_no=round_no, process_name=process_name, units=units, max_cost_micros=max_cost_micros,
                 basis_original_ids=basis_original_ids, basis_artifact_ids=basis_artifact_ids, basis_artifact_keys=basis_artifact_keys,
                 step_max_costs_micros=step_max_costs_micros, step_materials=step_materials, connector_name=connector_name,
-                model_name=model_name, model_slot=model_slot, single_send=single_send, starts_at=2 if reused_step1 else 1)
+                model_name=model_name, model_slot=model_slot, single_send=single_send, starts_at=2 if reused_step1 else 1, later_round=later_round)
             if reused_step1 is not None:
                 source = self._source_in_tx(conn, order, units, reused_step1["source_attempt_id"], reused_step1["source_order_id"], whole=False)
                 history = [{"step_no": 1, "attempt_id": source.attempt["attempt_id"], "payload": source.parsed.intermediate_payload}]
@@ -305,6 +335,7 @@ class BookDispatcher:
         model_slot: str | None = None,
         single_send: bool = False,
         starts_at: int = 1,
+        later_round: int | None = None,
     ) -> sqlite3.Row:
         """在调用者的事务里核过、开出一张待派的单子，交回那一行。"""
         if not isinstance(order_id, str) or not order_id.strip() or ":" in order_id:
@@ -330,7 +361,7 @@ class BookDispatcher:
             raise ValueError(f"工序 {process_name!r} 还要办 {spec.max_steps - starts_at + 1} 步，不能只准发一次")
 
         # 开单时校验必需材料、显式空声明与步骤隔离，缺了当场报错
-        validated_step_materials = spec.validate_order_materials(units, step_materials)
+        validated_step_materials = spec.validate_order_materials(units, step_materials, later_step=None if later_round is None else 2)
 
         now = self._now()
         meta_row = conn.execute("SELECT * FROM book_meta WHERE id = 1").fetchone()
@@ -383,8 +414,8 @@ class BookDispatcher:
                 target_units_json, remaining_units_json, basis_versions_json,
                 max_cost_micros, current_step, step_max_costs_json, step_history_json,
                 step_materials_json, status, next_attempt_reason,
-                created_at, updated_at, single_send
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, '[]', ?, 'pending', 'initial', ?, ?, ?)
+                created_at, updated_at, single_send, later_round
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, '[]', ?, 'pending', 'initial', ?, ?, ?, ?)
             """,
             (
                 order_id,
@@ -401,6 +432,7 @@ class BookDispatcher:
                 now,
                 now,
                 int(single_send),
+                later_round,
             ),
         )
         self.store._append_event(
@@ -496,6 +528,31 @@ class BookDispatcher:
                 created_at=now,
             )
 
+    def finish_materials(self, order_id: str, step_materials: dict[str, Any], **basis: Any) -> bool:
+        """头一步早办过的单子，到了第二步那一轮：补上第二步的材料，依据照现在的重记。交回头一步还算不算数。
+
+        头一步当时给看的和现在要给的不是一回事（比如后来才知道后一页是空白，要接着往后看）：那一次不拿来充数，从头一步重办；
+        发过的照原样记着，账不改。basis 是 create_work_order 那三样依据。
+        """
+        now = self._now()
+        with self.store.immediate_transaction() as conn:
+            row = conn.execute("SELECT * FROM work_orders WHERE order_id = ?", (order_id,)).fetchone()
+            if row is None or row["later_round"] is None or row["status"] != "pending" or int(row["current_step"]) != 2:
+                raise DispatchError(f"派工单 {order_id!r} 不是等着补第二步材料的那一种")
+            spec = self.registry.get(row["process_name"])
+            made = spec.validate_order_materials([WorkUnit.from_dict(u) for u in json.loads(row["target_units_json"])], step_materials)
+            same = json.loads(row["step_materials_json"])["step1"] == json.loads(json.dumps(made["step1"], ensure_ascii=False))
+            versions = self.store.snapshot_basis_versions(
+                conn, original_ids=basis.get("basis_original_ids"), artifact_ids=basis.get("basis_artifact_ids"), artifact_keys=basis.get("basis_artifact_keys"))
+            conn.execute(
+                "UPDATE work_orders SET step_materials_json = ?, basis_versions_json = ?, later_round = NULL, updated_at = ?"
+                + ("" if same else ", current_step = 1, step_history_json = '[]', retry_with_feedback_used = 0, next_attempt_reason = 'initial', pending_feedback = NULL")
+                + " WHERE order_id = ?",
+                (json.dumps(made, ensure_ascii=False, sort_keys=True), json.dumps(versions, ensure_ascii=False, sort_keys=True), now, order_id))
+            self.store._append_event(conn, order_id=order_id, event_type="step_materials_supplied" if same else "early_step_dropped",
+                                     detail={"step_no": 2, "basis_versions": versions}, created_at=now)
+        return same
+
     def void_work_order(self, order_id: str, reason: str = "voided") -> None:
         """作废一张派工单（作废不打断连续失手也不计入失手；旧回件后到只存档不覆盖）。"""
         now = self._now()
@@ -584,17 +641,28 @@ class BookDispatcher:
         return unanswered.go_on_list(self.store, now=self._now(), wait_seconds=self.config.uncertain_wait_seconds, most_out=self.config.max_in_flight_orders,
                                      connector=self.connectors.get(self.store.get_book_meta()["selected_connector_name"]), registry=self.registry)
 
-    def check_list(self, listed: str) -> None:
-        """读者照着看过的那张清单点的继续：此刻重算一遍，对不上就不往下走。"""
-        with self.store.immediate_transaction():
+    def check_list(self, listed: str | None, *, increase_budget_to_micros: int | None = None, stops: int | None = None) -> None:
+        """书没有停着、不用解开的：照 resume_book 一样提额、核清单，对不上就不往下走，上限也不动。"""
+        with self.store.immediate_transaction() as conn:
+            self._as_agreed_in_tx(conn, increase_budget_to_micros, listed, stops)
+
+    def _as_agreed_in_tx(self, conn: sqlite3.Connection, cap: int | None, listed: str | None, stops: int | None) -> None:
+        """先提上限，再照提了以后的样子核清单和停过几次。哪一样对不上都抛出去，整个事务退回，提的上限不留下。"""
+        if cap is not None:
+            if cap < int(conn.execute("SELECT budget_limit_micros FROM book_meta WHERE id = 1").fetchone()[0]):
+                raise ValueError("继续时不得调低既有授权额度")
+            commission.raise_cap(commission.d.Writer(self.store, conn), cap)
+        if listed is not None:
             self._same_list(listed)
+        if stops is not None and commission.stops(self.store).get("停过", 0) != stops:
+            raise commission.StoppedSince
 
     def _same_list(self, listed: str) -> None:
         if self.go_on_list()["token"] != listed:
             raise unanswered.StaleList("接着要发的和你看过的那张清单不一样了：有件办完、定下来、换了型号，或者占额、上限变过。请重新看过再点。一件也没有发")
 
     def resume_book(self, *, increase_budget_to_micros: int | None = None, listed: str | None = None, stops: int | None = None) -> None:
-        """读者点击继续；listed 是他看过的那张清单的码，stops 是命令起步时书停过几次。给了就在同一个事务里先核，对不上不解开：
+        """读者点击继续；listed 是他看过的那张清单的码，stops 是命令起步时书停过几次。给了就在同一个事务里先核，对不上不解开，要提的上限也不提：
 
         - 不清除历史失败记录和已花费用；
         - 连着失手从继续以后新办结的单起重新数（consecutive_epoch + 1, consecutive_failures = 0）；
@@ -603,32 +671,21 @@ class BookDispatcher:
         """
         now = self._now()
         with self.store.immediate_transaction() as conn:
-            if listed is not None:
-                self._same_list(listed)
-            if stops is not None and commission.stops(self.store).get("停过", 0) != stops:
-                raise commission.StoppedSince
+            self._as_agreed_in_tx(conn, increase_budget_to_micros, listed, stops)
             meta = conn.execute("SELECT * FROM book_meta WHERE id = 1").fetchone()
             assert meta is not None
-            new_budget = (
-                int(increase_budget_to_micros)
-                if increase_budget_to_micros is not None
-                else int(meta["budget_limit_micros"])
-            )
-            if new_budget < int(meta["budget_limit_micros"]):
-                raise ValueError("继续时不得调低既有授权额度")
             new_epoch = int(meta["consecutive_epoch"]) + 1
             conn.execute(
                 """
                 UPDATE book_meta
                 SET run_state = 'running',
                     stop_reason = NULL,
-                    budget_limit_micros = ?,
                     consecutive_failures = 0,
                     consecutive_epoch = ?,
                     updated_at = ?
                 WHERE id = 1
                 """,
-                (new_budget, new_epoch, now),
+                (new_epoch, now),
             )
             # 没受理等待从头算；结果不明等待与补发记号不动
             conn.execute(
@@ -644,7 +701,7 @@ class BookDispatcher:
             self.store._append_event(
                 conn,
                 event_type="book_resumed",
-                detail={"new_epoch": new_epoch, "budget_limit_micros": new_budget},
+                detail={"new_epoch": new_epoch, "budget_limit_micros": int(meta["budget_limit_micros"])},
                 created_at=now,
             )
 
@@ -978,6 +1035,7 @@ class BookDispatcher:
                     """
                     UPDATE work_orders
                     SET current_step = ?,
+                        round_no = COALESCE(later_round, round_no),
                         step_history_json = ?,
                         status = 'pending',
                         next_attempt_reason = 'initial',
@@ -2294,15 +2352,19 @@ class BookDispatcher:
             found = self._answer(attempt, token)
             if not found["can_reissue"]:
                 raise ValueError(f"现在不能补发这一件：{found['why_not']}")
-            detail = {k: found[k] for k in ("order", "model", "reserved", "again")}
-            decision, new = decisions.record(conn, decisions.REISSUE, attempt, token, detail)
-            if decision.used_for is not None:
-                raise commission.StaleConfirmation("这一条准许已经用过了。什么都没有动")
-            if new or found["choice"] == "kept" or attempt in unanswered.asked(conn):  # 留着以后、重新问过以后又准许：最后说的算，哪怕码和先前那次一样
-                self.store._append_event(conn, order_id=found["order"], attempt_id=attempt, event_type=unanswered.AGREED,
-                                         detail={**detail, "decision": decision.number}, created_at=self._now())
-            self._question_answered_in_tx(conn)
+            self.grant_in_tx(conn, found)
+            self.question_answered_in_tx(conn)
         return {**found, "granted": True}
+
+    def grant_in_tx(self, conn: sqlite3.Connection, found: dict[str, Any]) -> None:
+        """记下准许补发这一件。found 是同一个事务里刚算过、核过码的那一件；整批定去留时逐件从这里记，和单件是同一笔。"""
+        attempt, detail = found["attempt"], {k: found[k] for k in ("order", "model", "reserved", "again")}
+        decision, new = decisions.record(conn, decisions.REISSUE, attempt, found["token"], detail)
+        if decision.used_for is not None:
+            raise commission.StaleConfirmation("这一条准许已经用过了。什么都没有动")
+        if new or found["choice"] == "kept" or attempt in unanswered.asked(conn):  # 留着以后、重新问过以后又准许：最后说的算，哪怕码和先前那次一样
+            self.store._append_event(conn, order_id=found["order"], attempt_id=attempt, event_type=unanswered.AGREED,
+                                     detail={**detail, "decision": decision.number}, created_at=self._now())
 
     def keep_waiting(self, attempt: str, token: str) -> dict[str, Any]:
         """读者说先留着：记下来，不再为这一件提醒。不发，不放额，单子照旧不明、照旧挡着往下办；以后要补发、不补发都行。再点一次不添第二条。"""
@@ -2313,9 +2375,13 @@ class BookDispatcher:
             if found["choice"] != "kept":
                 if "keep_waiting" not in found["actions"]:
                     raise ValueError(f"现在还不能定这一件：{found['why_not']}")
-                self.store._append_event(conn, order_id=found["order"], attempt_id=attempt, event_type=unanswered.KEPT,
-                                         detail={"reserved": found["reserved"]}, created_at=self._now())
+                self.keep_in_tx(conn, found)
             return next(i for i in self.uncertain_items() if i["attempt"] == attempt)
+
+    def keep_in_tx(self, conn: sqlite3.Connection, found: dict[str, Any]) -> None:
+        if found["choice"] != "kept":
+            self.store._append_event(conn, order_id=found["order"], attempt_id=found["attempt"], event_type=unanswered.KEPT,
+                                     detail={"reserved": found["reserved"]}, created_at=self._now())
 
     def decline_reissue(self, attempt: str, token: str) -> dict[str, Any]:
         """读者不要补发这一件：记没办成，先前占着的照最高的留着。别的件不受牵连。"""
@@ -2323,15 +2389,18 @@ class BookDispatcher:
             found = self._answer(attempt, token)
             if not found["can_decline"]:
                 raise ValueError(f"现在还不能定这一件：{found['why_not']}")
-            decision, _ = decisions.record(conn, decisions.DECLINE, attempt, token, {k: found[k] for k in ("order", "reserved")})
-            decisions.use(conn, decision, found["order"])
-            att = conn.execute("SELECT * FROM send_attempts WHERE attempt_id = ?", (attempt,)).fetchone()
-            order = conn.execute("SELECT * FROM work_orders WHERE order_id = ?", (found["order"],)).fetchone()
-            self._fail_uncertain_in_tx(conn, att, order, "uncertain_reissue_declined", self._now())
-            self._question_answered_in_tx(conn)
+            self.decline_in_tx(conn, found)
+            self.question_answered_in_tx(conn)
         return found
 
-    def _question_answered_in_tx(self, conn: sqlite3.Connection) -> None:
+    def decline_in_tx(self, conn: sqlite3.Connection, found: dict[str, Any]) -> None:
+        decision, _ = decisions.record(conn, decisions.DECLINE, found["attempt"], found["token"], {k: found[k] for k in ("order", "reserved")})
+        decisions.use(conn, decision, found["order"])
+        att = conn.execute("SELECT * FROM send_attempts WHERE attempt_id = ?", (found["attempt"],)).fetchone()
+        order = conn.execute("SELECT * FROM work_orders WHERE order_id = ?", (found["order"],)).fetchone()
+        self._fail_uncertain_in_tx(conn, att, order, "uncertain_reissue_declined", self._now())
+
+    def question_answered_in_tx(self, conn: sqlite3.Connection) -> None:
         """为这几件停下来问的，都定完了就换一句话：别让书一直挂着已经答过的问题。停还停着，开工要读者点继续。"""
         asked = conn.execute("SELECT detail_json FROM order_events WHERE event_type = 'gate_blocked_uncertain' ORDER BY event_id DESC LIMIT 1").fetchone()
         if asked is not None and not unanswered.asked(conn):
@@ -2387,7 +2456,7 @@ class BookDispatcher:
         with self.store.immediate_transaction() as conn:
             meta = conn.execute("SELECT * FROM book_meta WHERE id = 1").fetchone()
             assert meta is not None
-            if meta["run_state"] != "running":
+            if meta["run_state"] != "running" or self.put_down(conn):
                 return None
 
             self._return_unsent_reissues_in_tx(conn, now)  # 旧版办过的书里可能还留着退成普通待派的
@@ -2397,17 +2466,18 @@ class BookDispatcher:
                 return None
 
             # 2. 同时在外的派工单上限（一张单只占一个名额；含 in_progress 和 uncertain）
-            in_flight_orders = int(
-                conn.execute(
-                    "SELECT COUNT(*) FROM work_orders WHERE status IN ('in_progress', 'uncertain')"
-                ).fetchone()[0]
-            )
+            in_flight_orders = int(conn.execute(f"SELECT COUNT(*) FROM work_orders WHERE status IN ('in_progress', 'uncertain') AND NOT {batches.IS_OUT}").fetchone()[0])
 
             # 3. 候选单：
             #    (a) 已处于 uncertain、等到上限且补发机会还在的单子：已占自身 1 个名额，不另占名额，免得名额只有 1 时自己把自己锁死
             #    (b) 处于 pending 且不在没受理冷却期的单子：须满足 in_flight_orders < max_in_flight_orders
             reissue_rows = unanswered.reissue_rows(conn, active_round, now, self.config.uncertain_wait_seconds)
             pending_rows = unanswered.pending_rows(conn, active_round, now) if in_flight_orders < self.config.max_in_flight_orders else []
+            # 选了走批处理的，除了探路的那几件和零星一两件，都留给整批提交；整批没有结果、等读者定的也不自己发
+            sorting = batches.sort_out(self.store, active_round, now) if reissue_rows or pending_rows else None
+            if sorting is not None:
+                pending_rows = [r for r in pending_rows if r["order_id"] not in sorting.hold]
+                reissue_rows = [r for r in reissue_rows if r["order_id"] not in sorting.hold]
 
             selected_conn_name = meta["selected_connector_name"]
             connector = self._get_selected_connector() if reissue_rows or pending_rows else None
@@ -2432,235 +2502,263 @@ class BookDispatcher:
                     conn, first["order_id"], "gate_blocked_place", why, int(first["current_step"]), now)
                 return None
 
-            # 计算当前全书已占用与已花总额（实际花费 + 占住 + 结果不明按最高费用算，同一次发送只算一份）
-            committed_row = conn.execute(
-                """
-                SELECT COALESCE(SUM(
-                    CASE accounting_state
-                        WHEN 'reserved' THEN reserved_max_cost_micros
-                        WHEN 'uncertain_charged' THEN reserved_max_cost_micros
-                        WHEN 'settled' THEN actual_cost_micros
-                        ELSE 0
-                    END
-                ), 0) AS total_committed
-                FROM send_attempts
-                """
-            ).fetchone()
-            committed_micros = int(committed_row["total_committed"])
-            budget_limit = int(meta["budget_limit_micros"])
-
-            # 正在真正等待回件（in_progress）的数量，用于判断预算拦截时是否已经彻底无路可走
-            active_in_progress = int(
-                conn.execute("SELECT COUNT(*) FROM work_orders WHERE status = 'in_progress'").fetchone()[0]
-            )
-
+            purse = self._purse_in_tx(conn)
             for order, uncertain_att_id, uncertain_part_idx in candidates:
-                if order["connector_name"] != selected_conn_name:
-                    raise ConnectorNotSelectedError(
-                        f"派工单 {order['order_id']} 指向未点名连接 {order['connector_name']!r}"
-                    )
-                current_step = int(order["current_step"])
-                spec = self.registry.get(order["process_name"])
-
-                # 确定本次实际发送的单位、子份号与原因，并在占额前核验本步材料是否齐全
-                is_reissue = uncertain_att_id is not None
-                attempt_reason = "reissue" if is_reissue else order["next_attempt_reason"]
-                feedback: str | None = None
-                to_send = unanswered.parts_to_send(self.registry, order, uncertain_part_idx)
-                if to_send is None:
-                    # 本步所需的后补材料（如放大局部图）尚未到达：不发、不占额，继续看下一张候选单
-                    continue
-                part_index, units, step_context, new_split_parts_json = to_send
-
-                # 读者准办到哪一步、哪几页，和费用在同一个事务里过闸；不准就停下等读者，不占额
-                refused = (commission.refusal(self.store, order["process_name"], [u.unit_id for u in units], step_context)
-                           or commission.model_refusal(self.store, order["model_name"]))
-                if refused is not None:
-                    self.store._append_event(
-                        conn, order_id=order["order_id"], event_type="gate_blocked_commission",
-                        detail={"reason": refused, "step_no": current_step}, created_at=now)
-                    conn.execute(
-                        "UPDATE book_meta SET run_state = 'paused', stop_reason = ?, updated_at = ? WHERE id = 1",
-                        (commission.BLOCKED + refused, now))
+                got = self._pass_gate_in_tx(conn, order, uncertain_att_id, uncertain_part_idx, meta=meta, connector=connector, purse=purse, now=now,
+                                            way=PROBE if sorting is not None and order["order_id"] in sorting.probes else NOW)
+                if got == "ask":
+                    unasked.append(order)
+                elif got == "stop":
                     return None
-
-                case_use = None
-                if order["process_name"] == "overview":  # 准带的旧案，发出前这一刻再核一次；撤了的当场抽掉
-                    from . import casebook
-
-                    step_context, case_use = casebook.last_look(self.store, order["order_id"], step_context)
-
-                # 凡是再派、补发、没受理后再试，都必须带上这张单还没解决的毛病说明（绝不原样重发）
-                if is_reissue and uncertain_att_id is not None:
-                    feedback = json.loads(order["uncertain_request"]).get("feedback")
-                if feedback is None and attempt_reason != "initial":
-                    feedback = order["pending_feedback"]
-
-                if not units:
-                    raise DispatchError(f"派工单 {order['order_id']} 待发单位为空，禁止发出空请求")
-
-                attempt_id = f"att_{order['order_id']}_{uuid.uuid4().hex[:10]}"
-                req = unanswered.request(self.registry, order, attempt_id, attempt_reason, units, step_context, feedback)
-
-                # 连接算得出上界的照它占额；装不下、看不了图、没有钥匙的，全书暂停说明，不占额也不发
-                try:
-                    bound = connector.bound(req)
-                except CannotSend as exc:
-                    self._pause_before_reserve_in_tx(
-                        conn, order["order_id"], "gate_blocked_capacity", f"{spec.display_name}这一步没有发：{exc}", current_step, now)
-                    return None
-
-                step_costs = (
-                    json.loads(order["step_max_costs_json"])
-                    if order["step_max_costs_json"]
-                    else None
-                )
-                if bound is not None:
-                    max_cost = bound.cost_micros
-                elif step_costs and 1 <= current_step <= len(step_costs):
-                    max_cost = int(step_costs[current_step - 1])
-                else:
-                    max_cost = int(order["max_cost_micros"])
-                consent = unanswered.consent(conn, uncertain_att_id) if is_reissue else None
-                if consent is not None and consent.token != unanswered.token(
-                        self.store, uncertain_att_id, model=order["model_name"], reserved=int(order["uncertain_reserved"]), again=max_cost):
-                    unasked.append(order)  # 点过以后停过、换过型号，或者要占的数变了：那一次点头不算，重新问
-                    continue
-                if committed_micros + max_cost > budget_limit:
-                    self.store._append_event(
-                        conn,
-                        order_id=order["order_id"],
-                        event_type="gate_blocked_budget",
-                        detail={
-                            "budget_limit_micros": budget_limit,
-                            "committed_micros": committed_micros,
-                            "needed_max_cost_micros": max_cost,
-                            "step_no": current_step,
-                            "is_reissue": uncertain_att_id is not None,
-                            "paused": active_in_progress == 0,  # 有在途的只是等它结清，书没有停
-                        },
-                        created_at=now,
-                    )
-                    # 绝不偷偷腾挪原占额或结果不明占额；若当前无在途请求等待释放余款，暂停等待读者加额
-                    if active_in_progress == 0:
-                        conn.execute(
-                            """
-                            UPDATE book_meta
-                            SET run_state = 'paused', stop_reason = 'budget_exhausted', updated_at = ?
-                            WHERE id = 1
-                            """,
-                            (now,),
-                        )
-                    return None
-
-                # Token 过了再过钱：同一个事务里看账、占额，两样取严的那一头
-                dear = money_guard.gate(self.store, order["model_name"], connector, bound)
-                if dear.why:
-                    self._stop_for_money_in_tx(conn, order, dear, current_step, uncertain_att_id is not None, active_in_progress, now)
-                    return None
-
-                # 真正过闸补发时，才把原来那次结果不明发送标记为不再挡住补发（之后原回件才到算迟件）
-                if is_reissue and uncertain_att_id is not None:
-                    conn.execute(
-                        "UPDATE send_attempts SET is_superseded = 1 WHERE attempt_id = ?",
-                        (uncertain_att_id,),
-                    )
-                    self.store._append_event(
-                        conn,
-                        order_id=order["order_id"],
-                        attempt_id=uncertain_att_id,
-                        event_type="uncertain_superseded_by_reissue",
-                        detail={"superseded_attempt_id": uncertain_att_id},
-                        created_at=now,
-                    )
-                    if consent is not None:  # 和占额同一个事务用掉；发前取消了也不还，要再点一次
-                        decisions.use(conn, consent, attempt_id)
-
-                basis = json.loads(order["basis_versions_json"])
-
-                if case_use is not None:
-                    casebook.note_use(self.store, conn, case_use)
-
-                # 占额、发送记录与“在办”在同一事务内一起记下
-                conn.execute(
-                    """
-                    INSERT INTO send_attempts (
-                        attempt_id, order_id, part_index, step_no, attempt_reason,
-                        sent_units_json, request_payload_json,
-                        connector_name, model_name,
-                        reserved_max_cost_micros, actual_cost_micros, cost_estimated,
-                        accounting_state, outcome, is_superseded,
-                        owner_pid, owner_token, sent_at, response_processed
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 'reserved', 'in_flight', 0, ?, ?, ?, 0)
-                    """,
-                    (
-                        attempt_id,
-                        order["order_id"],
-                        part_index,
-                        current_step,
-                        attempt_reason,
-                        json.dumps([u.to_dict() for u in units], ensure_ascii=False),
-                        json.dumps(req.to_payload_dict(), ensure_ascii=False, sort_keys=True),
-                        order["connector_name"],
-                        order["model_name"],
-                        max_cost,
-                        os.getpid(),
-                        self.session_token,
-                        now,
-                    ),
-                )
-                conn.execute(
-                    """
-                    UPDATE work_orders
-                    SET status = 'in_progress',
-                        next_attempt_reason = ?,
-                        split_parts_json = ?,
-                        updated_at = ?
-                    WHERE order_id = ?
-                    """,
-                    (attempt_reason, new_split_parts_json, now, order["order_id"]),
-                )
-                self.store._append_event(
-                    conn,
-                    order_id=order["order_id"],
-                    attempt_id=attempt_id,
-                    event_type="gate_passed_and_reserved",
-                    detail={
-                        "budget_limit_micros": budget_limit,
-                        "committed_before_micros": committed_micros,
-                        "reserved_max_cost_micros": max_cost,
-                        "step_no": current_step,
-                        "attempt_reason": attempt_reason,
-                        "part_index": part_index,
-                        "service": connector.service(order["model_name"]),  # 这一件照哪份服务说明发的；以后沿用回件要拿它比
-                        **({"资料版": note} if (note := connector.version(order["model_name"])) else {}),  # 估算、占额、回执凭它追到同一份资料
-                        **({"money": dear.money} if dear.money else {}),  # 金额占额和锁定的价，和发送号一一对应
-                        **({"cache": bound.cache} if bound is not None and bound.cache else {}),  # 带缓存断点的，真发时照这一条核
-                    },
-                    created_at=now,
-                )
-                if is_reissue:
-                    conn.execute("UPDATE send_attempts SET awaiting_receipt_for=? WHERE attempt_id=?", (uncertain_att_id, attempt_id))
-                return ClaimedAttempt(
-                    attempt_id=attempt_id,
-                    order_id=order["order_id"],
-                    part_index=part_index,
-                    attempt_reason=attempt_reason,
-                    connector_name=order["connector_name"],
-                    model_name=order["model_name"],
-                    process_name=order["process_name"],
-                    units=units,
-                    feedback=feedback,
-                    basis_versions=basis,
-                    reserved_max_cost_micros=max_cost,
-                    step_no=current_step,
-                    step_context=step_context,
-                    superseded_attempt_id=uncertain_att_id if is_reissue else None,
-                    round_no=int(order["round_no"]),
-                    epoch=int(meta["consecutive_epoch"]),
-                )
+                elif got != "skip":
+                    return got
             self._ask_reader_in_tx(conn, unasked, connector, active_round, now)
             return None
+
+    def _pass_gate_in_tx(self, conn: sqlite3.Connection, order: sqlite3.Row, uncertain_att_id: str | None, uncertain_part_idx: int | None, *,
+                         meta: sqlite3.Row, connector: ModelConnector, purse: _Purse, now: float, way: str = NOW, batch_id: str | None = None,
+                         key: str | None = None) -> ClaimedAttempt | str:
+        """一张单子过闸、占额、记下在办。即时一件件领、整批领走的都从这里过，没有第二道门。
+
+        没过的交回为什么：skip 材料还没齐，看下一张；ask 那次点头不算了，要重新问；stop 已经停下或者要等钱，往下的也不看了。
+        """
+        if order["connector_name"] != meta["selected_connector_name"]:
+            raise ConnectorNotSelectedError(
+                f"派工单 {order['order_id']} 指向未点名连接 {order['connector_name']!r}"
+            )
+        budget_limit, committed_micros = int(meta["budget_limit_micros"]), purse.committed
+        current_step = int(order["current_step"])
+        spec = self.registry.get(order["process_name"])
+
+        # 确定本次实际发送的单位、子份号与原因，并在占额前核验本步材料是否齐全
+        is_reissue = uncertain_att_id is not None
+        attempt_reason = "reissue" if is_reissue else order["next_attempt_reason"]
+        feedback: str | None = None
+        to_send = unanswered.parts_to_send(self.registry, order, uncertain_part_idx)
+        if to_send is None:
+            # 本步所需的后补材料（如放大局部图）尚未到达：不发、不占额，继续看下一张候选单
+            return "skip"
+        part_index, units, step_context, new_split_parts_json = to_send
+
+        # 读者准办到哪一步、哪几页，和费用在同一个事务里过闸；不准就停下等读者，不占额
+        refused = (commission.refusal(self.store, order["process_name"], [u.unit_id for u in units], step_context)
+                   or commission.model_refusal(self.store, order["model_name"]))
+        if refused is not None:
+            self.store._append_event(
+                conn, order_id=order["order_id"], event_type="gate_blocked_commission",
+                detail={"reason": refused, "step_no": current_step}, created_at=now)
+            conn.execute(
+                "UPDATE book_meta SET run_state = 'paused', stop_reason = ?, updated_at = ? WHERE id = 1",
+                (commission.BLOCKED + refused, now))
+            return "stop"
+
+        case_use = None
+        if order["process_name"] == "overview":  # 准带的旧案，发出前这一刻再核一次；撤了的当场抽掉
+            from . import casebook
+
+            step_context, case_use = casebook.last_look(self.store, order["order_id"], step_context)
+
+        # 凡是再派、补发、没受理后再试，都必须带上这张单还没解决的毛病说明（绝不原样重发）
+        if is_reissue and uncertain_att_id is not None:
+            feedback = json.loads(order["uncertain_request"]).get("feedback")
+        if feedback is None and attempt_reason != "initial":
+            feedback = order["pending_feedback"]
+
+        if not units:
+            raise DispatchError(f"派工单 {order['order_id']} 待发单位为空，禁止发出空请求")
+
+        attempt_id = f"att_{order['order_id']}_{uuid.uuid4().hex[:10]}"
+        req = replace(unanswered.request(self.registry, order, attempt_id, attempt_reason, units, step_context, feedback), way=way)
+
+        # 连接算得出上界的照它占额；装不下、看不了图、没有钥匙的，全书暂停说明，不占额也不发
+        try:
+            bound = connector.bound(req)
+        except CannotSend as exc:
+            self._pause_before_reserve_in_tx(
+                conn, order["order_id"], "gate_blocked_capacity", f"{spec.display_name}这一步没有发：{exc}", current_step, now)
+            return "stop"
+
+        step_costs = (
+            json.loads(order["step_max_costs_json"])
+            if order["step_max_costs_json"]
+            else None
+        )
+        if bound is not None:
+            max_cost = bound.cost_micros
+        elif step_costs and 1 <= current_step <= len(step_costs):
+            max_cost = int(step_costs[current_step - 1])
+        else:
+            max_cost = int(order["max_cost_micros"])
+        consent = unanswered.consent(conn, uncertain_att_id) if is_reissue else None
+        if consent is not None and consent.token != unanswered.token(
+                self.store, uncertain_att_id, model=order["model_name"], reserved=int(order["uncertain_reserved"]), again=max_cost):
+            return "ask"  # 点过以后停过、换过型号，或者要占的数变了：那一次点头不算，重新问
+        if committed_micros + max_cost > budget_limit:
+            self.store._append_event(
+                conn,
+                order_id=order["order_id"],
+                event_type="gate_blocked_budget",
+                detail={
+                    "budget_limit_micros": budget_limit,
+                    "committed_micros": committed_micros,
+                    "needed_max_cost_micros": max_cost,
+                    "step_no": current_step,
+                    "is_reissue": uncertain_att_id is not None,
+                    "paused": purse.active == 0,  # 有在途的只是等它结清，书没有停
+                },
+                created_at=now,
+            )
+            # 绝不偷偷腾挪原占额或结果不明占额；若当前无在途请求等待释放余款，暂停等待读者加额
+            if purse.active == 0:
+                conn.execute(
+                    """
+                    UPDATE book_meta
+                    SET run_state = 'paused', stop_reason = 'budget_exhausted', updated_at = ?
+                    WHERE id = 1
+                    """,
+                    (now,),
+                )
+            return "stop"
+
+        # Token 过了再过钱：同一个事务里看账、占额，两样取严的那一头
+        dear = money_guard.gate(self.store, order["model_name"], connector, bound, batch=batch_id is not None, seen=purse.money)
+        if dear.why:
+            self._stop_for_money_in_tx(conn, order, dear, current_step, uncertain_att_id is not None, purse.active, now)
+            return "stop"
+
+        # 真正过闸补发时，才把原来那次结果不明发送标记为不再挡住补发（之后原回件才到算迟件）
+        if is_reissue and uncertain_att_id is not None:
+            conn.execute(
+                "UPDATE send_attempts SET is_superseded = 1 WHERE attempt_id = ?",
+                (uncertain_att_id,),
+            )
+            self.store._append_event(
+                conn,
+                order_id=order["order_id"],
+                attempt_id=uncertain_att_id,
+                event_type="uncertain_superseded_by_reissue",
+                detail={"superseded_attempt_id": uncertain_att_id},
+                created_at=now,
+            )
+            if consent is not None:  # 和占额同一个事务用掉；发前取消了也不还，要再点一次
+                decisions.use(conn, consent, attempt_id)
+
+        basis = json.loads(order["basis_versions_json"])
+        refill_of = conn.execute("SELECT attempt_id FROM send_attempts WHERE order_id = ? AND outcome = 'failed_in_batch' ORDER BY rowid DESC LIMIT 1",
+                                 (order["order_id"],)).fetchone()[0] if attempt_reason == "refill" else None
+
+        if case_use is not None:
+            casebook.note_use(self.store, conn, case_use)
+
+        # 占额、发送记录与“在办”在同一事务内一起记下
+        conn.execute(
+            """
+            INSERT INTO send_attempts (
+                attempt_id, order_id, part_index, step_no, attempt_reason,
+                sent_units_json, request_payload_json,
+                connector_name, model_name,
+                reserved_max_cost_micros, actual_cost_micros, cost_estimated,
+                accounting_state, outcome, is_superseded,
+                owner_pid, owner_token, sent_at, response_processed, round_no, batch_id, batch_key, refill_of
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 'reserved', ?, 0, ?, ?, ?, 0, ?, ?, ?, ?)
+            """,
+            (
+                attempt_id,
+                order["order_id"],
+                part_index,
+                current_step,
+                attempt_reason,
+                json.dumps([u.to_dict() for u in units], ensure_ascii=False),
+                json.dumps(req.to_payload_dict(), ensure_ascii=False, sort_keys=True),
+                order["connector_name"],
+                order["model_name"],
+                max_cost,
+                "in_flight" if batch_id is None else "awaiting_batch",
+                os.getpid(),
+                self.session_token,
+                now,
+                int(order["round_no"]),
+                batch_id,
+                key,
+                refill_of,
+            ),
+        )
+        conn.execute(
+            """
+            UPDATE work_orders
+            SET status = 'in_progress',
+                next_attempt_reason = ?,
+                split_parts_json = ?,
+                updated_at = ?
+            WHERE order_id = ?
+            """,
+            (attempt_reason, new_split_parts_json, now, order["order_id"]),
+        )
+        self.store._append_event(
+            conn,
+            order_id=order["order_id"],
+            attempt_id=attempt_id,
+            event_type="gate_passed_and_reserved",
+            detail={
+                "budget_limit_micros": budget_limit,
+                "committed_before_micros": committed_micros,
+                "reserved_max_cost_micros": max_cost,
+                "step_no": current_step,
+                "attempt_reason": attempt_reason,
+                "part_index": part_index,
+                "service": connector.service(order["model_name"]),  # 这一件照哪份服务说明发的；以后沿用回件要拿它比
+                **({"资料版": note} if (note := connector.version(order["model_name"])) else {}),  # 估算、占额、回执凭它追到同一份资料
+                **({"money": dear.money} if dear.money else {}),  # 金额占额和锁定的价，和发送号一一对应
+                **({"cache": bound.cache} if bound is not None and bound.cache else {}),  # 带缓存断点的，真发时照这一条核
+                "way": way,
+                **({"batch": batch_id, "key": key, "bound": [bound.input_tokens, bound.output_tokens]} if batch_id is not None and bound is not None else {}),
+                **({"refill_of": refill_of} if refill_of else {}),
+            },
+            created_at=now,
+        )
+        purse.committed += max_cost
+        if purse.money is not None and dear.money:
+            purse.money.held += dear.money["hold_nano"]
+        if is_reissue and batch_id is None:
+            conn.execute("UPDATE send_attempts SET awaiting_receipt_for=? WHERE attempt_id=?", (uncertain_att_id, attempt_id))
+        return ClaimedAttempt(
+            attempt_id=attempt_id,
+            order_id=order["order_id"],
+            part_index=part_index,
+            attempt_reason=attempt_reason,
+            connector_name=order["connector_name"],
+            model_name=order["model_name"],
+            process_name=order["process_name"],
+            units=units,
+            feedback=feedback,
+            basis_versions=basis,
+            reserved_max_cost_micros=max_cost,
+            step_no=current_step,
+            step_context=step_context,
+            superseded_attempt_id=uncertain_att_id if is_reissue else None,
+            round_no=int(order["round_no"]),
+            epoch=int(meta["consecutive_epoch"]),
+            way=way,
+            batch_key=key,
+        )
+
+    def _purse_in_tx(self, conn: sqlite3.Connection, *, money: bool = False) -> _Purse:
+        """此刻的账：实际花费＋占住＋结果不明按最高算，同一次发送只算一份。money 为真的连金额保护的账一起算好，整批领活时只读一遍。"""
+        committed = int(conn.execute(
+            """
+            SELECT COALESCE(SUM(
+                CASE accounting_state
+                    WHEN 'reserved' THEN reserved_max_cost_micros
+                    WHEN 'uncertain_charged' THEN reserved_max_cost_micros
+                    WHEN 'settled' THEN actual_cost_micros
+                    ELSE 0
+                END
+            ), 0) FROM send_attempts
+            """
+        ).fetchone()[0])
+        # 正在真正等待回件（in_progress）的数量，用于判断预算拦截时是否已经彻底无路可走；等取回的批也在内，取回来就有余款
+        active = int(conn.execute("SELECT COUNT(*) FROM work_orders WHERE status = 'in_progress'").fetchone()[0])
+        return _Purse(committed, active, money_guard.standing(self.store) if money else None)
 
     def _ask_reader_in_tx(self, conn: sqlite3.Connection, unasked: list[sqlite3.Row], connector: ModelConnector | None,
                           active_round: int, now: float) -> None:
@@ -2681,7 +2779,9 @@ class BookDispatcher:
         first = unasked[0]
         words = connector.reissue_question(int(first["uncertain_reserved"]), first["uncertain_detail"] or "没有回音")
         if len(unasked) > 1:
-            words += f"。这样的一共有 {len(unasked)} 件，要逐件定"
+            lost = conn.execute(f"SELECT COUNT(*) FROM send_attempts WHERE batch_id IS NOT NULL AND attempt_id IN ({','.join('?' * len(unasked))})",
+                                [r["uncertain_attempt_id"] for r in unasked]).fetchone()[0]
+            words += f"。这样的一共有 {len(unasked)} 件，要逐件定" if not lost else f"。这样的一共有 {len(unasked)} 件，其中 {lost} 件是整批交的，可以对整批定一次"
         self._pause_before_reserve_in_tx(conn, first["order_id"], "gate_blocked_uncertain", words, int(first["current_step"]), now,
                                          first["uncertain_attempt_id"])
 
@@ -2746,7 +2846,7 @@ class BookDispatcher:
                 settled_at = ?,
                 response_processed = 1,
                 error_detail = ?
-            WHERE attempt_id = ? AND outcome = 'in_flight'
+            WHERE attempt_id = ? AND outcome IN ('in_flight', 'awaiting_batch')
             """,
             (now, error_detail, claimed.attempt_id),
         )
@@ -2828,6 +2928,27 @@ class BookDispatcher:
         # 必须在取消事务提交以后跳出连接；不消耗假件，也不记成结果不明。
         raise _StoppedBeforeReceipt(state)
 
+    def _request_of(self, claimed: ClaimedAttempt) -> ConnectorRequest:
+        """领到的这一件真要发的请求。即时发的、写进批里的是同一份。"""
+        return ConnectorRequest(
+            attempt_id=claimed.attempt_id,
+            round_no=claimed.round_no,
+            way=claimed.way,
+            order_id=claimed.order_id,
+            connector_name=claimed.connector_name,
+            model_name=claimed.model_name,
+            process_name=claimed.process_name,
+            attempt_reason=claimed.attempt_reason,
+            units=claimed.units,
+            format_instructions=self.registry.build_format_instructions(
+                claimed.process_name, step_no=claimed.step_no
+            ),
+            feedback=claimed.feedback,
+            step_no=claimed.step_no,
+            step_context=claimed.step_context,
+            include_required_markers=not self.registry.get(claimed.process_name).enforce_material_schema,
+        )
+
     def execute_claimed_attempt(self, claimed: ClaimedAttempt) -> ConnectorResponse:
         """占额独立落盘，发前核停办，实收后释放写锁再等回件。"""
         # 故障注入点：占额和“在办”已落盘，尚未实际发出请求时强杀
@@ -2868,24 +2989,7 @@ class BookDispatcher:
             ) from cause
 
         connector = self._get_selected_connector(claimed.connector_name)
-        spec = self.registry.get(claimed.process_name)
-        req = ConnectorRequest(
-            attempt_id=claimed.attempt_id,
-            round_no=claimed.round_no,
-            order_id=claimed.order_id,
-            connector_name=claimed.connector_name,
-            model_name=claimed.model_name,
-            process_name=claimed.process_name,
-            attempt_reason=claimed.attempt_reason,
-            units=claimed.units,
-            format_instructions=self.registry.build_format_instructions(
-                claimed.process_name, step_no=claimed.step_no
-            ),
-            feedback=claimed.feedback,
-            step_no=claimed.step_no,
-            step_context=claimed.step_context,
-            include_required_markers=not spec.enforce_material_schema,
-        )
+        req = self._request_of(claimed)
         try:
             response = connector.send_guarded(req, self._receipt_gate(claimed))
         except _StoppedBeforeReceipt as stopped:
@@ -2964,6 +3068,105 @@ class BookDispatcher:
         # 阶段 2：原子收件提交与结账
         self._apply_persisted_response(claimed.attempt_id)
         return response
+
+    # --- 批处理：整批领活、放掉、逐条收场。什么时候交、交给谁、怎样取，都在 batches ---
+
+    def claim_batch(self, batch_id: str, rows: list[tuple[str, str | None, int | None]], *, queue_tokens: int) -> list[ClaimedAttempt]:
+        """一批的单子在一个事务里全部过闸、占额，和批的记录一起落盘。有一件过不去，前面领了的一起放掉，交回空。
+
+        rows 是（单号，要补发的那一次或者空，第几份）。这时候什么也还没有交，进程没了、书停了都只是放掉占额。
+        """
+        now, claimed = self._now(), []
+        with self.store.immediate_transaction() as conn:
+            meta = conn.execute("SELECT * FROM book_meta WHERE id = 1").fetchone()
+            if meta["run_state"] != "running" or self.put_down(conn):
+                return []
+            if why := place.words(self.store):
+                self._pause_before_reserve_in_tx(conn, rows[0][0], "gate_blocked_place", why, 1, now)
+                return []
+            connector, purse = self._get_selected_connector(), self._purse_in_tx(conn, money=True)
+            round_no, model = conn.execute("SELECT round_no, model_name FROM work_orders WHERE order_id = ?", (rows[0][0],)).fetchone()
+            conn.execute("INSERT INTO batches (batch_id, round_no, connector_name, model_name, state, item_count, queue_tokens, owner_token, created_at) "
+                         "VALUES (?, ?, ?, ?, 'building', ?, ?, ?, ?)", (batch_id, round_no, connector.name, model, len(rows), queue_tokens, self.session_token, now))
+            for n, (order_id, old, part) in enumerate(rows, 1):
+                order = next(iter(r for r in unanswered.reissue_rows(conn, round_no, now, self.config.uncertain_wait_seconds) if r["uncertain_attempt_id"] == old), None) \
+                    if old else conn.execute("SELECT * FROM work_orders WHERE order_id = ? AND status = 'pending'", (order_id,)).fetchone()
+                got = "stop" if order is None else self._pass_gate_in_tx(
+                    conn, order, old, part, meta=meta, connector=connector, purse=purse, now=now, way=BATCH, batch_id=batch_id, key=f"{batch_id}-{n:05d}")
+                if isinstance(got, str):
+                    if got == "ask":  # 点过头的补发作了废：不再算走批的，照平常重新问读者
+                        conn.execute("UPDATE work_orders SET way = NULL WHERE order_id = ?", (order_id,))
+                    self._let_go_in_tx(conn, batch_id, claimed, "aborted_before_send:整批没有领齐")
+                    return []
+                claimed.append(got)
+        return claimed
+
+    def let_batch_go(self, batch_id: str, claimed: list[ClaimedAttempt] | None, why: str) -> None:
+        """确证没有交出去的一批：占额全放，单子回到原来的样子，可以重交。claimed 是空的（进程没了、换了一个进程来收拾）照书库里的记录放。"""
+        with self.store.immediate_transaction() as conn:
+            self._let_go_in_tx(conn, batch_id, claimed, why)
+
+    def _let_go_in_tx(self, conn: sqlite3.Connection, batch_id: str, claimed: list[ClaimedAttempt] | None, why: str) -> None:
+        if claimed is None:
+            for r in conn.execute("SELECT attempt_id, order_id FROM send_attempts WHERE batch_id = ? AND outcome = 'awaiting_batch'", (batch_id,)).fetchall():
+                conn.execute("UPDATE send_attempts SET actual_cost_micros = 0, cost_estimated = 0, accounting_state = 'released', outcome = 'not_accepted', "
+                             "settled_at = ?, response_processed = 1, error_detail = ? WHERE attempt_id = ?", (self._now(), why, r["attempt_id"]))
+                conn.execute("UPDATE work_orders SET status = 'pending', updated_at = ? WHERE order_id = ? AND status = 'in_progress'", (self._now(), r["order_id"]))
+        for one in claimed or ():
+            self._abort_before_send_in_tx(conn, one, error_detail=why, event_type="send_aborted_batch", event_detail={"batch": batch_id})
+        self._return_unsent_reissues_in_tx(conn, self._now())
+        conn.execute("UPDATE batches SET state = 'dropped', words = ?, ended_at = ? WHERE batch_id = ?", (why, self._now(), batch_id))
+        self.store._append_event(conn, event_type="batch_dropped", detail={"batch": batch_id, "why": why}, created_at=self._now())
+
+    def lose_batch(self, batch_id: str, why: str) -> int:
+        """交出去以后一直没有回音、在对方那里又查不到的一批：每一件转成结果不明，占额照留，不重交，等读者对整批定去留。"""
+        now = self._now()
+        with self.store.immediate_transaction() as conn:
+            rows = conn.execute("SELECT * FROM send_attempts WHERE batch_id = ? AND outcome = 'awaiting_batch'", (batch_id,)).fetchall()
+            for r in rows:
+                self._transition_attempt_to_uncertain_in_tx(conn, attempt_id=r["attempt_id"], order_id=r["order_id"], part_index=r["part_index"],
+                                                            attempt_reason=r["attempt_reason"], error_detail=why, now=now)
+            conn.execute("UPDATE batches SET state = 'lost', words = ? WHERE batch_id = ?", (why, batch_id))
+            self.store._append_event(conn, event_type="batch_lost", detail={"batch": batch_id, "items": len(rows)}, created_at=now)
+        return len(rows)
+
+    def find_batch(self, batch_id: str) -> None:
+        """当成没有回音的一批，后来在对方那里找到了：还没有定去留的几件回到等取回，不再问读者。定过的不动，回件到了照迟到的存档、照实更正。"""
+        now = self._now()
+        with self.store.immediate_transaction() as conn:
+            for r in conn.execute("SELECT a.attempt_id, a.order_id FROM send_attempts a JOIN work_orders o ON o.order_id = a.order_id WHERE a.batch_id = ? "
+                                  "AND a.outcome = 'uncertain' AND a.is_superseded = 0 AND o.status = 'uncertain'", (batch_id,)).fetchall():
+                conn.execute("UPDATE send_attempts SET outcome = 'awaiting_batch', accounting_state = 'reserved' WHERE attempt_id = ?", (r["attempt_id"],))
+                conn.execute("UPDATE work_orders SET status = 'in_progress', updated_at = ? WHERE order_id = ?", (now, r["order_id"]))
+            self.store._append_event(conn, event_type="batch_found", detail={"batch": batch_id}, created_at=now)
+
+    def fail_in_batch(self, attempt_id: str, why: str, *, free: bool, hold: str | None = None) -> bool:
+        """批里没有办成的一件。对方明说出了错的，单子回到待派，即时原价补发一次；hold 给了批号的（整批没有结果、取消、过期）不自动重办，等读者定。
+
+        free 是对方写明不收费：占额放掉。没有写明的，占额留在账上，原来那次标成已经替代，不妨碍补发。早有交代的交回假。
+        """
+        now = self._now()
+        with self.store.immediate_transaction() as conn:
+            att = conn.execute("SELECT * FROM send_attempts WHERE attempt_id = ?", (attempt_id,)).fetchone()
+            if att is None or att["outcome"] not in ("awaiting_batch", "uncertain") or att["accounting_state"] not in ("reserved", "uncertain_charged"):
+                return False
+            order = conn.execute("SELECT * FROM work_orders WHERE order_id = ?", (att["order_id"],)).fetchone()
+            waiting = not int(att["is_superseded"]) and order["status"] not in TERMINAL_ORDER_STATUSES
+            conn.execute("UPDATE send_attempts SET outcome = 'failed_in_batch', accounting_state = ?, actual_cost_micros = ?, cost_estimated = 0, is_superseded = 1, "
+                         "received_at = ?, settled_at = ?, response_processed = 1, error_detail = ? WHERE attempt_id = ?",
+                         ("released" if free else "uncertain_charged", 0 if free else None, now, now if free else None,
+                          why + ("" if free else "；收没收费对方没有写明，占额先留着"), attempt_id))
+            if waiting:
+                parts = order["split_parts_json"]
+                if parts and att["part_index"] is not None:
+                    saved = json.loads(parts)
+                    saved[int(att["part_index"])]["status"] = "pending"
+                    parts = json.dumps(saved, ensure_ascii=False)
+                conn.execute("UPDATE work_orders SET status = 'pending', split_parts_json = ?, next_attempt_reason = ?, batch_hold = ?, updated_at = ? WHERE order_id = ?",
+                             (parts, "initial" if hold else "refill", hold, now, order["order_id"]))
+            self.store._append_event(conn, order_id=order["order_id"], attempt_id=attempt_id, event_type="failed_in_batch",
+                                     detail={"batch": att["batch_id"], "why": why, "free": free, "held": bool(hold)}, created_at=now)
+        return waiting
 
     # --- 辅助读取 ---
 

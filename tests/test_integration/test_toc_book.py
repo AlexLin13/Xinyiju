@@ -1,4 +1,4 @@
-"""章号和章名分成两段印的书，从照录走到成品：目录并成一条，正文、锚点、原页一样不少；旧排版的那一版原样留着、照旧能重做。
+"""章号和章名分成两段印的书，从照录走到成品：目录并成一条，正文、锚点、原页一样不少；出过的那一版原样留着、照旧能重做。
 
 海港小书改出来的模拟书，不是真书：把两章的题名各拆成“章号”“章名”两段，一趟平列，一趟章名归在章号下面；两种真书里都见过。
 """
@@ -10,13 +10,14 @@ import json
 import re
 import shutil
 import unittest
-import zipfile
 from html import unescape
 from pathlib import Path
 from unittest import mock
 
 from tests.r_books import ReviseBook
+from tests.test_integration.test_takeaway import text_of
 from xinyiju import app_revise, contents, e_check, e_publish, e_state, edition, n_flow, quote, r_edit, r_make, r_state, reader, takeaway, takeaway_check
+from xinyiju import export_files
 from xinyiju.storage import BookStore
 
 TAGS = re.compile("<[^>]+>")
@@ -33,7 +34,7 @@ def digests(folder: Path) -> dict[str, str]:
 def rows(html: str) -> list[tuple[str, str]]:
     """目录各行：（写什么, 点过去是哪一段）。"""
     home = dict(re.findall(r'id="(s-\d+)" data-seg="(U\d+)"', html))
-    return [(words, home[at]) for at, words in re.findall(r'class="toc-link" href="#([^"]+)">([^<]*)<', html)]
+    return [(words, home[at]) for at, words in re.findall(r'class="toc-link" href="[^"#]*#([^"]+)">([^<]*)<', html)]
 
 
 def frames(html: str) -> list[str]:
@@ -42,7 +43,7 @@ def frames(html: str) -> list[str]:
 
 
 def said(html: str, css: str) -> list[str]:
-    return [unescape(TAGS.sub("", x)) for x in re.findall(rf'(?s)<(?:h2|div) class="{css}">(.*?)</(?:h2|div)>', html)]
+    return [unescape(TAGS.sub("", x)) for x in re.findall(rf'(?s)<(?:h[2-6]|div|p) class="{css}">(.*?)</(?:h[2-6]|div|p)>', html)]
 
 
 class SplitHeadings(ReviseBook):
@@ -86,14 +87,6 @@ class SplitHeadings(ReviseBook):
         except e_publish.NeedsConfirmation as asked:
             return e_publish.make_web(self.store, new=True, confirm=asked.token).web_version
 
-    def older_web(self) -> str:
-        """照上一号排版出一版：目录照事实平抄，没有题名区。"""
-        def plain(store, snapshot, *_):
-            return [{"segment_id": n["segment_id"], "parent": n["parent"], "text": None if n["whole"] else n["text"] or n["source_text"]}
-                    for n in e_state.outline(store, snapshot)]
-        with mock.patch.multiple(contents, rows_of=plain, front=lambda store: {}), mock.patch.object(e_publish, "WEB_FORMAT", 5):
-            return self.web()
-
     def folder(self, version: str) -> Path:
         return Path(self.store.book_dir) / "web" / version
 
@@ -101,27 +94,24 @@ class SplitHeadings(ReviseBook):
         return (self.folder(version) / "index.html").read_text(encoding="utf-8")
 
     def check_the_toc(self) -> None:
-        old, new = self.html(self.older_web()), self.html(self.web())
-        flat = [("海港书", "THE HARBOUR"), ("第一章", "CHAPTER I."), ("守灯人", "THE KEEPER"), ("第二章", "CHAPTER II."), ("沉船", "THE WRECK")]
-        self.assertEqual(rows(old), [(words, self.sid(source)) for words, source in flat])  # 改前的样子
+        version = self.web()
+        new = self.html(version)
         self.assertEqual(rows(new), [(WANTED[0], self.sid("CHAPTER I.")), (WANTED[1], self.sid("CHAPTER II."))])
-        self.assertEqual(frames(new), frames(old))
-        self.assertEqual(len(frames(new)), len(edition.current(self.store).snapshot["segments"]))
+        self.assertEqual(len(frames(new)), len(edition.current(self.store).snapshot["segments"]))  # 并的只是目录里那一行，段一个不少
         self.assertIn(".toc ol { list-style: none; }", new)
-        self.assertNotIn("list-style: none; }\n.toc", old)
-        self.assertEqual([r["text"] for r in reader.outline(self.store, "v0002")["rows"] if r["text"]], WANTED)
+        self.assertEqual([r["text"] for r in reader.outline(self.store, version)["rows"] if r["text"]], WANTED)
         self.assertEqual(self.sent_count(), self.sends_before)
 
 
 class TestFlat(SplitHeadings):
     def test_the_toc_the_byline_and_what_the_check_refuses(self) -> None:
         self.check_the_toc()
-        html = self.html("v0002")
+        html = self.html("v0001")
         self.assertIn('<p class="origin">原书名：THE HARBOUR BOOK</p>\n<p class="author">作者：埃伦·马什（Ellen Marsh）</p>', html)
         self.assertRegex(TAGS.sub("", re.search(r'(?s)<dd data-item="书名和作者">.*?</dd>', html)[0]),
                          "^中文书名《海港书》，定名时拟的；原书名 THE HARBOUR BOOK，印在原书第 1 页；作者 埃伦·马什$")
         # 核对的一方自己看凭据：少一章、并错、把有正文的题名藏起来，都算少了
-        now, folder = edition.current(self.store), self.folder("v0002")
+        now, folder = edition.current(self.store), self.folder("v0001")
         item = r'<li><a class="toc-link" href="#s-\d+">{}</a>\n</li>\n'
         chapter = re.search(item.format(WANTED[1]), html)[0]
         for name, broken in {
@@ -136,21 +126,18 @@ class TestFlat(SplitHeadings):
                 self.assertNotEqual(broken, html)
                 (folder / "index.html").write_bytes(broken.encode("utf-8"))
                 found = e_check.web_problems(self.store, folder, now.snapshot, e_state.web_segments(now.states), title=now.title, recheck_pages=False,
-                                             figure_modes=e_publish.figure_modes(self.store, now.snapshot), aside=now.aside, web_format=e_publish.WEB_FORMAT)
+                                             figure_modes=e_publish.figure_modes(self.store, now.snapshot), aside=now.aside)
                 self.assertTrue(any(p.startswith("K15 ") for p in found), found)
 
-    def test_the_older_version_stays_reads_and_can_be_made_again(self) -> None:
-        old = self.older_web()
+    def test_an_earlier_version_stays_and_can_be_made_again(self) -> None:
+        old = self.web()
         before = digests(self.folder(old))
         look = e_publish.look(self.store)
-        self.assertEqual((look["state"], look["older"], look["same"], look["changes"]), ("最新", True, True, []))  # 不催着重出
-        listed = [r["segment_id"] for r in reader.outline(self.store, old)["rows"]]
-        self.assertIn(self.sid("CHAPTER I."), listed)
-        self.assertFalse({self.sid("THE KEEPER"), self.sid("THE HARBOUR")} & set(listed))  # 程序里读旧版，目录也是理过的
+        self.assertEqual((look["state"], look["same"], look["changes"]), ("最新", True, []))
         shutil.rmtree(self.folder(old))
         again = r_make.restore(self.store, old).web_version
         self.assertEqual(digests(self.folder(again)), before)
-        # 改一处、撤销一处、关了再开：新排版另出一版，旧的一个字节不动
+        # 改一处、撤销一处、关了再开：另出一版，旧的一个字节不动
         sid = self.sid("Captain Rowe came")
         was = self.words(sid)
         self.change(sid, was + "天很冷。")
@@ -175,48 +162,50 @@ class TestFlat(SplitHeadings):
         html = self.html(self.make().web_version)
         self.assertIn('<p class="author">作者：埃伦·玛什</p>', html)
 
-    def test_three_ways_to_take_it_say_the_same(self) -> None:
-        self.web()
+    def test_both_exports_say_what_the_page_says(self) -> None:
+        version = self.web()
         out = self.tmp / "带走"
         out.mkdir()
-        made = {kind: Path(takeaway.take(self.store, out, kind=kind)["taken"]) for kind in takeaway.KINDS}
-        with zipfile.ZipFile(made[takeaway.ZIP]) as z:
-            packed = z.read(next(n for n in z.namelist() if n.endswith("index.html"))).decode("utf-8")
-        whole = (made[takeaway.FOLDER] / "index.html").read_text(encoding="utf-8")
-        single = made[takeaway.ONE_FILE].read_text(encoding="utf-8")
-        self.assertEqual(packed, whole)
-        self.assertEqual(rows(single), rows(whole))
-        for css in ("text", "note-text"):
-            self.assertEqual(said(single, css), said(whole, css))
-        for part in ("origin", "author", "notice", "ways"):
-            pick = rf'<p class="{part}">.*?</p>'
-            self.assertEqual(re.findall(pick, single), re.findall(pick, whole))
-        dd = r'(?s)<dd data-item="(版次|书名和作者|没做的|AI 注|导读)">(.*?)</dd>'
-        self.assertEqual(re.findall(dd, single), re.findall(dd, whole))
-        self.the_check_reads_the_whole_page(single, made[takeaway.ONE_FILE])
+        made = {fmt: Path(takeaway.take(self.store, out, content="zh", fmt=fmt)["taken"]) for fmt in takeaway.FORMATS}
+        page = self.html(version)
+        for fmt, path in made.items():
+            with self.subTest(fmt):
+                got = text_of(path)
+                self.assertEqual(rows(got), rows(page))
+                for css in ("text", "note-text"):
+                    self.assertEqual(said(got, css), said(page, css))
+                for part in ("origin", "author", "notice"):
+                    pick = rf'<p class="{part}">.*?</p>'
+                    self.assertEqual(re.findall(pick, got), re.findall(pick, page))
+                dd = r'(?s)<dd data-item="(版次|书名和作者|没做的|AI 注|导读)">(.*?)</dd>'
+                self.assertEqual(re.findall(dd, got), re.findall(dd, page))
+        self.the_check_reads_the_whole_copy(version, made["html"])
         self.assertEqual(self.sent_count(), self.sends_before)
 
-
-    def the_check_reads_the_whole_page(self, single: str, path: Path) -> None:
-        """核单网页的那一方自己和发布过的那一版从头比到尾：条数不变、只是弄错了的，也认得出。"""
+    def the_check_reads_the_whole_copy(self, version: str, path: Path) -> None:
+        """核导出的那一方自己从库里算：条数不变、只是弄错了的，也认得出。"""
+        single = path.read_text(encoding="utf-8")
         first, second = re.findall(r'<a class="toc-link" href="#[^"]+">[^<]*</a>', single)
-        one, two = re.findall(r'(?s)<section class="seg"[^>]*data-role="正文".*?</section>', single)[1:3]
+        one, two = re.findall(r'(?s)<div class="seg"[^>]*data-role="正文".*?</div></div>', single)[1:3]
         about = re.search(r'(?s)<dt>AI 翻译声明</dt>.*?</dd>', single)[0]
-        record = r_state.published(self.store)[-1]
+
+        def check() -> list[str]:
+            return takeaway_check.check(self.store, version, "zh", "html", path, script=export_files.SCRIPT)
+
         for name, broken, why in (
                 ("去处互换", single.replace(first, first.replace(re.search("#s-[0-9]+", first)[0], re.search("#s-[0-9]+", second)[0])), "目录对不上"),
                 ("目录换字", single.replace(first, first.replace("守灯人", "点灯人")), "目录对不上"),
-                ("没有作者", re.sub(r'<p class="author">.*?</p>', "", single), "卷首对不上"),
-                ("没有声明", re.sub(r'<p class="notice">.*?</p>', "", single), "卷首对不上"),
-                ("书末少一项", single.replace(about, ""), "书末说明对不上"),
+                ("没有作者", re.sub(r'<p class="author">.*?</p>', "", single), "卷首"),
+                ("没有声明", re.sub(r'<p class="notice">.*?</p>', "", single), "卷首"),
+                ("书末少一项", single.replace(about, ""), "书末说明"),
                 ("两段对调", single.replace(one, "@@").replace(two, one).replace("@@", two), "先后")):
             with self.subTest(name):
                 self.assertNotEqual(broken, single)
                 path.write_text(broken, encoding="utf-8", newline="")
                 with self.assertRaisesRegex(takeaway_check.CopyWrong, why):
-                    takeaway_check.one_file(self.store, record, path, left=set(), script=takeaway.SCRIPT)
+                    check()
         path.write_text(single, encoding="utf-8", newline="")
-        self.assertTrue(takeaway_check.one_file(self.store, record, path, left=set(), script=takeaway.SCRIPT))
+        self.assertTrue(check())
 
 
 class TestNested(SplitHeadings):

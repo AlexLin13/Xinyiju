@@ -33,7 +33,7 @@ def _model(name: str, **more: Any) -> dict[str, Any]:
 
 
 CHECK, FILL = ({"do": "check_key", "words": "仅在本机检查", "note": "只在本机查找这条连接的 API 密钥，不联系服务商"},
-               {"do": "fill_key", "words": "在桌面窗口填写", "note": "默认仅本次使用；要存到这台电脑，得在窗口里另外选"})
+               {"do": "fill_key", "words": "在桌面窗口填写", "note": "默认仅本次使用，也可以在窗口里选择存到这台电脑"})
 REFILL, CHOOSE = {"do": "fill_key", "words": "重新填写", "note": "填好也不会自动重发"}, {"do": "choose", "words": "改选连接", "note": "改选以后也不会自动重发"}
 
 
@@ -42,7 +42,7 @@ def connections(sham: bool = False) -> list[dict[str, Any]]:
         return {"id": cid, "label": label, "protocol": protocol, "base": f"https://{host}/v1", "host": host, "official": True, "key_state": state, "ready": state == "memory", "expired": False,
                 "last_ok": None, "key_status": status, "words": status, "next": steps, "models": [{**m, "ref": f"{cid}/{m['name']}"} for m in models], **more}
 
-    return [row("jia", "模拟服务" if sham else "甲家中转", "openai", "127.0.0.1:8931" if sham else HOST, "memory", "本机已有 API 密钥，仅本次使用，关掉工作台就没有了，尚未向服务商验证", [],
+    return [row("jia", "模拟服务" if sham else "甲家中转", "openai", "127.0.0.1:8931" if sham else HOST, "memory", "本机已有 API 密钥，仅本次使用，关闭工作台后需要重新填写，尚未向服务商验证", [],
                 _model("see-1"), _model("see-2", missing=["一次最多写多少 Token"]), official=False),
             row("anthropic", "Anthropic 官方", "anthropic", "official-one.test", "unchecked", "尚未检查这条连接", [CHECK, FILL], _model("claude-opus-5-6")),
             row("openai", "OpenAI 官方", "openai", "official-two.test", "none", "没有填写 API 密钥", [FILL], _model("gpt-5.4")),
@@ -100,7 +100,7 @@ def lost(attempt: str, **more: Any) -> dict[str, Any]:
             "facts": {"attempt": attempt, "service_id_from": None, "write_failed": None, "account": "uncertain_charged", "outcome": "uncertain", "superseded": False, "reserved": held, "actual": None, "estimated": False,
                       "basis": "可能送到了，没有可靠的回件，占额保留", **wire},
             "copy": copy, "granted": choice == "approved", "asks": True, "why_not": "" if ready else "还在等，最多再等 80 秒", "detail": "对方断了线", "token": hashlib.sha256(f"{attempt}{choice}".encode()).hexdigest()[:12],
-            "words": "对方可能已经收费，先保留 50,000 Token。不会自动再发。", **more}
+            "words": "服务商可能已经计费，预留 50,000 Token。不会自动重发。", **more}
 
 
 LOST = lost("at-77", token="0123456789ab")
@@ -174,14 +174,14 @@ def told(name: str) -> dict[str, Any]:
     return json.loads((Path(__file__).parent / "fixtures" / "desk" / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def cache_view(plan: dict[str, Any]) -> dict[str, Any]:
-    """缓存那一格，照 cache_policy.outlook 的样子：用得成，选了才用，数是估的，两头都给。"""
-    choice, ref = plan.get("cache"), plan["default"]
+def cache_view(plan: dict[str, Any], signed: bool = False) -> dict[str, Any]:
+    """缓存那一格，照 cache_policy.outlook 的样子：用得成，没说就是用，数是估的，两头都给。signed 是书里签过、没有用的那一种，不替读者改。"""
+    choice, ref = plan.get("cache") or (None if signed else "on"), plan["default"]
     return {"on": choice == "on", "can": True, "choice": choice, "ttl": "5m",
             "steps": [{"step": "照录", "process": "transcribe", "model": ref, "count": [86, 86], "prefix_tokens": 1_881, "able": True, "why": "", "worst": "-0.1617", "best": "0.5871", "currency": "USD"},
-                      {"step": "定名", "process": "naming", "model": ref, "count": [1, 1], "prefix_tokens": 2_100, "able": False, "why": "只有一件，写了没有下一件读"}],
+                      {"step": "定名", "process": "naming", "model": ref, "count": [1, 1], "prefix_tokens": 2_100, "able": False, "why": "只有一件，写入以后没有下一件可用"}],
             "off": [] if choice == "on" else [{"model": ref, "why": "你选了不用" if choice == "off" else "你还没有选用"}], "saving": [{"currency": "USD", "worst": "-0.1617", "best": "0.5871"}],
-            "assume": ["同一步的说明逐字相同，隔不到五分钟再问才读得到", "顺着办的那一头按同时发 4 件算，头几件都要各写一次", "没有命中过，不算进预计，也不少占上限"], "checked": "2026-12-26", "source": "https://docs.example.test/caching"}
+            "assume": ["同一步的说明逐字相同，五分钟内再次发送才能命中", "正常命中按同时发送 4 件计算，头几件各写入一次", "没有实际命中的记录，不计入预计，也不减少上限的占用"], "checked": "2026-12-26", "source": "https://docs.example.test/caching"}
 
 
 def advice_view(plan: dict[str, Any]) -> dict[str, Any]:
@@ -189,17 +189,17 @@ def advice_view(plan: dict[str, Any]) -> dict[str, Any]:
     now, other = lambda step: plan["processes"].get(step) or plan["default"], "gemini/gemini-3"
 
     def row(process: str, label: str, images: bool, **more: Any) -> dict[str, Any]:
-        return {"process": process, "label": label, "images": images, "sends": "页图和文字" if images else "只发文字", "current": now(process), "host": HOST, "advice": "keep", "suggest": None, "words": "保留现选：没有凭据更硬的可换",
+        return {"process": process, "label": label, "images": images, "sends": "页图和文字" if images else "只发文字", "current": now(process), "host": HOST, "advice": "keep", "suggest": None, "words": "保留现选：没有依据更充分的可换",
                 "basis": ["现选：别的真书跑过，这本没有试过"], "confidence": "低", "in_sheet": True, "cost": {"low": "0.169", "high": "0.227", "currency": "USD", "lacking": []}, "cache": False, "alternatives": [], "ruled_out": [], **more}
 
     return {"rows": [row("transcribe", "照录", True, **({"advice": "change", "suggest": other, "words": "可以换：这本书的试读办成过", "alternatives": [
                 {"model": other, "host": "a-rather-long-official-name.example.test", "evidence": "这本书的试读办成过", "cost": {"low": "0.19", "high": "0.25", "currency": "USD", "lacking": []},
                  "against": {"low": "0.021", "high": "0.023", "currency": "USD"}, "risk": ["样本只有 2 页"]}]} if now("transcribe") != other else {})),
                      row("translate", "翻译", False, cost={"low": None, "high": None, "currency": None, "lacking": ["输出"]})],
-            "second": {"current": plan.get("second") or None, "unsure": None, "words": "试读以后才知道有没有要用它的地方"}, "changed": [],
+            "second": {"current": plan.get("second") or None, "unsure": None, "words": "试读以后才知道是否用得到"}, "changed": [],
             "traits": {"pages": [], "count": 86, "seen": 86, "groups": {"清楚": [1, 2], "难": [3, 4], "说不准": [], "字少": []}, "scripts": ["拉丁字母"], "note_lines": 6, "mixed": True, "trial": None,
                        "unknown": ["分不分栏、字有多小，程序看不出"], "words": "看了 86 页：清楚 2 页，难 2 页。"},
-            "words": ["照录可以换一个型号。"], "sends_nothing": True, "limits": ["质量没有打分：没有跑过的不说它行，也不说它不行"], "version": hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()[:12]}
+            "words": ["照录可以换一个型号。"], "sends_nothing": True, "limits": ["没有给质量打分；没有真实跑过的，效果未知"], "version": hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()[:12]}
 
 
 NAMES = {"input": "输入", "output": "输出", "cache_read": "缓存读", "cache_write": "缓存写（五分钟）", "cache_write_1h": "缓存写（一小时）"}
@@ -218,14 +218,14 @@ def guard_view(*blocks: dict[str, Any], **more: Any) -> dict[str, Any]:
 
 def lacking_price() -> dict[str, Any]:
     return guard_view(block("missing_price", "jia/see-1 还没有填齐：缺缓存写（一小时）价（五档都要，缓存写分五分钟和一小时）", "price", "jia/see-1", ("cache_write_1h",)),
-                      block("unsupported", "jia/see-2 暂不支持金额保护", "model", "jia/see-2"), block("odd", "有 1 件的计费方式和标准的不一样，证明不了最多花多少", None))
+                      block("unsupported", "jia/see-2 不支持金额保护", "model", "jia/see-2"), block("odd", "有 1 件的计费方式与标准不同，无法确定最高费用", None))
 
 
 def _choices(got: dict[str, Any], ask: dict[str, Any]) -> dict[str, Any]:
     """改了派单的照改过的摆；缓存、建议两格跟着派单走。"""
     if got.get("plan"):
         plan = ask.get("plan") or got["plan"]
-        got |= {"cache": cache_view(plan), "advice": advice_view(plan)}
+        got |= {"cache": cache_view(plan, got.get("kind") == "replan"), "advice": advice_view(plan)}
     return got
 
 
@@ -259,7 +259,7 @@ def quoted(ask: dict[str, Any]) -> dict[str, Any]:
                   {"segment_id": "U0004", "source": "Зимник", "text": "冬路", "by": "定名", "aside": False, "page": 2, "level": 1, "whole": False}]
     got["pending"] = got["held"]["没抄出来"] = [5]
     got["held"] |= {"没对校": [4], "没对校的页界": [[4, 5]]}
-    got["ways"] = [{"gaps": "照做", "words": "带着已列的缺口办，成品里写明缺哪几页"}, {"gaps": "重读", "words": "只重读这些页并补定名，办完重新报价，再点头才开译"}, {"gaps": None, "words": "先停在这里"}]
+    got["ways"] = [{"gaps": None, "words": "照实标缺：带着已列的缺口办，成品里写明缺哪几页"}, {"gaps": "重读", "words": "只重读这些页并补定名，完成后重新报价，确认以后才开译"}]
     got["gaps"] = ask.get("gaps") or None
     if len(ask) > 3:
         got["through"] = None
@@ -487,13 +487,12 @@ class StandIn(workbench.Desk):
         if what == "source_fault":
             return {"fault": self.fault}
         if what == "takeaway":
-            left = [{"what": "原书整页图", "id": "", "pages": [], "count": 8, "can_include": False, "words": "原书整页图 8 张"},
-                    {"what": "裁图", "id": "U0021", "pages": [6], "count": 1, "can_include": True, "words": "第 6 页一张几乎占满整页的裁图，没有确认过"}]
-            return {"version": "v0002", "kinds": [
-                {"name": "一个网页，便于阅读", "kind": "one_file", "bytes": 4_200_000, "bytes_open": 4_200_000, "recommended": True, "contents": ["中文正文和目录", "原注 12 条", "AI 注 9 条，标明是 AI 写的", "插图 3 幅"], "left_out": left, "why_not": "", "words": "", "file": "海湾里的灯 v0002.html", "exact": False},
-                {"name": "完整离线包", "kind": "zip", "bytes": 16_000_000, "bytes_open": 21_000_000, "recommended": False, "contents": ["上面那些", "原书整页图 8 张"], "left_out": [], "why_not": "", "words": "", "file": "海湾里的灯 v0002.zip", "exact": False},
-                {"name": "整个文件夹", "kind": "folder", "bytes": 21_000_000, "bytes_open": 21_000_000, "recommended": False, "contents": ["和完整包一样"], "left_out": [], "why_not": "", "words": "", "file": "海湾里的灯 v0002", "exact": True}],
-                "title": "海湾里的灯", "scope": "完整", "lacking": [], "needs_make": False, "problem": "", "notes": ["图里可能带着原书的字，发给别人以前自己看一眼。", "这不是书档备份，不能拿来接着办。"]}
+            choices = [{"content": c, "format": f, "name": f"{said} · {f.upper()}", "form": "一个文件夹" if (c, f) == ("scan", "html") else "一个文件",
+                        "bytes": size, "file": f"海湾里的灯 v0002 {said}.{f}", "words": f"预计最多 {size / 2 ** 20:.1f} MiB，写完显示实际大小。", "why_not": ""}
+                       for c, said, size in (("zh", "纯中文", 4_194_304), ("scan", "中文加整页扫描", 20_971_520), ("source", "中文加原文", 5_242_880))
+                       for f in ("epub", "html")]
+            return {"version": "v0002", "choices": choices,
+                    "title": "海湾里的灯", "scope": "完整", "lacking": [], "needs_make": False, "problem": "", "notes": ["图里可能有原书的字，不能当作匿名的。", "这是供阅读的成品，不是书的备份，不能接着翻译、修订或者对账。"]}
         if what == "history":
             return {"web_versions": [{"version": v, "state": "已发布", "made": "2026-12-20 10:00", "can_open": True, "entry": f"本机\\x\\{v}\\index.html"} for v in WEB["versions"]], "profile": "# 书情\n\n一本讲港口的小书。",
                     "source_title": "The Lamp", "author": "M. Reed", "format": "pdf", "connector": "api", "granted": [], "spent": 0, "spent_on": [], "stops": [], "unit": "Token"}
@@ -551,10 +550,10 @@ class StandIn(workbench.Desk):
             got = self.places.pop(0)
             if isinstance(got, str):
                 raise workbench.Refused(got)
-            return {"place": got, "said": "" if got else "没有选地方，什么都没有写。"}
+            return {"place": got, "said": "" if got else "没有选择位置，没有写入。"}
         if ask["action"] == "take_away":
-            return {"taken": PLACE + "\\海湾里的灯 v0002（2）.html", "id": "成1", "kind": ask["kind"], "name": "海湾里的灯 v0002（2）.html", "folder": PLACE, "form": "一个文件", "bytes": 4_100_123,
-                    "size": "4,100,123 字节（3.9 MiB）", "checked": ["正文 9 段和书稿一字不差"], "left_out": [], "how": "双击就能读。", "said": "存好了。"}
+            return {"taken": PLACE + "\\海湾里的灯 v0002（2）.html", "id": "成1", "content": ask["content"], "format": ask["format"], "name": "海湾里的灯 v0002（2）.html", "folder": PLACE, "form": "一个文件", "bytes": 4_100_123,
+                    "size": "4,100,123 字节（3.9 MiB）", "checked": ["正文 9 段和书稿一字不差"], "how": "双击就能读。", "said": "已保存。"}
         if ask["action"] == "go_on":
             if ask.get("list") is None and self.books[ask["book"]]["real"]:
                 raise workbench.Refused("要先看过继续清单，才能继续。", HTTPStatus.CONFLICT)
@@ -573,7 +572,7 @@ class StandIn(workbench.Desk):
             return self._read_as(ask.get("encoding"))
         if ask["action"] in ("retry_source", "drop_source_fault"):
             self.fault = None
-            return {"said": "选好了。"}
+            return {"said": "已选择。"}
         if ask["action"] == "try_translate":
             self.tried = True
             self.books[ask["book"]]["sheet_mark"] = "ab"

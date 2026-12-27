@@ -6,39 +6,35 @@ import { loadShelf, openBook } from "./workbench_shelf.js";
 import "./workbench_open.js";
 import "./workbench_about.js";
 import { leaveDeal } from "./workbench_deal.js";
-import { drawWork, readDraft, saidBlock, stuckBlock } from "./workbench_work.js";
-import { aboutPanel, grantPanel, historyPanel, productBlock, searchPanel, versionsPanel } from "./workbench_book.js";
-import { leaveRevise, reviseTab } from "./workbench_revise.js";
+import { drawWork, readDraft, saidBlock } from "./workbench_work.js";
+import { aboutPanel, historyPanel, productBlock, searchPanel, versionsPanel } from "./workbench_book.js";
 
-/* --- 照网址走到那一屏。阅读页的“改这一段”带着书名、段号、版号过来 --- */
+/* --- 照网址走到那一屏 --- */
 const route = () => {
-  const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
+  const [path] = location.hash.replace(/^#\/?/, "").split("?");
   const bits = path.split("/").map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   if (bits[0] === "book" && bits[1]) {
-    const name = bits[1], id = lib.byId[name]?.book_id, asked = new URLSearchParams(query);
+    const name = bits[1], id = lib.byId[name]?.book_id;
     if (bits[2] === "take" && id) { memory.tabs[id] = "带走和各版"; remember(); }
-    if (bits[2] !== "revise" || !bits[3] || !id) return openBook(name);
-    memory.tabs[id] = "改书";
-    remember();
-    return go("book", name, id, "", { segment: bits[3], revise: "挑一段改", from: asked.get("from") === "read" ? { v: asked.get("v") || "", sid: bits[3] } : null });
+    return openBook(name);
   }
   return go(["connect", "library", "new", "about"].includes(bits[0]) ? bits[0] : "home");
 };
 for (const x of document.querySelectorAll("[data-go]")) x.onclick = () => go(x.dataset.go);
 
-/* --- 一本书：框架和页签。键是内部值，显示名在 TAB_NAMES --- */
+/* --- 一本书：框架和页签。键是内部值，显示名在 TAB_NAMES。
+   收起的两处不挂在这里，页上点不到，命令照用：修订页（workbench_revise 的 reviseTab，相关改动也在里面）、翻译案例的准许（workbench_book 的 grantPanel） --- */
 const TABS = {
   "办理": drawWork,
-  "改书": (b) => [stuckBlock(b), productBlock(b), saidBlock(b), b.web.versions.length ? reviseTab(b) : section("revise", "", p("生成阅读版以后，可以在这里对照原页修订译文、注释和译名，或者请模型核对一处。"), p(`当前阶段：${b.stage}。`))],
   "带走和各版": (b) => [productBlock(b), saidBlock(b), ...panel("webs", `${b.web.versions.join()}|${b.web.behind}|${b.can.read}|${b.jobs.map((j) => j.running).join()}`, () => versionsPanel(b))],
   "找一找": (b) => [panel("search", b.web.versions.join(), () => searchPanel(b))],
-  "书情和历史": (b) => { const mark = `${b.stage}|${b.halted}|${b.working}`; return [panel("history", mark, () => historyPanel(b)), panel("grant", mark, grantPanel), panel("about", "", () => aboutPanel(b))]; },
+  "书情和历史": (b) => { const mark = `${b.stage}|${b.halted}|${b.working}`; return [panel("history", mark, () => historyPanel(b)), panel("about", "", () => aboutPanel(b))]; },
 };
 hooks.tabNow = () => (TABS[memory.tabs[at.id]] ? memory.tabs[at.id] : "办理");
 hooks.setTab = (name) => { at.making = null; memory.tabs[at.id] = name; remember(); if (at.book) drawBook(at.book); };
 hooks.reload = () => { leaveDeal(); hooks.redraw(); };
 hooks.redraw = () => { if (at.book) drawBook(at.book); };
-hooks.leave = () => { leaveDeal(); leaveRevise(); };
+hooks.leave = () => { leaveDeal(); };
 hooks.showPage = (no) => showPage(thisBook(), no);
 const drawBook = (b) => {
   if (!b.exists) {
@@ -52,7 +48,7 @@ const drawBook = (b) => {
   const row = lib.byId[b.name], tab = hooks.tabNow();
   draw(el("section", { "data-key": "head", "data-book": b.name, class: "bookhead" }, el("h2", {}, row?.book ? row.title : b.title),
     el("p", { class: "about" }, [row?.book?.author, formatWords(b.format), b.pages && `${b.pages} 页`, b.name !== (row?.title || b.title) ? b.name : "",
-      sham ? "" : unitOf(b) === "Token" ? (b.sends_to || []).map((s) => `由 ${s.host} 接收`).join("、") : `连接 ${b.connector}，花的是真钱`].filter(Boolean).join(" · ")),
+      sham ? "" : unitOf(b) === "Token" ? (b.sends_to || []).map((s) => `由 ${s.host} 接收`).join("、") : `连接 ${b.connector}，会产生费用`].filter(Boolean).join(" · ")),
     (row?.notes || []).map((n) => el("p", { class: "bad" }, n))),
   parts("tabs", "本书", Object.keys(TABS).map((key) => [key, TAB_NAMES[key]]), tab, hooks.setTab), TABS[tab](b));
 };

@@ -1338,8 +1338,13 @@ class ProcessSpec:
         self,
         units: list[WorkUnit],
         step_materials: dict[str, Any] | None,
+        *,
+        later_step: int | None = None,
     ) -> dict[str, dict[str, Any]]:
-        """开单时检查该给的材料是否齐全、类型是否合法、是否试图夹带/覆盖，并返回规范化的 step_materials。"""
+        """开单时检查该给的材料是否齐全、类型是否合法、是否试图夹带/覆盖，并返回规范化的 step_materials。
+
+        later_step：从这一步起的材料开单时还没有，等到了那一轮再补；没补以前那一步发不出去。
+        """
         if not self.enforce_material_schema:
             return dict(step_materials or {})
 
@@ -1386,6 +1391,8 @@ class ProcessSpec:
                 )
 
             # 开单时即应齐备的 context_required_fields，缺了当场报错
+            if later_step is not None and s.step_no >= later_step and not mat_dict:
+                continue
             missing_ctx = [k for k in s.context_required_fields if k not in mat_dict]
             if missing_ctx:
                 raise ValueError(

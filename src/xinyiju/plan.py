@@ -2,7 +2,7 @@
 
 型号写成引用“连接号/型号名”。读者没有逐工序另选的，都用默认那一个。定下来的派单连同用到的服务说明一起写进委托，
 办书只认书里这一份；电脑上的连接表后来改了、删了，不影响在办的书，要换就出一张新单子让读者确认。
-只有连接名是 api 的书有派单；旧的 DeepSeek 书和样书没有，这里一律交回空。
+只有连接名是 api 的书有派单；样书没有，这里一律交回空。
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import commission as cm
-from . import cache_policy, connections, decisions
+from . import batches, cache_policy, connections, decisions
 from .registry import FOUNDATION_PROCESS_NAMES, PROCESS_MODEL_SLOTS, PROCESS_REGISTRY, READING_REVIEW_SECOND_MODEL_KEY, SAME_MODEL_AS
 
 SERVICE = cm.SERVICE
@@ -35,14 +35,6 @@ def services(store: Any) -> dict[str, dict[str, Any]]:
     for rec in store.list_artifact_versions(cm.d.BOOK_ID, artifact_kind="commission"):
         found.update((rec.content["choices"].get(SERVICE) or {}).get("services", {}))
     return found
-
-
-def first_release_rates(store: Any, ref: str) -> dict[str, Any] | None:
-    """v1.0.0 的服务说明里没有价。那时签单子的依据里另记着各型号当时填的价，取最近一张有它的。"""
-    if store is None:
-        return None
-    signed = [r.content["basis"].get("价") for r in store.list_artifact_versions(cm.d.BOOK_ID, artifact_kind="commission")]
-    return next((p[ref] for p in reversed(signed) if isinstance(p, dict) and p.get(ref)), None)
 
 
 def model_for(plan: dict[str, Any], process: str) -> str:
@@ -75,7 +67,7 @@ def make(given: dict[str, Any] | None, store: Any = None) -> dict[str, Any]:
         raise ValueError(f"更强型号“{second}”不能看图，复看用不了")
     if second and second == model_for(made, "reading_review"):
         raise ValueError(f"更强型号和平时复看用的 {second} 一样，等于没选；要选就选另一个，不换就空着")
-    return {**made, **cache_policy.choose(given, was, facts)}
+    return {**made, **cache_policy.choose(given, was, facts), **batches.choose(given, was, lambda process: model_for(made, process), facts)}
 
 
 def sends_to(plan: dict[str, Any]) -> list[dict[str, Any]]:
@@ -155,11 +147,13 @@ def change_offer(store: Any, *, plan: dict[str, Any] | None = None, cap_micros: 
 
     等着看开工单、报价的，在那两张单子上换，不用这一张。预计是现在这一阶段从头办一遍的数，办过的不会重办。
     """
-    from . import api_connector, front_desk, money_guard, pricing, quote, scenes
+    from . import api_connector, front_desk, money_guard, pricing, quote, scenes, tokens
 
     c = cm.current(store)
     if c is None or not pricing.by_token(store):
         raise ValueError("这本书不是按 Token 办的，换不了服务")
+    if out := batches.outside(store):
+        raise ValueError(f"还有 {len(out)} 批交在对方那里没有取回，取回以前不能换服务、换型号。先点继续等它办完，或者停着的时候取回、取消")
     if front_desk.step(store) in (front_desk.HOLD, front_desk.WAIT_START, front_desk.WAIT_QUOTE):
         raise ValueError("现在有单子等着你看，要换请在那张单子上换")
     made, spent, now = make(plan, store), cm.committed_micros(store), store.get_book_meta()["budget_limit_micros"]
@@ -181,7 +175,7 @@ def change_offer(store: Any, *, plan: dict[str, Any] | None = None, cap_micros: 
             jobs.update(scenes.making_counts(book, scene, notes, guide))
         return jobs
 
-    estimate = scenes.estimate(made, book, counts, notes=notes, guide=guide, largest_bound=api_connector.largest_bound)
+    estimate = scenes.estimate(made, book, counts, notes=notes, guide=guide, largest_bound=api_connector.largest_bound, by_batch=c["stage"] in (cm.READING, cm.TRANSLATING))
     estimate["words"].append("按这一阶段从头办理估算，已经办好的不重办。换服务后须重新确认下一阶段。")
     guard = money_guard.propose(store, made, money, largest={"total": estimate["单件最大"]}, est=estimate)
     if again := _still_agreed(store, made, guard["record"] is not None):  # 确认以后接着开工，补发排在最前头：先写明白
@@ -194,7 +188,8 @@ def change_offer(store: Any, *, plan: dict[str, Any] | None = None, cap_micros: 
              **({"准许过的补发": [[i["attempt"], i["order"], i["again"]] for i in again]} if again else {})}
     return {"token": cm.token_of(basis), "basis": basis, "money": guard["view"], "why_not": guard["why"], "can_sign": not guard["why"], "plan": made, "was": current(store), "model": made["default"], "spent": spent,
             "estimate": estimate, "rates": basis["价"], "cap_micros": cap, "price": basis["计价"], "pages": c["pages"],
-            "suggest_cap": cap, "agreed": [i["attempt"] for i in again]}
+            "suggest_cap": (suggest := max(cap, tokens.needed_cap(spent, estimate) or 0)), "agreed": [i["attempt"] for i in again],
+            "batch": batches.on_sheet(made, estimate, spent, cap, suggest, guard["view"])}
 
 
 def accept_change(store: Any, token: str, **asked: Any) -> None:

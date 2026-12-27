@@ -75,7 +75,7 @@ class TestStagedBook(unittest.TestCase):
         for room in (1, 3):
             with mock.patch.object(book_app.BookStore, "_connect_sqlite", tight):
                 said = self.tell(*confirm, code=6)
-            self.assertIn("放书的那个盘满了", said)
+            self.assertIn("书所在的磁盘已满", said)
             self.assertIn(book_app._command("继续", self.book), said)
         self.tell(*confirm, code=7)
         sent = [r["attempt_id"] for r in self.received(ledger)]
@@ -107,11 +107,11 @@ class TestStagedBook(unittest.TestCase):
             time.sleep(0.05)
         working.kill()
         working.wait()
-        self.assertIn("没有停，但是现在没有窗口在办", self.tell("进度", self.book, code=0))
+        self.assertIn("没有停止，但现在没有在办理", self.tell("进度", self.book, code=0))
 
         # 照原来那条命令再敲：认得早确认过，接着读完页、定名，停在报价
         said = self.tell(*confirm, code=7)
-        self.assertIn("早就确认过，没有重复办", said)
+        self.assertIn("已经确认过，没有重复办理", said)
         sent = [r["order_id"] for r in self.received(ledger)]
         once = [o for o in sent if o.startswith(("seam_", "tr_", "ov", "nm")) and o != "tr_p7"]  # 第 7 页照规矩带毛病再派过一次
         self.assertEqual((len(once), sent.count("tr_p7")), (len(set(once)), 2))
@@ -127,21 +127,24 @@ class TestStagedBook(unittest.TestCase):
         self.assertEqual([r["order_id"] for r in self.received(ledger)], sent)
 
         # 命令行看的单子，工作台改了译名，两边都不再认旧码
-        # 有页没抄出来、还没选怎么办的，印出两条照抄就能用的命令
-        ways = [f.spoken_args(x) for x in self.tell("报价", self.book, code=0).splitlines() if "--缺页" in x and "book.py" in x]
-        self.assertEqual([w[w.index("--缺页") + 1] for w in ways], ["照做", "重读"])
-        old = self.printed_command(self.tell(*ways[0], code=0))
+        # 有页没抄出来的不必先选：照印出来的那条就能确认；要重读的另有一条，看的是另一张单子
+        said = self.tell("报价", self.book, code=0)
+        self.assertIn("第 7 页。照实标缺，成品里写明缺这几页", said)
+        again, = [f.spoken_args(x) for x in said.splitlines() if "--缺页" in x and "book.py" in x]
+        self.assertEqual((again[0], again[again.index("--缺页") + 1]), ("报价", "重读"))
+        self.assertIn("只重读这几页并补定名", self.tell(*again, code=0))
+        old = self.printed_command(said)
         self.assertTrue(self.desk.do({"action": "rename", "book": "小书", "names": [
             {"source": "Rowe", "translation": "老罗", "scope": "守灯人"}]})["changed"])
-        self.assertIn("对不上现在这张报价", self.tell(*old, code=5))
-        self.desk.do({"action": "accept_quote", "book": "小书", "token": old[old.index("--码") + 1], "gaps": "照做"})
+        self.assertIn("报价已经变化", self.tell(*old, code=5))
+        self.desk.do({"action": "accept_quote", "book": "小书", "token": old[old.index("--码") + 1]})
         while self.desk.still_working():
             time.sleep(0.05)
         self.assertEqual([j["code"] for j in self.desk.look("小书")["jobs"]], [5])
         self.assertEqual([r["order_id"] for r in self.received(ledger)], sent)
 
-        offer = self.desk.sheet("小书", {"gaps": "照做"})
-        confirm = self.printed_command(self.tell("报价", self.book, "--缺页", "照做", code=0))
+        offer = self.desk.sheet("小书", {})
+        confirm = self.printed_command(self.tell("报价", self.book, code=0))
         self.assertEqual(offer["token"], confirm[confirm.index("--码") + 1])
         self.tell(*confirm, code=0)
         self.check_the_web((self.book / "web" / "v0001" / "index.html").read_text(encoding="utf-8"))

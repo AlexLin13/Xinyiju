@@ -81,11 +81,11 @@ class TestTheGate(StagedBook):
         before = cm.current(self.store)
         for less in (125_000, 1_000):
             with self.assertRaises(book_app.Halt):
-                app.raise_cap(self.store, less)
+                app.may_raise(self.store, less)
+        app.may_raise(self.store, 900_000)
         self.assertEqual(cm.current(self.store), before)
-        app.raise_cap(self.store, 900_000)
-        self.assertEqual({**cm.current(self.store), "cap_micros": 0}, {**before, "cap_micros": 0})
-        self.disp.resume_book()
+        self.disp.resume_book(increase_budget_to_micros=900_000)
+        self.assertEqual((cm.current(self.store), self.store.get_book_meta()["budget_limit_micros"]), ({**before, "cap_micros": 900_000}, 900_000))
         self.read()
         self.assertEqual(front_desk.step(self.store), front_desk.WAIT_START)
 

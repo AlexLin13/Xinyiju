@@ -121,7 +121,7 @@ class Accounts(Guarded):
         self.grant(store, plans.make({"default": ANTHROPIC, "processes": {}}))
         self.signed_for(store, ANTHROPIC)
         seen = self.money(store)
-        self.assertEqual((seen["currencies"]["USD"]["total"], seen["currencies"]["USD"]["total_partial"], seen["partial_words"]), (["4", "4"], True, "不含没定价的 1 件，实际会更多"))
+        self.assertEqual((seen["currencies"]["USD"]["total"], seen["currencies"]["USD"]["total_partial"], seen["partial_words"]), (["4", "4"], True, "不含没有费率的 1 件，实际会更多"))
         self.assertIn(seen["partial_words"], seen["words"])
 
     def grant_plan(self, store, plan: dict) -> None:
@@ -137,8 +137,8 @@ class Accounts(Guarded):
                 self.one(disp)
                 seen, guard = app_ledger.account(store), mg.offer(store)["view"]
                 self.assertEqual((seen["money"]["currencies"]["USD"]["recorded"], guard["spent"]), (mg.text(want),) * 2)
-                self.assertEqual((seen["money"]["odd"], guard["odd"], seen["money"]["known"], "说不准" in seen["money"]["words"], "说不准" in guard["words"]), (odd, odd, not odd, bool(odd), bool(odd)))
-                self.assertEqual("说不准" in "".join(seen["words"]), bool(odd))  # 逐件折算那句也写明
+                self.assertEqual((seen["money"]["odd"], guard["odd"], seen["money"]["known"], "按能确定的最高数" in seen["money"]["words"], "按能确定的最高数" in guard["words"]), (odd, odd, not odd, bool(odd), bool(odd)))
+                self.assertEqual("不准确" in "".join(seen["words"]), bool(odd))  # 逐件折算那句也写明
                 if not odd:
                     self.assertEqual(tokens.dollars(seen["items"])["usd"], "0.0088")
 
@@ -149,7 +149,7 @@ class Accounts(Guarded):
         self.order(disp)
         self.assertIsNone(self.one(disp))
         stop = app_ledger.account(store, each=False)["stop"]
-        self.assertEqual((stop["kind"], stop["short_tokens"], stop["short_money"], "加上限没有用" in "".join(stop["needs"])), ("capacity", None, None, True))
+        self.assertEqual((stop["kind"], stop["short_tokens"], stop["short_money"], "提高上限没有用" in "".join(stop["needs"])), ("capacity", None, None, True))
 
 
 def hand_text(nano: int) -> str:

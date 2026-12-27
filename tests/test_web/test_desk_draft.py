@@ -75,7 +75,7 @@ class TestKept(DraftCase):
     def test_only_the_listed_fields_and_never_a_key(self) -> None:
         for name in ("token", "key", "confirm", "agreed", "reissue", "hold", "api_key"):
             self.no("不收", self.save, 0, {**A_BOOK, name: "x"})
-        self.no("像是一个 API 密钥", self.save, 0, {"title": "sk" + "-abcdefghij0123456789"})
+        self.no("像是一个 API 密钥", self.save, 0, {"title": "sk" + "-NOTREALabcdefghij0123456789"})
         for bad in ({"notes": "false"}, {"pages": 9}, {"plan": {"default": "a/b", "key": "x"}}, {"choices": {"U0001": "是"}}, {"caps": {"定名": 3}}, {}):
             self.no("样子不对", self.save, 0, bad)
         self.assertFalse((self.root / "设置" / desk_draft.FOLDER).exists())
@@ -161,7 +161,7 @@ class TestKept(DraftCase):
         self.assertIn("还没有重新确认", self.look()["stale"][0]["words"])
         self.assertEqual(self.save(5, {**A_BOOK, "plan": plan}, confirm=["plan"])["stale"], [])
         connections.remove(cid)
-        self.assertIn("不在这台电脑的连接表里", self.look()["stale"][0]["words"])
+        self.assertIn("不在本机的连接里", self.look()["stale"][0]["words"])
         self.assertEqual(self.look()["fields"]["plan"]["raw"], plan)  # 原来选的照样摆着，不悄悄换成默认
 
 
@@ -194,7 +194,7 @@ class TestSigning(DraftCase):
         self.no("在别处改过", self.sign)
         self.no("在别处改过", self.sign, draft_rev=0)
         for more, name in (({"pages": "1-112"}, "办哪些页"), ({"notes": True}, "AI 注"), ({"title": ""}, "中文书名"), ({"cap": "1500001"}, "累计上限"), ({"money": {"on": True, "cap": "30"}}, "金额上限、金额保护")):
-            self.no(f"对不上：{name}。", self.sign, draft_rev=1, **more)
+            self.no(f"和保存的草稿不同：{name}。", self.sign, draft_rev=1, **more)
         self.assertEqual(len(self.started), 2)
         self.sign(draft_rev=1)
         self.assertEqual(len(self.started), 3)
@@ -211,7 +211,7 @@ class TestSigning(DraftCase):
         field = self.look()["fields"]["plan"]
         self.assertEqual((field["raw"], field["value"]["cache"], field["bad"]), (plan, "on", ""))
         for other in ({**plan, "cache": "off"}, {k: v for k, v in plan.items() if k != "cache"}):
-            self.no("对不上：服务和模型。", self.sign, draft_rev=1, plan=other)
+            self.no("和保存的草稿不同：服务和模型。", self.sign, draft_rev=1, plan=other)
         self.assertEqual(self.started, [])
         self.sign(draft_rev=1, plan=plan)
         self.assertEqual(len(self.started), 1)
@@ -229,13 +229,13 @@ class TestSigning(DraftCase):
         with self.assertRaisesRegex(ValueError, "已经有"), mock.patch.object(self, "started", mock.Mock(append=mock.Mock(side_effect=ValueError("书架上已经有“旧书”")))):
             self.sign(draft_rev=1, folder="旧书")
         self.assertEqual((self.look()["rev"], self.look()["fields"]["pages"]["raw"]), (1, "9-104"))
-        self.no("对不上：办哪些页", self.sign, draft_rev=1, folder="旧书", pages="1-3")
+        self.no("和保存的草稿不同：办哪些页", self.sign, draft_rev=1, folder="旧书", pages="1-3")
         self.sign(draft_rev=1, folder="旧书")  # 命令起了、没有办成：记号在，那本旧书照样不算
         self.assertEqual(self.look()["fields"]["pages"]["raw"], "9-104")
 
     def test_nothing_unreadable_is_signed(self) -> None:
         self.save(0, {**A_BOOK, "folder": "新书", "pages": "9-"})
-        self.no("对不上", self.sign, draft_rev=1, pages="9-")
+        self.no("和保存的草稿不同", self.sign, draft_rev=1, pages="9-")
         self.save(1, {**A_BOOK, "folder": "新书", "money_on": False, "money_cap": "乱写"})
         self.sign(draft_rev=2, money={"on": False, "cap": ""})  # 没开金额保护，格子里剩的不算
         with mock.patch.object(storage.os, "replace", side_effect=OSError(28, "盘满了")):

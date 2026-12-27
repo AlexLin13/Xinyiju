@@ -1,4 +1,5 @@
-/* 修订：对照原页改译文、改注、改名，拆并挪补删；请模型检查一处（先看报价再发）；建议、相关改动。 */
+/* 修订：对照原页改译文、改注、改名，拆并挪补删；请模型检查一处（先看报价再发）；建议、相关改动。
+   这一页签收起了，页上点不到；别处还用着这里的 idle、settle、marked。 */
 import { $, acts, at, askSend, button, capCheck, cell, choose, doHere, el, fail, field, fold, hint, hooks, list, look as lookRaw, learnSpots, amt, amtText, oops, p, panel, perOf, popup, readUrl, scan,
   showPage, still, sums, sure, table, tabName, talk as talkRaw, tell, thisBook, tick, touched, typing, unitOf, wrong, here } from "./workbench_base.js";
 import { edition, figureRow, goodWords } from "./workbench_book.js";
@@ -36,7 +37,7 @@ export const settle = async (ask) => {
   if (got.asks) return await sure(`还没有保存，请先确认。照这样改：\n\n${got.asks.map((x) => `· ${x}`).join("\n")}`, "确认修改") ? settle({ ...ask, confirm: got.confirm }) : null;
   if (got.outdated || got.guarded) { oops(got.said); return got; }
   tell(got.same ? "和现在的内容相同，没有改动。" : [...got.done.said, ...got.done.hints, got.making ? "正在更新阅读版。" : got.behind ? "已保存，阅读版尚未更新；改完以后点“更新阅读版”。" : "",
-    got.ripple ? `有 ${got.ripple} 段可能需要跟着改，列在“${PART_NAMES["牵连"]}”里。` : ""].filter(Boolean).join("\n"), true);
+    got.ripple ? `有 ${got.ripple} 段可能需要跟着改，在阅读页点开那一段会写明为什么。` : ""].filter(Boolean).join("\n"), true);
   at.last = "";
   hooks.refresh(true);
   return { ...got, ok: true };

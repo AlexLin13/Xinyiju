@@ -174,7 +174,7 @@ class TestReaderRenames(NamesCase):
         self.opened()
         e_state.seal_draft(self.store, read_snapshot(self.store)["snapshot_version_id"])
         e_store.begin_web_request(self.store, snapshot_version_id=e_state.sealed_version(self.store), input_digest="0" * 64)
-        with self.assertRaisesRegex(ValueError, "改书"):
+        with self.assertRaisesRegex(ValueError, "用“改这一段”"):
             quote.set_names(self.store, title="别的名")
 
 

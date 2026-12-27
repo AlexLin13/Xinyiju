@@ -41,7 +41,7 @@ def text_of(sid: str) -> str:
 
 
 def rewrite(page: Page, sid: str, old: str, new: str) -> None:
-    """点那一段、改字、看差异；停在“就这样改”前面。"""
+    """点那一段、改字、看差异；停在“保存修改”前面。"""
     page.run(f"{text_of(sid)}.scrollIntoView({{block: 'center'}}); {text_of(sid)}.click(); document.querySelector('#tab-edit').click()")
     page.wait(f"document.querySelector('#side textarea')?.value.includes('{old}')")
     page.run("(() => { const a = document.querySelector('#side textarea'); a.value = a.value.replace('%s', '%s'); "
@@ -60,7 +60,7 @@ class TestTextFirst(TextCase):
         page.size(1000, 420)
         page.wait("document.querySelector('.owed li')")
         owed = page.run("document.querySelector('.owed').textContent")
-        for words in ("先读的一版", "AI 注还没开始", "导读还没写", "补齐以后会在顶上告诉你"):
+        for words in ("先读的一版", "AI 注还没开始", "导读还没写", "补齐以后顶部会有提示"):
             self.assertIn(words, owed)
         self.assertEqual(page.run("document.querySelectorAll('.ai-note, .guide, .ways, .scope').length"), 0)
         self.assertIn("本书由 AI 翻译，建议联网查证", page.run("document.querySelector('.notice').textContent"))
@@ -103,16 +103,16 @@ class TestTextFirst(TextCase):
         page = browser.read(**base)
         page.run(f"{text_of(sid)}.click(); document.querySelector('#tab-edit').click()")
         page.wait("document.querySelector('#side textarea')")
-        self.assertIn("先存成草稿", page.run("document.querySelector('#side .box.risk').textContent"))
+        self.assertIn("保存为草稿", page.run("document.querySelector('#side .box.risk').textContent"))
         self.assertFalse(page.run("Boolean(document.querySelector('#preview'))"))
         page.run("""(() => { const a = document.querySelector('#side textarea'); a.value += '草稿里的字'; a.dispatchEvent(new Event('input'));
-            [...document.querySelectorAll('#side button')].find((b) => b.textContent === '先存成草稿').click(); })()""")
-        page.wait("document.querySelector('#edit-said')?.textContent.includes('存成草稿了')")
+            [...document.querySelectorAll('#side button')].find((b) => b.textContent === '保存为草稿').click(); })()""")
+        page.wait("document.querySelector('#edit-said')?.textContent.includes('草稿已保存')")
         page = browser.read(**base)  # 关掉再开也在
         page.run(f"{text_of(sid)}.click(); document.querySelector('#tab-edit').click()")
         page.wait("document.querySelector('#side textarea')?.value.endsWith('草稿里的字')")
-        page.run("[...document.querySelectorAll('#side button')].find((b) => b.textContent === '丢掉草稿').click()")
-        page.wait("document.querySelector('#edit-said')?.textContent.includes('丢掉了') && !document.querySelector('#side textarea').value.includes('草稿里的字')")
+        page.run("[...document.querySelectorAll('#side button')].find((b) => b.textContent === '丢弃草稿').click()")
+        page.wait("document.querySelector('#edit-said')?.textContent.includes('草稿已丢弃') && !document.querySelector('#side textarea').value.includes('草稿里的字')")
         self.assertEqual(self.ledger(), before)
         self.assertEqual(page.troubles, [])
 
@@ -185,23 +185,7 @@ class TestWhileReading(ReviseBook):
         self.assertTrue(page.run("document.activeElement.matches('a.ref.ai')"))
         page.run("document.querySelector('.ai-note .back-link').click()")
         page.wait("document.activeElement.matches('.ref.ai') || document.activeElement.matches('.seg')")
-        self.assertEqual((page.run("document.querySelector('#older').hidden"), page.troubles), (True, []))
-
-    def test_an_older_layout_is_not_pushed_but_can_be_made_over(self) -> None:
-        """程序换了排版：打开旧版不催；在目录里点一下，照现在的另出一版，还停在原处，旧的一版留着。"""
-        with mock.patch.multiple(e_publish, WEB_FORMAT=7, _OLDER_FORMATS=(5, 6)):
-            page = self.browser.read(**self.base)
-            page.size(1000, 420)
-            page.run(CALM)
-            self.assertTrue(page.run("document.querySelector('#banner').hidden"))
-            page.run("document.querySelector('[data-open=toc]').click()")
-            page.wait("!document.querySelector('#older').hidden")
-            page.run("document.querySelector('#restyle').click()")
-            page.wait("location.search.includes('v=v0002')", 30)
-            page.run(CALM)
-            self.assertTrue(page.run("document.querySelector('#older').hidden"))
-        self.assertEqual((page.troubles, self.sent_since()), ([], []))
-        self.assertEqual(sorted(p.name for p in (Path(self.store.book_dir) / "web").iterdir() if p.is_dir()), ["v0001", "v0002"])
+        self.assertEqual(page.troubles, [])
 
     def test_deleting_a_note_number_asks_first(self) -> None:
         sid = next(s["segment_id"] for s in self.now.snapshot["segments"] if "[[注:" in s["text"] and s["role"] == "正文")
@@ -238,13 +222,16 @@ class TestWhileReading(ReviseBook):
         page.run("document.querySelector('[data-open=take]').click()")
         page.wait("document.querySelector('#take-it')")
         sheet = page.run("document.querySelector('#take-body').textContent")
-        for words in ("一个网页（建议）", "完整压缩包", "现成整夹", "整张原页", "不能当作匿名的"):
+        for words in ("纯中文", "中文加整页扫描", "中文加原文", "EPUB", "HTML", "不能当作匿名的"):
             self.assertIn(words, sheet)
         with mock.patch.object(takeaway, "pick", lambda *a, **k: out):  # 选文件夹的窗口不真开
             page.run("document.querySelector('#take-it').click()")
+            page.wait("document.querySelector('#take-go')", 30)
+            self.assertEqual(list(out.iterdir()), [])  # 看清名字和地方以前不写
+            page.run("document.querySelector('#take-go').click()")
             page.wait("document.querySelector('.taken')", 30)
         made = list(out.iterdir())
-        self.assertEqual([p.suffix for p in made], [".html"])
+        self.assertEqual([p.suffix for p in made], [".epub"])
         self.assertIn(made[0].name, page.run("document.querySelector('.taken').textContent"))
         self.assertEqual(self.sent_since(), [])
         self.assertEqual(page.troubles, [])
@@ -269,7 +256,7 @@ class TestWhileReading(ReviseBook):
             r_edit.edit(self.store, item, confirm=asked.token)
         self.assertEqual(self.make().web_version, "v0002")
         page = self.browser.read(**self.base, v="v0002")
-        page.wait("document.querySelector('#banner').textContent.includes('没有替你跳')")
+        page.wait("document.querySelector('#banner').textContent.includes('没有跳转')")
         self.assertEqual(page.run("scrollY"), 0)
         self.assertEqual(kept(), spot)
         words = page.run("[...document.querySelectorAll('#banner button')].map((b) => b.textContent)")

@@ -16,12 +16,13 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import make_temp_dir, rmtree_safe
-from tests.x_deepseek import FAKE_KEY
-from tests import old_link
+from tests import api_wires as w
+from tests.api_wires import FAKE_KEY
 from xinyiju import app_connect, book_app, credentials, deepseek, native_windows, workbench
 from xinyiju.credentials import KeyProblem, Secret
+from xinyiju.storage import BookStore
 
-OTHER_KEY = "sk" + "-" + "b" * 30
+OTHER_KEY = "sk" + "-NOTREAL" + "b" * 30
 
 
 def docx(path: Path, *paragraphs: list[str], extra: dict[str, str] | None = None, head: str = "") -> Path:
@@ -108,15 +109,15 @@ class Keys(KeysCase):
 
     def test_word_gives_up_exactly_one_key(self) -> None:
         good = docx(self.root / "甲.docx", ["我的钥匙："], [FAKE_KEY[:7], FAKE_KEY[7:20], FAKE_KEY[20:]], [f"再写一遍 {FAKE_KEY}。"],
-                    extra={"word/vbaProject.bin": "x", "word/embeddings/a.txt": "sk" + "-" + "c" * 30})
+                    extra={"word/vbaProject.bin": "x", "word/embeddings/a.txt": "sk" + "-NOTREAL" + "c" * 30})
         self.assertEqual(credentials.from_docx(good).reveal(), FAKE_KEY)
-        second = "sk" + "-" + "d" * 30
+        second = "sk" + "-NOTREAL" + "d" * 30
         bomb = '<!DOCTYPE x [<!ENTITY a "aa">]>'
         (self.root / "假.docx").write_bytes(b"not a zip")
         (self.root / "乙.doc").write_bytes(b"")
         for path, words in ((docx(self.root / "没有.docx", ["没写"]), "没有找到"), (docx(self.root / "两把.docx", [FAKE_KEY], [second]), "不止一把"),
-                            (docx(self.root / "弹.docx", [FAKE_KEY], head=bomb), "不寻常"), (self.root / "假.docx", "读不出来"),
-                            (self.root / "乙.doc", "只认"), (self.root / "无.docx", "读不出来")):
+                            (docx(self.root / "弹.docx", [FAKE_KEY], head=bomb), "格式不能识别"), (self.root / "假.docx", "读不出来"),
+                            (self.root / "乙.doc", "只支持"), (self.root / "无.docx", "读不出来")):
             with self.subTest(path.name), self.assertRaisesRegex(KeyProblem, words) as caught:
                 credentials.from_docx(path)
             self.assertNotIn(FAKE_KEY[3:10], str(caught.exception))
@@ -191,7 +192,7 @@ class AtTheDesk(KeysCase):
         release = threading.Event()
         with mock.patch.object(native_windows, "ask_child", lambda kind, *who: release.wait(5) and {"kept": ""}):
             self.desk.do({"action": "fill_key", "connection": "deepseek"})
-            with self.assertRaisesRegex(workbench.Refused, "已经开着一个小窗"):
+            with self.assertRaisesRegex(workbench.Refused, "已经打开了一个窗口"):
                 self.desk.do({"action": "pick_source"})
             self.assertTrue(self.look()["window"]["open"])  # 窗开着，别的请求照办
             release.set()
@@ -273,7 +274,6 @@ class AtTheDesk(KeysCase):
         self.assertEqual(json.loads(inner.getvalue()), {"path": "pdf"})
 
     def test_status_queries_never_read_saved_key_and_authorized_send_reads_on_demand(self) -> None:
-        from tests.x_deepseek import FakeWire, reply
         from xinyiju.connector import ConnectorRequest
         from xinyiju.registry import PROCESS_REGISTRY, WorkUnit
 
@@ -314,10 +314,16 @@ class AtTheDesk(KeysCase):
             self.assertEqual(calls, [])
 
             # 4. 仅在授权真连接发件确有需要时按规定读取一次
-            wire = FakeWire(reply({"segments": []}))
-            conn = old_link.DeepSeekConnector(key=lambda: credentials.find("deepseek"), transport=wire)
+            wire = w.ApiWire(w.deepseek('{"segments": []}'))
+            fact = w.fact("deepseek")
+            conn = w.connector(wire, {w.ref(fact): fact})
+            conn._key = lambda f: credentials.find(credentials.slot(f["connection"], f["base"]))  # 照产品那样向本机取
+            store = BookStore.create_book(self.root / "书", book_id="b", title="t", selected_connector_name="api",
+                                          selected_model=w.ref(fact), budget_limit_micros=10_000_000)
+            self.addCleanup(store.close)
+            conn.bind_book(store)
             req = ConnectorRequest(
-                attempt_id="att_1", round_no=11, order_id="tl_1", connector_name="deepseek", model_name="deepseek-flash",
+                attempt_id="att_1", round_no=11, order_id="tl_1", connector_name="api", model_name=w.ref(fact),
                 process_name="translate", attempt_reason="initial", units=[WorkUnit("U1", {"source_text": "Hi."})],
                 format_instructions=PROCESS_REGISTRY.build_format_instructions("translate"), step_no=1, step_context={},
                 include_required_markers=False)

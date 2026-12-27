@@ -60,9 +60,9 @@ def route(desk: Any, path: str, query: dict[str, str]) -> Reply | None:
         try:
             data = e_store.read_web_file(store, record, wanted)  # 先读的正文没抄整页原图，从书内原件取
         except OSError as exc:
-            raise _no(f"网页 {record['web_version']} 的文件不见了，打不开。") from exc
+            raise _no(f"网页 {record['web_version']} 的文件找不到了，不能打开。") from exc
         except e_store.WebStoreError as exc:
-            raise _no(f"网页 {record['web_version']} 的文件和发布时记下的不一样，这里不拿它给你读。") from exc
+            raise _no(f"网页 {record['web_version']} 的文件和发布时的记录不同，不能打开。") from exc
     return HTTPStatus.OK, data, "image/png" if path == "/read/file" else "text/html; charset=utf-8"
 
 
@@ -73,7 +73,7 @@ def _no(words: str) -> workbench.Refused:
 def _folder(desk: Any, name: Any, book_id: Any) -> Path:
     """书名和书号都要有、要对得上，换了一本书不办。"""
     if not isinstance(name, str) or not isinstance(book_id, str) or not book_id:
-        raise workbench.Refused("要说清是哪一本书，请回书架重新打开。")
+        raise workbench.Refused("没有指明是哪一本书，请回书架重新打开。")
     return desk.shelf.book(name, book_id)
 
 
@@ -113,7 +113,7 @@ def _load() -> tuple[dict[str, Any], str]:
     except FileNotFoundError:
         return empty, ""
     except (OSError, ValueError, KeyError, TypeError):
-        return empty, f"记着读到哪里和排版的那个文件（{_FILE}）读不出来，这回照没有记过处理，书不受影响。"
+        return empty, f"保存阅读位置和排版的文件（{_FILE}）读不出来，这次按没有记录处理，书不受影响。"
     return {"prefs": data.get("prefs"), "books": books}, ""
 
 
@@ -132,7 +132,7 @@ def _keep(change: Callable[[dict[str, Any]], None]) -> str:
                 json.dump(data, out, ensure_ascii=False)
             os.replace(temp, home / _FILE)
         except OSError:
-            return "读到哪里和排版这回没有记下来（那个文件写不进），读书不受影响。"
+            return "阅读位置和排版没有保存（文件不能写入），不影响阅读。"
         return notice
 
 
@@ -185,15 +185,15 @@ def place(segment: str, old: dict[str, Any], new: dict[str, Any], lineage: dict[
     def among(kind: str, found: list[str], why: str) -> dict[str, Any]:
         """一处对着几处：只有一处有读到的那几个字，才算认出来。"""
         if len(found) == 1:
-            return to(kind, found[0], f"{why}，带你到对着的那一处。")
+            return to(kind, found[0], f"{why}，已跳到对应的位置。")
         if holds is not None and len(hits := [s for s in found if holds(s)]) == 1:
-            return to(kind, hits[0], f"{why}，照你读到的那几个字，带你到其中那一处。")
-        return {**to(kind, None, f"{why}，说不准你读到的是哪一处，没有替你跳。"),
+            return to(kind, hits[0], f"{why}，已按上次读到的文字跳到对应的位置。")
+        return {**to(kind, None, f"{why}，不能确定上次读到的位置，没有跳转。"),
                 "choices": [{"segment": s, "side": f"其中第 {n} 处"} for n, s in enumerate(found[:6], start=1)]}
 
     there = new["version"]
     if segment not in old["stamps"]:
-        return to("missing", None, f"{old['version']} 里本来就没有这一段，没法照它找。")
+        return to("missing", None, f"{old['version']} 里没有这一段，不能据此查找。")
     if segment in new["stamps"]:
         if new["stamps"][segment] == old["stamps"][segment]:
             return to("same", segment, "")
@@ -215,9 +215,9 @@ def place(segment: str, old: dict[str, Any], new: dict[str, Any], lineage: dict[
         near = [(next((s for s in side if s in new["stamps"]), None), words) for side, words in (
             (reversed(old["order"][:at]), "它前面最近的一段"), (old["order"][at + 1:], "它后面最近的一段"))]
         if any(s for s, _ in near):
-            return {**to("removed", None, f"{there} 里没有这一段了，没有替你跳。"),
+            return {**to("removed", None, f"{there} 里没有这一段了，没有跳转。"),
                     "choices": [{"segment": s, "side": words} for s, words in near if s]}
-    return to("missing", None, f"{there} 里找不到这一段，也说不出它挪到了哪里。")
+    return to("missing", None, f"{there} 里找不到这一段，也不能确定移到了哪里。")
 
 
 def _facts(store: Any, record: dict[str, Any]) -> dict[str, Any]:
@@ -255,11 +255,11 @@ def find_place(store: Any, version: Any, segment: Any, from_version: Any = None,
 def outline(store: Any, version: Any) -> dict[str, Any]:
     """这一版的目录分几层。整段是题名的，字以页面上那一版的为准；段首兼着题名的、章号章名并成一条的，用这里给的字。
 
-    照新排版出的，用它自己钉下的那一份；从前出的旧版，文件不动，在程序里照同一套办法另排一遍给人看。
+    用这一版自己钉下的那一份；没有存依据的，照同一套办法另排一遍。
     """
     record = _record(store, version)
     saved, snapshot, states = r_state.basis_of(store, record["production_id"]), read_snapshot(store, record["snapshot_version_id"]), record["segments"]
-    if saved is not None and e_publish.format_of(saved["basis"]) >= contents.SINCE:
+    if saved is not None:
         rows = saved["basis"]["目录"]
     else:
         rows = contents.rows_of(store, snapshot, states, frozenset(saved["aside"] if saved else ()), saved["title"] if saved else commission.book_title(store))

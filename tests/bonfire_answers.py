@@ -60,7 +60,6 @@ class TideMill:
     pdf: bytes
     pdf_sha256: str
     name: str = field(init=False)
-    only_resume: bool = False
 
     def __post_init__(self) -> None:
         self.name = self.data["名称"]

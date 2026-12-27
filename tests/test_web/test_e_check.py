@@ -139,7 +139,7 @@ class TestLeftUntranslated(WebCase):
         progress["p3"] = {**progress["p3"], **dict.fromkeys(("transcribe_state", "page_content_kind", "proofread_state"), "没委托")}
         self.given = {"title": TITLE, "figure_modes": self.figure_modes, "page_config": SMALL, "aside": frozenset(self.ASIDE)}
         shutil.rmtree(self.folder)
-        for name, data in build_web(self.book.store, self.snapshot, self.states, **self.given).items():
+        for name, data in build_web(self.book.store, self.snapshot, self.states, **self.given, **self.book.laid()).items():
             path = self.folder / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
@@ -184,7 +184,7 @@ class TestLeftUntranslated(WebCase):
         self.given["aside"] = frozenset(self.ASIDE[:-1])
         self.assertTrue(any("U0014" in p and p.startswith("K2 ") for p in self.problems()))
         with self.assertRaisesRegex(WebBuildError, "U0014"):
-            build_web(self.book.store, self.snapshot, self.states, **self.given)
+            build_web(self.book.store, self.snapshot, self.states, **self.given, **self.book.laid())
 
 
 class TestTheGeneratorAgrees(WebCase):
@@ -193,7 +193,7 @@ class TestTheGeneratorAgrees(WebCase):
     def check_generated(self, *, title: str = TITLE) -> str:
         shutil.rmtree(self.folder)
         given = {"title": title, "figure_modes": self.figure_modes, "page_config": SMALL}
-        for name, data in build_web(self.book.store, self.snapshot, self.states, **given).items():
+        for name, data in build_web(self.book.store, self.snapshot, self.states, **given, **self.book.laid()).items():
             path = self.folder / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)

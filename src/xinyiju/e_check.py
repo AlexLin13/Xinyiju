@@ -5,13 +5,13 @@
 
 照委托不译的部分，原文收在正文之后、原注之前的 section.aside 里，哪些段归这里由调用的人点名。
 AI 注（K19）和导读（K20）：该有哪几条、挂在哪个字后面、书末照实写什么，都从库里现在采用的成果自己算，
-不听拼网页的那一方说；没做这道工艺的老书，照旧一条也不许有。
+不听拼网页的那一方说；没做这道工艺的书，照旧一条也不许有。
 
 核对范围有两种，由制作的一方声明，这里照声明另算一遍：
 - 完整：选了的 AI 注、导读都得有了交代，留下的一条不少。
 - 正文：注和导读一条也不许有，卷首、书末写明缺哪几样；附项其实早办齐了的，声明不认（K22），不许退称先读版蒙混过去。
 正文、原注、图、四类挂账、目录两种范围一样核，少一段就不过。目录从 e_state.outline 取事实，怎样套层自己另排。
-从 TITLED 那一号格式起，书名可以不进目录、章号和章名可以并成一条，卷首另写原书名和作者。哪几条并了、哪一条没列，从网页上看出来，
+书名可以不进目录、章号和章名可以并成一条，卷首另写原书名和作者。哪几条并了、哪一条没列，从网页上看出来，
 再在这里另核凭据够不够：紧挨着印的两个题名，前一个只是个章号，后一个照印的样子站得住是名字；没列的就是书名，印了几遍都算，
 底下没有自己的正文，接着就起章。凭据不够的照少了一条算。
 先读版没有另抄整页原图的，文件夹里不许冒出页图，图和校验值照书内原件核。
@@ -51,8 +51,6 @@ NOTICE_SAMPLE = "。这是样书，译文是模拟的，不是真译稿"  # 用�
 UNTRANSLATED = "这一段没有译成"
 LOOSE_TEXT = "待定位：这一段的译文后来改过，原来挂的地方定不准了，暂放在段末。"
 NOT_YET_TEXT = "还没有办齐，不在这一份里"
-LAYERED = 5  # 从这一号网页格式起，目录套层，卷首有两处捷径
-TITLED = 6   # 从这一号起，目录可以并章号章名、不列书名，卷首写原书名、作者，有导读和 AI 注的另有入口
 # 只是个章号的题名长什么样：第几章、卷几、Chapter IV、光一个数
 _NUMERALS = "[0-9]+|[〇零一二两三四五六七八九十百]+|[ivxlc]+|" + "|".join(
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty "
@@ -71,7 +69,7 @@ _VOLUME_RE = re.compile(r"[卷部篇编辑册幕]|\b(?:part|book|volume|act)\b")
 # 一看就自成一篇的：带不带编号、带不带谁写的都算
 _SEPARATE_RE = re.compile(r"^附录|^致读者|^跋$|后记$|提要$|(?:^|[版自译])序$|^作者的话$")
 _SEPARATE_ABROAD_RE = re.compile(r"^(?:appendix|preface|foreword)(?![-\w])|^to the reader$|(?<![-\w])(?:afterword|postscript)$")
-_ABOUT_TITLED = "书名和作者|版次|原件|译了哪些|没译成|没抄出来|没对校|没校完|看不清|没有着落|空白和略过|读者改定|校对和通读|AI 注|导读|没做的|来处".split("|")
+_ABOUT_TITLED = "书名和作者|版次|原件|译了哪些|没译成|没抄出来|没对校|没校完|看不清|没有着落|空白和略过|定名|读者改定|校对和通读|AI 注|导读|没做的|来处".split("|")
 NOT_DONE_TEXT = "没有做通读，没有 AI 注，没有导读"
 _PROOFREAD_DONE = ("没发现疑问", "有疑问", "复看后仍拿不准")
 _NOT_ASKED = "没委托"  # 读者没有委托办的页：写明就行，不算没对校
@@ -231,17 +229,15 @@ def web_problems(
     page_config: PageImageConfig = DEFAULT_PAGE_IMAGE_CONFIG,
     recheck_pages: bool = True,
     aside: frozenset[str] = frozenset(),
-    web_format: float = 0,
     scope: str = "完整",
     pages_copied: bool = True,
 ) -> list[str]:
     """打开写好的这一版网页逐项核，交回全部错处；空清单即过。只读，不改任何文件。
 
     recheck_pages 为假时不从原文件重核页图（K1），给不考出图的测试，和不带整页原图的先读版用。
-    web_format、scope、pages_copied 是制作的一方声明的：哪一号格式，先读的正文还是完整的，整页原图抄没抄进来。
+    scope、pages_copied 是制作的一方声明的：先读的正文还是完整的，整页原图抄没抄进来。
     """
-    return _Check(store, Path(folder), snapshot, states, title, figure_modes, page_config, aside,
-                  web_format >= LAYERED, scope, pages_copied, web_format >= TITLED).run(recheck_pages)
+    return _Check(store, Path(folder), snapshot, states, title, figure_modes, page_config, aside, scope, pages_copied).run(recheck_pages)
 
 
 def check_web(
@@ -255,7 +251,6 @@ def check_web(
     page_config: PageImageConfig = DEFAULT_PAGE_IMAGE_CONFIG,
     recheck_pages: bool = True,
     aside: frozenset[str] = frozenset(),
-    web_format: float = 0,
     scope: str = "完整",
     pages_copied: bool = True,
 ) -> None:
@@ -263,7 +258,7 @@ def check_web(
     problems = web_problems(
         store, folder, snapshot, states,
         title=title, figure_modes=figure_modes, page_config=page_config, recheck_pages=recheck_pages, aside=aside,
-        web_format=web_format, scope=scope, pages_copied=pages_copied,
+        scope=scope, pages_copied=pages_copied,
     )
     if problems:
         raise WebCheckError(problems)
@@ -416,10 +411,9 @@ class _Check:
     def __init__(
         self, store: Any, folder: Path, snapshot: dict[str, Any], states: dict[str, dict[str, Any]],
         title: str, figure_modes: dict[str, str], config: PageImageConfig, aside: frozenset[str],
-        layered: bool = False, scope: str = "完整", pages_copied: bool = True, titled: bool = False,
+        scope: str = "完整", pages_copied: bool = True,
     ) -> None:
-        self.titled = titled
-        self.layered, self.scope, self.pages_copied = layered, scope, pages_copied
+        self.scope, self.pages_copied = scope, pages_copied
         self.aside_ids = aside
         self.store, self.folder, self.snapshot, self.states = store, folder, snapshot, states
         self.title, self.figure_modes, self.config = title, figure_modes, config
@@ -583,9 +577,9 @@ class _Check:
         self.guide: dict[str, Any] | None = None
         self.loose: set[str] = set()  # 挂不住的几条
         asked = self._kept("commission").get("book", {}).get("choices", {})
-        self.asked = asked if "AI 注" in asked else None  # 空的是没做这道工艺的老书
+        self.asked = asked if "AI 注" in asked else None  # 空的是没做这道工艺的书
         self.not_yet = [k for k in ("AI 注", "导读") if self.asked and self.asked[k]] if self.scope == "正文" else []
-        if self.scope not in ("正文", "完整") or (self.scope == "正文" and not (self.layered and self.not_yet)):
+        if self.scope not in ("正文", "完整") or (self.scope == "正文" and not self.not_yet):
             self._say("K2", f"声明的范围“{self.scope}”这本书用不上")
         if self.asked is None or self.scope == "正文":
             return
@@ -615,9 +609,9 @@ class _Check:
             self.ai_at.setdefault(note["segment_id"], []).append((offset, words, note_id))
 
     def _came_loose(self, note: dict[str, Any]) -> bool:
-        """落注时那几个字正好一处，这一版的译文里却不是一处了。写明没有落点的、挂在表上的，本来就在段末，不算。从前各号没有这回事。"""
+        """落注时那几个字正好一处，这一版的译文里却不是一处了。写明没有落点的、挂在表上的，本来就在段末，不算。"""
         now, then = self.states[note["segment_id"]].get("translation_version_id"), note["translation_version_id"]
-        if not self.layered or not note["quote"] or not now or now == then or self.segs[note["segment_id"]]["role"] == "表":
+        if not note["quote"] or not now or now == then or self.segs[note["segment_id"]]["role"] == "表":
             return False
         was = self.store.get_artifact_by_version_id(then) if then else None
         count = lambda text: len(text.split(note["quote"])) - 1  # noqa: E731
@@ -881,7 +875,7 @@ class _Check:
             self._say("K6", f"meta 应为 {_METAS}，实际 {metas}")
         front = self._area("header.front")
         if front is not None:
-            self._k6_kids(front, ["h1", *(kind for kind, _ in self._bylines()), "p.notice", *(["p.scope"] * bool(self.not_yet) + ["p.ways"] if self.layered else [])])
+            self._k6_kids(front, ["h1", *(kind for kind, _ in self._bylines()), "p.notice", *["p.scope"] * bool(self.not_yet), "p.ways"])
         has_empty_pages = any(self._empty_kind(p) for p in self.page_no)
         want = ["header.front"] + ["section.guide"] * bool(self.guide and self.guide["paragraphs"]) + ["nav.toc"] * bool(self._toc_segs()) + ["main.book"]
         want += ["section.aside"] * bool(self.asides)
@@ -918,10 +912,8 @@ class _Check:
             self._say("K6", f"多出约定里没有的 <{kind}>（{self._near(node)}）")
             return
         attrs, kids, has_text = rule
-        if kind in ("main.book", "section.about") and not self.layered:  # 从前各号没有卷首的捷径，也就没有落脚的 id
-            attrs = attrs - {"id"}
-        if kind == "section.ai-notes" and not self.titled or kind == "div.guide-text" and not (self.titled and node is self._first_guide()):
-            attrs = attrs - {"id"}  # 卷首另给入口的那一号起才有落脚的 id
+        if kind == "div.guide-text" and node is not self._first_guide():
+            attrs = attrs - {"id"}  # 落脚的 id 只在导读头一段上
         have = set(node.attrs)
         if kind == "li" and node.parent.up("section.about"):
             have -= {"data-seg"}
@@ -974,9 +966,9 @@ class _Check:
                             f"实际 {'、'.join(got) or '空'}")
 
     def _text_kind(self, sid: str) -> str:
-        """就位文字该用哪种框。整段就是题名的才排成标题；段首兼着题名的，整段是正文。从前各号标题段一律排成标题。"""
+        """就位文字该用哪种框。整段就是题名的才排成标题；段首兼着题名的，整段是正文。"""
         role = self.segs[sid]["role"]
-        if role == "标题" and self.layered and any(n["segment_id"] == sid and not n["whole"] for n in self._outline()):
+        if role == "标题" and any(n["segment_id"] == sid and not n["whole"] for n in self._outline()):
             return "div.text"
         return {"标题": "h2.text", "表": "div.text table"}.get(role, "div.text")
 
@@ -1296,8 +1288,8 @@ class _Check:
     # --- K15 开头和目录 ---
 
     def _toc_segs(self) -> list[dict[str, Any]]:
-        """进目录的标题段；文字删空了的不进。段首兼着题名的正文段，从 LAYERED 那一号格式起也进。"""
-        inside = {n["segment_id"] for n in self._outline()} if self.layered else set()
+        """进目录的标题段；文字删空了的不进。段首兼着题名的正文段也进。"""
+        inside = {n["segment_id"] for n in self._outline()}
         return [s for s in self.mains if (s["role"] == "标题" or s["segment_id"] in inside) and self.states[s["segment_id"]]["state"] != "无文字"]
 
     def _outline(self) -> list[dict[str, Any]]:
@@ -1307,7 +1299,7 @@ class _Check:
 
     def _toc_words(self, sid: str) -> str:
         """目录里写什么：整段是题名的写就位的字；段首兼题名的只写那一截，中文还没定的写原文。"""
-        node = next((n for n in self._outline() if n["segment_id"] == sid), None) if self.layered else None
+        node = next((n for n in self._outline() if n["segment_id"] == sid), None)
         if node is not None and not node["whole"]:
             return node["text"] or node["source_text"]
         return "".join(_shown(t) for t in self._tokens(self.place_text[sid], linked=True) if t[0] in ("字", "缺"))
@@ -1317,8 +1309,6 @@ class _Check:
 
     def _bylines(self) -> list[tuple[str, str]]:
         """书名底下该有的几行：识书认出来的原书名，定名那张表里的作者。读者改过作者的，不带识书认的原文。"""
-        if not self.titled:
-            return []
         seen, table = self._kept("scout").get("book", {}), self._kept("name_table").get("book")
         original, author = seen.get("title", "").strip(), table["author"] if table else {"text": "", "by": ""}
         name, printed = author["text"].strip(), seen.get("author", "").strip()
@@ -1327,8 +1317,6 @@ class _Check:
 
     def _toc_joined(self, on_page: list[str | None]) -> tuple[frozenset[str], dict[str, str]]:
         """目录上没有自己一条的题名，凭据够的是哪几个：（没列的那几遍书名, {章名那一段: 它前面的章号}）。凭据不够的不在里面，照少了算。"""
-        if not self.titled:
-            return frozenset(), {}
         listed, rows = [s["segment_id"] for s in self._toc_segs()], {n["segment_id"]: n for n in self._outline()}
         at = {s["segment_id"]: i for i, s in enumerate(self.mains)}
         lead = next((i for i, sid in enumerate(listed) if sid in on_page), len(listed))
@@ -1451,10 +1439,6 @@ class _Check:
             self._say("K15", f"书名底下的原书名、作者应为 {want_lines}，实际 {got_lines}")
         nav = self._area("nav.toc")
         rows = [(seg["segment_id"], self._toc_words(seg["segment_id"])) for seg in self._toc_segs()]
-        if not self.layered:
-            want_rows = [self._want_row(text, f"a.toc-link {text}→段 {sid}") for sid, text in rows]
-            self._same_rows("K15", "目录", want_rows, [self._list_row(n) for n in nav.all("li")] if nav else [])
-            return
         names, joined = self._toc_joined([self._target_seg(n) for n in nav.all("a.toc-link")] if nav else [])
         levels = self._toc_levels(names, joined)
         tail = {number: f"　{self._toc_words(sid)}" for sid, number in joined.items()}
@@ -1472,17 +1456,15 @@ class _Check:
             got_rows.append(f"第 {depth} 层 {link.text}→段 {self._target_seg(link)}{loose}" if link is not None else f"第 {depth} 层没有链接的一项 {item.text}")
         self._same_rows("K15", "目录", want_rows, got_rows)
         ways = [(n.text, n.get("href")) for box in self.nodes if box.kind == "p.ways" for n in box.elements]
-        extras = []
-        if self.titled:
-            extras += [("导读（AI 写的）", "#guide")] * bool(self.guide and self.guide["paragraphs"])
-            extras += [(f"AI 注（{len(self.ai)} 条）", "#ai-notes")] * bool(self.ai)
+        extras = [("导读（AI 写的）", "#guide")] * bool(self.guide and self.guide["paragraphs"])
+        extras += [(f"AI 注（{len(self.ai)} 条）", "#ai-notes")] * bool(self.ai)
         if ways != [("直接读正文", "#text"), *extras, ("关于这个中文版", "#about")]:
             self._say("K15", f"卷首的几处捷径不对：{ways}")
 
     # --- K16 关于这个中文版 ---
 
     def _k16_about(self) -> None:
-        want = self._titled_items(self._about_items()) if self.titled else self._about_items()
+        want = self._titled_items(self._about_items())
         area = self._area("section.about")
         cells = area.all("dt", "dd") if area else []
         self._same_rows("K16", "“关于这个中文版”的各项",
@@ -1494,7 +1476,7 @@ class _Check:
                     self._same_rows("K16", f"“关于这个中文版”的“{head}”", rows, self._about_rows(cell))
 
     def _titled_items(self, items: list[tuple[str, str, list[str]]]) -> list[tuple[str, str, list[str]]]:
-        """卷首写作者的那一号起：另添书名和作者、版次，逐页的来处单列一项，声明改了说法，次序照“是什么、缺什么、附什么”。"""
+        """另添书名和作者、版次，逐页的来处单列一项，声明改了说法，次序照“是什么、缺什么、附什么”。"""
         rows = {item: (head, lines) for item, head, lines in items}
         first, *origins = rows["原件"][1]
         rows["原件"] = ("原件", [first])
@@ -1511,7 +1493,42 @@ class _Check:
                                  + "；" + (f"作者 {author}" if author else "作者没有认出来")])
         scope = f"先读的一版，只有正文，选了的{'、'.join(self.not_yet)}还没有办齐" if self.not_yet else "完整的一版"
         rows["版次"] = ("版次", [f"{scope}。第几版写在文件夹或者文件的名字里"])
+        if told := self._later_names(table):
+            rows["定名"] = ("读者定的名字", ["。".join(told)])
         return [(item, *rows[item]) for item in _ABOUT_TITLED if item in rows]
+
+    def _later_names(self, table: dict[str, Any] | None) -> list[str]:
+        """签了办到成书以后读者又定的名字、开译时打架的译名怎样了结：照委托和译名表前后两版自己比。"""
+        chosen = self._kept("commission").get("book", {}).get("choices", {})
+
+        def fixed(content: dict[str, Any] | None) -> tuple[list[str], dict[tuple[str, str], str], dict[str, str]]:
+            if content is None:
+                return [], {}, {}
+            heads = [words for words, item in ((f"中文书名《{content['book_title']['text']}》", content["book_title"]),
+                                               (f"作者 {content['author']['text']}", content["author"])) if item["by"] == "读者"]
+            return (heads, {(n["source"], n["scope"]): n["translation"] for n in content["names"] if n["by"] == "读者"},
+                    {t["segment_id"]: _MARKER_RE.sub("", t["text"]) for t in content["titles"] if t["by"] == "读者"})
+
+        said = []
+        if "签字时的译名表" in chosen:
+            then = chosen["签字时的译名表"]
+            old_heads, old_names, old_titles = fixed(self.store.get_artifact_by_version_id(then).content if then else None)
+            heads, names, titles = fixed(table)
+            rows = [x for x in heads if x not in old_heads]
+            for (source, scope), text in names.items():
+                was, general = old_names.get((source, "")), names.get((source, ""))
+                follows = scope == e_state.HEADING and text in (was, general) or scope and text == general != was  # 跟着不分范围的那条走的，不另算
+                if old_names.get((source, scope)) != text and not follows:
+                    rows.append(source + (f"（{scope}）" if scope else "") + f" → {text}")
+            if count := len([k for k in titles if old_titles.get(k) != titles[k]]):
+                rows.append(f"题名 {count} 条")
+            said += [f"签了办到成书以后，读者又定过：{'；'.join(rows)}。译名表照这些写"] if rows else []
+        ended = []
+        for x in chosen.get("定名冲突", []):
+            here, general = f"“{x['here']}”", f"“{x['general']}”"
+            ended.append(f"“{x['source']}”（{x['scope']}）读者先定的是{here}，后来又定了{general}，以后定的为准，都照{general}" if x["general_wins"]
+                         else f"“{x['source']}”有两种译法：“{x['scope']}”照读者定的{here}，别处照{general}")
+        return said + ([f"开译时，{'；'.join(ended)}"] if ended else [])
 
     def _about_rows(self, cell: _Node) -> list[str]:
         rows = []
@@ -1582,7 +1599,7 @@ class _Check:
         ]
 
     def _work_items(self) -> list[tuple[str, str, list[str]]]:
-        """做了哪些、没做哪些：老书只有一句；新书按委托和库里的成果一项一项写。"""
+        """做了哪些、没做哪些：没做通读那几道的书只有一句；别的按委托和库里的成果一项一项写。"""
         if self.asked is None:
             return [("没做的", "没做的事", [NOT_DONE_TEXT])]
         pages = sorted({self.page_no[p] for seg in self.asides for p in seg["pages"]})
@@ -1787,7 +1804,8 @@ class _Check:
             return self.title  # 书名是读者填的，不切记号，照字显示
         if node.up("section.ai-notes", "section.guide", "section.about"):
             guide = [*self.guide["paragraphs"], self.guide["why_not"]] if self.guide else []
-            return "\n".join([*(note["text"] for note in self.ai), *guide, *(s["note_no"] for s in self.notes)])
+            title = [self.title] if node.up("section.about") else []  # “书名和作者”那一项照字写着书名
+            return "\n".join([*title, *(note["text"] for note in self.ai), *guide, *(s["note_no"] for s in self.notes)])
         if node.up("nav.toc"):
             own = [self.place_text[s["segment_id"]] for s in self._toc_segs()]
         elif frame is not None and frame.get("data-seg") in self.segs:

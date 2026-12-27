@@ -161,7 +161,7 @@ class TestThePageItself(unittest.TestCase):
         self.assertIn("p(offer.usd ? usdWords(offer.usd) : \"费用未知", self.js)
 
     def test_money_is_named_by_what_the_book_says(self) -> None:
-        for words in ("离线样书", "接收", "花的是真钱", "不是实际扣费", "压在别的窗口后面", "不再补发", "两次可能都收费"):
+        for words in ("离线样书", "接收", "会产生费用", "不是实际扣费", "请查看任务栏", "不再补发", "两次可能都收费"):
             self.assertIn(words, self.js)
 
     def test_every_registered_action_is_wired_and_nothing_else_is_called(self) -> None:
@@ -210,7 +210,7 @@ class TestTheDesk(WorkbenchCase):
     def test_opening_takes_a_sample_and_a_plain_folder_name(self) -> None:
         sample = self.desk.overview()["samples"][0]["id"]
         good = {"action": "open", "staged": False, "sample": sample, "title": "--书", "folder": "新书"}
-        self.refused("不会造假译文", **{**good, "sample": "../别的.pdf"})
+        self.refused("只能办内置的示例书", **{**good, "sample": "../别的.pdf"})
         self.refused("书名", **{**good, "title": "  "})
         for bad in ("", "..", "a/b", "a\\b", "c:x", ".藏", "尾点.", "NUL", "com1.txt", None, 3):
             with self.subTest(bad=bad):
@@ -253,14 +253,17 @@ class TestTheDesk(WorkbenchCase):
         self.desk.do({"action": "drop_half_web", "book": "甲", "version": "v0002"})
         self.assertEqual(self.started.pop()[1][2:], ["--作废半份", "v0002"])
         self.desk.jobs.clear()
-        self.desk.do({**good, "gaps": "照做", "notes": False, "guide": False, "keep_missing": True})
-        self.assertEqual(self.started.pop()[1][4:], ["--缺页=照做", "--不要注", "--不要导读", "--缺口照做"])
+        self.desk.do({**good, "gaps": "", "notes": False, "guide": False, "keep_missing": False})
+        self.assertEqual(self.started.pop()[1][4:], ["--不要注", "--不要导读", "--交书前问我"])
+        self.desk.jobs.clear()
+        self.desk.do({**good, "keep_missing": True})  # 缺口照实标出是默认的，没抄出来的页不选也行
+        self.assertEqual(self.started.pop()[1][4:], [])
         with self.assertRaisesRegex(workbench.Refused, "写得不对"):
             self.desk.do({**good, "notes": "no"})
         for action in ("rename",):  # 一路办到底的书没有单子，也没有译名表
             with self.assertRaisesRegex(workbench.Refused, "没有译名表"):
                 self.desk.do({"action": action, "book": "甲", "title": "x"})
-        with self.assertRaisesRegex(workbench.Refused, "没有等着你看的单子"):
+        with self.assertRaisesRegex(workbench.Refused, "没有等待确认的报价"):
             self.desk.sheet("甲", {})
         with self.assertRaisesRegex(workbench.Refused, "还没有译名表"):
             self.desk.ask({"what": "names", "book": "甲"})
@@ -348,7 +351,7 @@ class TestTheDesk(WorkbenchCase):
         BookStore.create_book(other / "乙", book_id="b", title="乙", selected_connector_name="fake_main", selected_model="fake-m1", budget_limit_micros=1).close()
         with mock.patch.object(workbench, "pick", return_value=other) as asked:
             self.desk.jobs["甲"] = [self.fake_job("继续", [])]
-            self.refused_once("还有书在办：甲", action="switch_shelf")
+            self.refused_once("还有书正在办理：甲", action="switch_shelf")
             asked.assert_not_called()
             self.desk.jobs.clear()
             self.assertEqual(self.desk.do({"action": "switch_shelf"}), {"shelf": str(other.resolve()), "from": str(self.shelf.resolve()), "left": [], "said": ""})
@@ -377,7 +380,7 @@ class TestTheDesk(WorkbenchCase):
     def test_what_a_command_said_loses_the_command_and_nothing_else(self) -> None:
         said = "接着办。想看进度或停下来，另开一个窗口敲：\npython scripts/book.py 进度 x\n网页 v0004 只发布了一半，没有动它。要放弃这半份（只挪开，不删），请敲：\npython scripts/book.py 网页 x --作废半份 v0004"
         self.assertEqual(workbench._without_commands(said), "接着办。\n网页 v0004 只发布了一半，没有动它。")
-        self.assertEqual(workbench._without_commands("试读办完了，该你看开工单了。看单子请敲：\npython scripts/book.py 开工单 x"), "试读办完了，该你看开工单了。")
+        self.assertEqual(workbench._without_commands("试读已完成。看报价请敲：\npython scripts/book.py 开工单 x"), "试读已完成。")
         there = Path("试 用").resolve()
         for python in ("..\\运行环境\\python.exe scripts/book.py", f'& "{there / "运行环境" / "python.exe"}" "{there / "程序" / "scripts" / "book.py"}"'):  # 程序包里的写法
             self.assertEqual(workbench._without_commands(f"停住了。接着办请敲：\n{python} 继续 x"), "停住了。")
@@ -474,7 +477,7 @@ class TestWhichShelf(WorkbenchCase):
             (self.home / "上次书库.json").write_text(bad, encoding="utf-8")
             seen = workbench.open_desk().overview()
             self.assertEqual((seen["reselect"], seen["shelf"]), (True, ""), bad)
-            self.assertIn("书没有动过", seen["why_shut"])
+            self.assertIn("书没有改动", seen["why_shut"])
             self.assertEqual((self.home / "上次书库.json").read_text(encoding="utf-8"), bad)
         (self.home / "上次书库.json").write_text("{坏的", encoding="utf-8")
         self.put_book("甲")
@@ -512,7 +515,7 @@ class TestWhichShelf(WorkbenchCase):
             self.assertTrue(desk.overview()["read_only"])
             (row,) = desk.ask({"what": "shelf"})["rows"]
             self.assertEqual((row["title"], desk.do({"action": "shelf_open", "book": "甲", "book_id": "book-1"})["title"]), ("甲", "甲"))
-            with self.assertRaisesRegex(workbench.Refused, "只能看，放不进新书"):
+            with self.assertRaisesRegex(workbench.Refused, "不能加入新书"):
                 desk.new_place("新书")
 
     def test_when_the_choice_cannot_be_kept_it_says_so(self) -> None:
@@ -520,7 +523,7 @@ class TestWhichShelf(WorkbenchCase):
         desk = workbench.open_desk()
         with mock.patch("xinyiju.storage.changing_json", side_effect=PermissionError):
             got = self.switch(desk, self.shelf)
-        self.assertIn("没能记住", got["said"])
+        self.assertIn("没有记住", got["said"])
         self.assertEqual(desk.overview()["books"], ["甲"])
 
 

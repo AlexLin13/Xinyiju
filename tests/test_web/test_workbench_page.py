@@ -80,7 +80,7 @@ class TestWorkbenchPage(unittest.TestCase):
         """读者要的入口一个不少。名字照公共规范；还可能换说法的，认它办的那件事。"""
         for view, words in (("home", "书房"), ("library", "图书馆"), ("connect", "模型服务"), ("new", "翻译新书")):
             self.assertRegex(HTML, rf'<button type="button" data-go="{view}">{words}</button>')
-        self.assertIn("模拟服务，不发到外面，不扣钱", HTML)
+        self.assertIn("模拟服务，不向外发送，不产生费用", HTML)
         for words in ("找回已有书档", "打开示例书", "重新定位", "移出书架", "切换书架", "就用这里", "再找一次", "书档版本不受支持", "接着上次",
                       "暂留", "不再补发", "批准补发", "确认发送", "取消", "精确数值"):
             self.assertIn(words, HTML + JS)
@@ -96,15 +96,43 @@ class TestWorkbenchPage(unittest.TestCase):
         names = dict(re.findall(r'"([^"]+)": "([^"]+)"', re.search(r"TAB_NAMES = \{([^}]*)\}", BASE)[1]))
         self.assertEqual(names, {"办理": "翻译进度", "改书": "修订", "带走和各版": "导出与版本", "找一找": "搜索", "书情和历史": "书籍信息与历史"})
         shell = SCRIPTS["workbench.js"]
-        self.assertEqual(re.findall(r'(?m)^  "([^"]+)": ', shell[shell.index("const TABS = {"):shell.index("hooks.tabNow")]), list(names))
+        self.assertEqual(re.findall(r'(?m)^  "([^"]+)": ', shell[shell.index("const TABS = {"):shell.index("hooks.tabNow")]), [k for k in names if k != "改书"])  # 修订页收起了，不挂
         self.assertIn("map((key) => [key, TAB_NAMES[key]])", shell)
-        for kept in ('memory.tabs[id] = "带走和各版"', 'memory.tabs[id] = "改书"', '["connect", "library", "new", "about"]'):
+        for kept in ('memory.tabs[id] = "带走和各版"', '["connect", "library", "new", "about"]'):
             self.assertIn(kept, shell)
+
+    def test_nothing_points_to_what_is_put_away(self) -> None:
+        """修订页、相关改动、翻译案例的准许收起了：页上没有入口，也没有一句话、一个钮叫读者到那里去。阅读页的“改这一段”还在。"""
+        reader = (PACKAGE / "reader.js").read_text(encoding="utf-8")
+        for name, text in {**SCRIPTS, "reader.js": reader}.items():
+            bare = re.sub(r"(?m)(?<!:)//.*$", "", re.sub(r"(?s)/\*.*?\*/", "", text))
+            with self.subTest(file=name):
+                self.assertNotRegex(bare, r"[/#]revise/|从“|revise: \"挑一段改\"")
+                if name != "workbench_revise.js":  # 收起的那一页自己的字留着，没有人挂它
+                    self.assertNotRegex(bare, r"reviseTab|reviseAt|setTab\(\"改书\"\)|tabs\[[^\]]*\] = \"改书\"|tabName\(\"改书\"\)")
+                    self.assertNotRegex(IMPORT.sub("", bare).replace('"改书": "修订"', "").replace('"牵连": "相关改动检查"', ""), "修订|相关改动|模型建议")
+                if name not in ("workbench_book.js", "workbench_shelf.js"):  # 准许那一块写在这两份里，只许没有人挂
+                    self.assertNotRegex(bare, "grantPanel|fillGrant|case_grant")
+        self.assertEqual(JS.count("grantPanel"), 2)  # 一处说明，一处定义
+        for name in ("workbench_book.js", "workbench_shelf.js"):
+            left = SCRIPTS[name].split("export const fillGrant")[0]
+            self.assertNotRegex(re.sub(r"(?s)/\*.*?\*/", "", left), "里准许|重新准许|不能准许")
+        revise = SCRIPTS["workbench_revise.js"]
+        settle = revise[revise.index("export const settle"):revise.index("/* 改了会影响到哪里")]  # 退回旧版也走这一段，话要说得到
+        self.assertNotIn("PART_NAMES", settle)
+        self.assertIn('$("tab-edit")', reader)
+
+    def test_the_back_end_does_not_point_there_either(self) -> None:
+        """页面照摆的几句话由后台给：同样不叫读者到收起的那一页去。"""
+        for path in sorted(PACKAGE.glob("*.py")):
+            with self.subTest(file=path.name):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), "“修订”|到修订|改书页里")
 
     def test_old_names_are_gone(self) -> None:
         """换过名的不再给读者看，别处的指路也跟着换；页签的键只许整个当键用。"""
         for name, text in SCRIPTS.items():
             bare = re.sub(r"(?m)(?<!:)//.*$", "", re.sub(r"(?s)/\*.*?\*/", "", text))
+            bare = bare.replace('settle("先留着")', "")  # 交给后台的内部值，页上写的是“暂留”
             with self.subTest(file=name):
                 self.assertNotRegex(HTML + bare, "服务与钥匙|办一本新书|没有回音|先留着|查这笔|旧案|open_when_ready")
                 self.assertNotRegex(bare, '(?<!")(带走和各版|找一找|书情和历史)|(带走和各版|找一找|书情和历史)(?!")')
@@ -148,7 +176,7 @@ class TestWorkbenchPage(unittest.TestCase):
         self.assertNotRegex(re.search(r"(?m)^\.toast \{[^}]*\}", CSS)[0], "position|z-index")
 
     def test_before_sending_everything_is_said(self) -> None:
-        """发送确认写全：件数在前，七样一样不少，没给的写未知；焦点先落在取消上，Esc 也是取消。"""
+        """发送确认写全：件数在前，接收方、内容、预留、费用、范围、停止后六样一样不少，没给的写未知，不会发送的有内容才列；焦点先落在取消上，Esc 也是取消。"""
         for words in ("接收方", "内容", "新增预留", "费用", "授权范围", "不会发送", "停止后", "请求数", "不能撤回，可能仍会上传、返回并计费"):
             self.assertIn(words, BASE)
         self.assertRegex(BASE, r"box\.showModal\(\);\n  no\.focus\(\);")

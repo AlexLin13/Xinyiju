@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import book_app, bookshelf
 from .d_deliver import open_page, read_snapshot
-from . import about, apart, app_annex, app_connect, app_ledger, cache_policy, connections, credentials, e_publish, e_state, e_store, front_desk, model_advice, money_guard, page_images, pricing, quote, r_review, tryout, unanswered
+from . import about, apart, app_annex, app_batch, app_connect, app_ledger, batches, cache_policy, connections, credentials, e_publish, e_state, e_store, front_desk, model_advice, money_guard, page_images, pricing, quote, r_review, tryout, unanswered
 from . import plan as plans
 from .fake_answers import load_answers
 from .fake_book import default_ledger_path
@@ -43,8 +43,8 @@ PAGES = {"/": ("workbench.html", "text/html"),  # 网页自己的几个文件，
          **{f"/{name}": (name, "text/css") for name in ("look.css", "workbench.css")},
          **{f"/{name}": (name, "text/javascript") for name in SCRIPTS}}
 MAX_BODY = 64 * 1024
-_EXTERNAL_LEDGER = ("找不到这本样书的收件记录，先不能接着办。开办时用 --收件记录 放到别处的，请点“指定收件记录”选那一份；"
-                    "也可以用原命令带同一个 --收件记录 继续。不会另建一份空的顶替。")
+_EXTERNAL_LEDGER = ("找不到这本示例书的收件记录，不能继续。记录放在别处的，请点“指定收件记录”选择；"
+                    "也可以用原命令带同一个 --收件记录 继续。不会另建一份空的代替。")
 # 停在哪一步，页面摆哪一张单子
 _SHEETS = {front_desk.HOLD: "first", front_desk.WAIT_START: "start", front_desk.WAIT_QUOTE: "quote"}
 _NAME_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -125,7 +125,7 @@ class Shelf:
         if not name or len(name) > 60 or name[0] == "." or name[-1] == "." or _NAME_BAD.search(name) or _DEVICE.fullmatch(name):
             raise Refused('文件夹名不能空着，也不能带 \\ / : * ? " < > | 这些字符。')
         if name in bookshelf.RESERVED:
-            raise Refused(f"“{name}”是书架自己要用的名字，换一个。")
+            raise Refused(f"“{name}”是书架保留的名称，请换一个。")
         place = self.root / name
         if not bookshelf._itself(place):
             raise Refused("新书文件夹必须直接放在书架里。")
@@ -137,7 +137,7 @@ def samples() -> dict[str, dict[str, Any]]:
     index = json.loads((book_app.CATALOG_DIR / "index.json").read_text(encoding="utf-8"))
     quick = {entry["sha256"]: (book_app.CATALOG_DIR / entry["路径"]).resolve() for entry in index["认可的PDF"]}
     return {f"s{n}": {"name": book.name, "pages": len(book.data["照录"]), "source": str(quick.get(sha, book.name)), "quick": sha in quick}
-            for n, (sha, book) in enumerate(load_answers(book_app.ANSWERS_DIR).items(), start=1) if not book.only_resume}
+            for n, (sha, book) in enumerate(load_answers(book_app.ANSWERS_DIR).items(), start=1)}
 
 
 # --- 替读者敲命令 ---
@@ -261,6 +261,7 @@ class Desk:
             pulse = _pulse(store)
             left, tried = app_annex.left(store, status), tryout.state(store) if status["stage"] == front_desk.WAIT_START else None
             account, unknown = app_ledger.account(store, each=False), unanswered.items(store)
+            away = app_batch.view(store)
             tally = [{**t, "name": book_app._round_name(t["round"], {})} for t in unanswered.tally(store, unknown)]
             changes, halted = self._changes(store), book_app.halted(status["run_state"], store, ran)
             publish = None if status["working"] or not (status["readable"]["ready"] or status["web"]["published"]) else e_publish.look(store, status["edition"])
@@ -275,7 +276,7 @@ class Desk:
             "state": book_app._state_words(status), "pages": status["pages"], "images": status["images"],
             "steps": status["steps"], "waiting": status["waiting"], "pulse": pulse, "sent": book_app._sent_words(status), "reissue_asked": status["reissue_asked"], "reissue_kept": status["reissue_kept"], "moved": status["moved"],
             "short_of_money": halted and status["staged"] and status["stop_reason"] == "budget_exhausted", "money": {k: v / money.per for k, v in status["money"].items()},
-            "account": account, "unknown": unknown, "tally": tally, "changes": changes, "plan": plan and {k: plan[k] for k in ("default", "processes", "second")},
+            "account": account, "unknown": unknown, "tally": tally, "changes": changes, "plan": plan and batches.shown(plan), "batches": away,
             "sends_to": plans.sends_to(plan) if plan else [], "format": status["format"], "unit": money.unit,
             "at_once": at_once, "currency": money.unit, "real": money.real, "connector": status["connector"], "model": status["model"],
             "missing": status["missing"], "settled": status["settled"], "broken": status["code"] != book_app.OK,
@@ -315,7 +316,7 @@ class Desk:
                 original = store.read_original_bytes(book_app.ORIGINAL_ID)  # 收着的书还没有出页图，照原件当场画一页，不存
                 return page_images.draw_page(original, number, 1600)
             except Exception as exc:  # noqa: BLE001 - 没有这一页、图坏了，都只说看不了
-                raise Refused(f"原书第 {number} 页的图现在看不了。", HTTPStatus.NOT_FOUND) from exc
+                raise Refused(f"原书第 {number} 页的图现在不能查看。", HTTPStatus.NOT_FOUND) from exc
 
     def cover(self, name: Any, book_id: Any = None) -> bytes | None:
         """书目里认书用的小封面：只拿书里已有的第一页图缩小，不另出图，更不问模型。没有就交回空，页面用题签顶上。"""
@@ -348,7 +349,7 @@ class Desk:
                 elif step == front_desk.WAIT_QUOTE:
                     offer = quote.make_quote(store, **_quote_asked(asked, pricing.money(store), store))
                 else:
-                    raise Refused("现在没有等着你看的单子。", HTTPStatus.CONFLICT)
+                    raise Refused("现在没有等待确认的报价。", HTTPStatus.CONFLICT)
             except ValueError as exc:
                 raise Refused(f"{exc}。") from exc
             models, granted = list(pricing.models(store)), store.get_book_meta()["budget_limit_micros"]
@@ -361,7 +362,7 @@ class Desk:
         money = pricing.money_of(offer["price"])
         if money is pricing.TOKEN:
             plan, est = offer.pop("plan"), offer["estimate"]
-            offer |= {"plan": {k: plan[k] for k in ("default", "processes", "second")}, "sends_to": plans.sends_to(plan),
+            offer |= {"plan": batches.shown(plan), "sends_to": plans.sends_to(plan),
                       "usd": app_connect.usd_words(offer.get("whole_estimate") or est)}
         return {**offer, "granted_cap": granted, "unit": money.unit, "kind": {front_desk.WAIT_START: "start", front_desk.WAIT_QUOTE: "quote"}.get(step, "replan"), "per": money.per, "currency": money.unit, "real": money.real,
                 "models": models, "price_note": offer["price"]["说明"]}
@@ -378,7 +379,7 @@ class Desk:
 
             ids = ask.get("ids")
             if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
-                raise Refused("要看哪几本写得不对。")
+                raise Refused("书的编号写得不对。")
             return {"books": {x: at for x in ids if (at := reader.last_read(x)) is not None}}
         look = next((m.LOOK[what] for m in book_app.more() if what in m.LOOK), None)
         if look is None:
@@ -438,7 +439,7 @@ class Desk:
             if ask.get("list") is None:  # 真要付费的，先看过件数和对象才发；样书不花真钱，照旧
                 with book_app.reading(folder) as store:
                     if pricing.by_token(store):
-                        raise Refused("请先看过继续清单，确认这次会发哪几件，再继续。没有发送。", HTTPStatus.CONFLICT)
+                        raise Refused("请先查看继续清单，确认会发哪几件，再继续。没有发送。", HTTPStatus.CONFLICT)
             cap = _text(ask, "cap")
             return self._start(name, "继续", [str(folder), *_slow(ask), *_at_once(ask), *_code(ask), *([f"--上限={cap}"] if cap else []), *(["--不补发"] if ask.get("no_reissue") is True else []),
                                              *(["--清单", _token({"token": ask["list"]})] if ask.get("list") is not None else []), *self._ledger_argv(name)])
@@ -464,7 +465,7 @@ class Desk:
         路径由本机窗口问，或者是用过的那几处、平常放书的那一处。手上还有事没了的书，连同它们在哪个书架，一起记下来。
         """
         if working := self.still_working():
-            raise Refused(f"这个书架里还有书在办：{'、'.join(working)}。等它们停下，或者先点“停止发送”，再换。\n它们在：{self.shelf.root}", HTTPStatus.CONFLICT)
+            raise Refused(f"这个书架里还有书正在办理：{'、'.join(working)}。请等它们停下，或者点“停止发送”，再切换。\n书架位置：{self.shelf.root}", HTTPStatus.CONFLICT)
         number, before = ask.get("number"), self.shelf
         if ask.get("keep") is True:  # 第一次来，就用现在这一处
             return self._keep()
@@ -473,7 +474,7 @@ class Desk:
             if chosen is not None:
                 _make(chosen)
         elif number is None:
-            chosen = pick("folder", "选书架：里面一本书一个文件夹", before.root if before.root.is_dir() else None)
+            chosen = pick("folder", "选择书架文件夹", before.root if before.root.is_dir() else None)
         elif type(number) is int and 0 <= number < len(before.others):
             chosen = before.others[number]["path"]
         else:
@@ -481,7 +482,7 @@ class Desk:
         if chosen is None or (chosen.resolve() == before.root and not before.why_shut()):
             return {"shelf": None}
         if bookshelf.is_book(chosen):
-            raise Refused("这是一本书自己的文件夹，不是书架。要把这一本列进来，请点“找回已有书档”。")
+            raise Refused("这是一本书自己的文件夹，不是书架。要加入这本书，请点“找回已有书档”。")
         if shut := bookshelf.why_shut(chosen):
             raise Refused(f"这个书架现在打不开：{shut}\n{chosen}")
         target = Shelf(chosen)
@@ -528,7 +529,7 @@ class Desk:
                 saved["path"] = str(shelf.root)
                 saved["others"] = [{**x, "path": str(x["path"])} for x in shelf.others]
         except OSError:
-            return f"但是没能记住：设置文件夹写不进去。下次打开要重新选一次。\n{connections.home()}"
+            return f"但设置文件夹不能写入，没有记住。下次打开要重新选择。\n{connections.home()}"
         return ""
 
     def new_place(self, name: Any) -> Path:
@@ -537,12 +538,12 @@ class Desk:
         if shut := shelf.why_shut():
             raise Refused(f"书架现在打不开：{shut}没有另建一个空的。")
         if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
-            raise Refused(f"书架上已经有“{folder.name}”，换个文件夹名。")
+            raise Refused(f"书架上已经有“{folder.name}”，请换一个文件夹名称。")
         if not shelf.known:
             _make(shelf.root)
             shelf.known = True
         if not bookshelf.can_write(shelf.root):
-            raise Refused(f"这个书架只能看，放不进新书：它在只读的位置，或者你没有写入的权限。请先切换到别的书架。\n{shelf.root}")
+            raise Refused(f"这个书架是只读的，或者没有写入权限，不能加入新书。请先切换到别的书架。\n{shelf.root}")
         if self.first:
             self.first = False
             self._remember()
@@ -570,12 +571,12 @@ class Desk:
     def _open_new(self, ask: dict[str, Any]) -> dict[str, Any]:
         sample = samples().get(ask.get("sample"))
         if sample is None:
-            raise Refused("只能办备好了模拟回件的样书。别的书现在办不了，不会造假译文充数。")
+            raise Refused("模拟服务只能办内置的示例书，不能办别的书。")
         title, staged = ask.get("title"), ask.get("staged") is not False
         if not isinstance(title, str) or len(title) > 200 or not (title.strip() or staged):
             raise Refused("书名不能空着。")
         if not staged and not sample["quick"]:
-            raise Refused("这本样书只能分阶段办。")
+            raise Refused("这本示例书只能分阶段办理。")
         folder = self.new_place(ask.get("folder"))
         # 写成 --书名=…，书名以横线开头也不会被当成别的参数
         named = [f"--书名={title.strip()}"] if title.strip() else []
@@ -598,7 +599,7 @@ class Desk:
             raise Refused("改名写得不对。")
         with book_app._writing(folder) as store:
             if book_app.r_state.published(store):  # 交付以后改名就是改书，要写明看的是哪一版
-                raise Refused("书已经出过网页，改名请到“修订”里改。")
+                raise Refused("已经生成过阅读版，不能再从这里修改译名表。要改某一段，请在阅读页点开它，用“改这一段”。")
             if book_app.cm.current(store) is None:
                 raise Refused("这本书没有译名表。")
             try:
@@ -619,7 +620,7 @@ class Desk:
             # 上一条停止还在等收尾，后来又起了会发件的：这一次停止是冲着后来那条去的，不能拿“正在停”挡回去
             newest = next((j.action for j in reversed(busy) if j.action == "停止" or j.action in book_app.SENDING_ACTIONS), None)
             if not (action == "停止" and newest != "停止") and any(j.action == action or not (beside or j.action == "停止") for j in busy):
-                raise Refused("这本书正在办，等它停下再点。", HTTPStatus.CONFLICT)
+                raise Refused("这本书正在办理，请等它停下再试。", HTTPStatus.CONFLICT)
             jobs[:] = busy[-3:]
             start = book_app.Start(Path(argv[0])) if action in book_app.SENDING_ACTIONS else None  # 起进程以前先亮明，停止才看得见它
             try:
@@ -729,14 +730,14 @@ def _guard(ask: dict[str, Any]) -> list[str]:
 def _quote_argv(ask: dict[str, Any]) -> list[str]:
     choices = ask.get("choices") or {}
     if not isinstance(choices, dict) or not all(re.fullmatch(r"U\d{4,}", str(k)) and type(v) is bool for k, v in choices.items()):
-        raise Refused("译哪些部分写得不对。")
+        raise Refused("翻译范围写得不对。")
     out = [f"--{flag}={value}" for flag, name in (("上限", "cap"), ("缺页", "gaps")) if (value := _text(ask, name))]
     for flag, wanted in (("--译", True), ("--不译", False)):
         ids = [k for k, v in choices.items() if v is wanted]
         out += [flag, *ids] if ids else []
-    for name, default, flag in (("notes", True, "--不要注"), ("guide", True, "--不要导读"), ("keep_missing", False, "--缺口照做")):
+    for name, default, flag in (("notes", True, "--不要注"), ("guide", True, "--不要导读"), ("keep_missing", True, "--交书前问我")):
         if type(value := ask.get(name, default)) is not bool:
-            raise Refused("要不要注、导读，缺口照不照做，写得不对。")
+            raise Refused("注、导读和缺口的选项写得不对。")
         out += [flag] if value is not default else []
     return out + _guard(ask) + app_connect.plan_argv(app_connect.asked_plan(ask))
 
@@ -753,7 +754,7 @@ def _modes(ask: dict[str, Any]) -> list[str]:
     """改几张图的放法：段号 → 整页、裁图。"""
     modes = ask.get("modes") or {}
     if not isinstance(modes, dict) or not all(re.fullmatch(r"U\d{4,}", str(k)) and v in ("整页", "裁图") for k, v in modes.items()):
-        raise Refused("图要怎样放写得不对。")
+        raise Refused("图片的放法写得不对。")
     return [x for mode in ("整页", "裁图") if (ids := [k for k, v in modes.items() if v == mode]) for x in (f"--{mode}", *ids)]
 
 
@@ -877,7 +878,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._shell("GET", url.path, None)
             return
         if not self._known():
-            raise Refused("这个页面只能从工作台自己打开的那个网址进。请回到启动它的窗口，重新启动一次。", HTTPStatus.FORBIDDEN)
+            raise Refused("这个页面只能从工作台打开的网址进入。请回到启动它的窗口，重新启动。", HTTPStatus.FORBIDDEN)
         if url.path == "/read" or url.path.startswith("/read/"):
             from . import reader
 
@@ -923,7 +924,7 @@ class _Handler(BaseHTTPRequestHandler):
         held = getattr(self.server, "shell_key", None)
         given = self.headers.get("X-Shell-Key", "")
         if held is None or self.headers.get("Host") != self.server.host or not hmac.compare_digest(held.encode(), given.encode("utf-8", "replace")):
-            raise Refused("这个口子只给桌面窗口用。", HTTPStatus.FORBIDDEN)
+            raise Refused("这个入口只供桌面窗口使用。", HTTPStatus.FORBIDDEN)
         got = desk_host.route(self.server.desk, method, path, body if isinstance(body, dict) else {})
         if got is None:
             raise Refused("没有这个网址。", HTTPStatus.NOT_FOUND)
@@ -947,7 +948,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             if length.isdecimal():  # 先收下正文再拒绝：没收完就断线，对方看到的是连接断了，不是为什么不办
                 self.rfile.read(min(int(length), MAX_BODY))
-            raise Refused("这个动作只能从工作台的页面上点。", HTTPStatus.FORBIDDEN)
+            raise Refused("这个操作只能在工作台的页面上进行。", HTTPStatus.FORBIDDEN)
         if not length.isdecimal() or int(length) > MAX_BODY:
             self.close_connection = True
             raise Refused("请求太长了。", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
@@ -978,7 +979,7 @@ def _make(root: Path) -> None:
     try:
         root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise Refused(f"这里建不了书架，可能是只读的位置，或者没有权限：{root}") from exc
+        raise Refused(f"不能在这里建立书架，可能是只读的位置，或者没有权限：{root}") from exc
 
 
 def _usual_shelf() -> Path | None:
@@ -1004,7 +1005,7 @@ def _to_open() -> tuple[Shelf, bool]:
         others = [{"path": Path(x["path"]), "left": [{k: str(b[k]) for k in ("name", "title", "words")} for b in x["left"]], "when": str(x["when"])}
                   for x in others]
     except (OSError, ValueError, KeyError, TypeError):
-        return Shelf(nowhere, known=True, problem=f"记着上次书架的那份文件读不出来，不知道它在哪里。书没有动过，请重新选一次。文件在：{connections.home() / LAST_SHELF}"), False
+        return Shelf(nowhere, known=True, problem=f"记录上次书架的文件读不出来，不知道书架在哪里。书没有改动，请重新选择。文件在：{connections.home() / LAST_SHELF}"), False
     if path is not None:
         shelf, first = Shelf(Path(path), known=True), False
     elif apart.on():
@@ -1052,9 +1053,9 @@ def run(shelf: Path | None, say: Any, *, show: bool = True, desktop: bool = Fals
             server.server_close()
         return book_app.OK
     shut = desk.shelf.why_shut()
-    say("工作台开了，只有这台电脑能看。" + (f"上次的书架打不开：{shut}请在页面上重新选。" if shut else f"书架在：{desk.shelf.root}") + "\n"
-        f"浏览器没有自己弹出来的话，把这个网址贴进去（只能用一次）：\n{server.url}\n"
-        "用完按 Ctrl+C，或者直接关掉这个窗口。正在办的书不会因此停下，要停请先在页面上点“停止”。")
+    say("工作台已打开，只有本机可以访问。" + (f"上次的书架打不开：{shut}请在页面上重新选。" if shut else f"书架在：{desk.shelf.root}") + "\n"
+        f"浏览器没有自动打开时，请打开这个网址（只能用一次）：\n{server.url}\n"
+        "用完按 Ctrl+C，或者关闭这个窗口。正在办理的书不会停下，要停请先在页面上点“停止发送”。")
     if show and not os.environ.get("BONFIRE_ROOT"):
         open_external(server.url)
     try:
@@ -1064,5 +1065,5 @@ def run(shelf: Path | None, say: Any, *, show: bool = True, desktop: bool = Fals
     finally:
         server.server_close()
     left = desk.still_working()
-    say("工作台关了。" + (f"还在后台接着办的书：{'、'.join(left)}。" if left else ""))
+    say("工作台关了。" + (f"仍在后台办理的书：{'、'.join(left)}。" if left else ""))
     return book_app.OK

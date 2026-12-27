@@ -117,11 +117,15 @@ class NamesDecideNothing(Home):
         with self.assertRaisesRegex(CannotSend, "2031-01-01"):
             p.need({**c.fact(ref), "protocol_version": "2031-01-01"}, False)
         ask, note = sending.request("anthropic"), w.fact("anthropic")
-        for name, over, words in (("协议版本", {"protocol_version": "2031-01-01"}, "只适配过 2023-06-01"), ("更新的说明", {"format": 3}, "更新的程序"),
-                                  ("没有摘要", {"format": 2}, "校验值对不上"), ("摘要不对", {"format": 2, "digest": "0" * 64}, "校验值对不上")):
+        odd = w.fact("anthropic", protocol_version="2031-01-01")
+        newer = w.fact("anthropic", format=3)
+        bare = {k: v for k, v in note.items() if k != "digest"}
+        for name, told, words in (("协议版本", odd, "只适配过 2023-06-01"), ("更新的说明", newer, "不是这个版本的程序写的"),
+                                  ("没有版次", {k: v for k, v in bare.items() if k != "format"}, "校验值对不上"),
+                                  ("没有摘要", bare, "校验值对不上"), ("摘要不对", {**note, "digest": "0" * 64}, "校验值对不上")):
             with self.subTest(name):
                 wire = w.ApiWire()
-                link = w.connector(wire, {ask.model_name: {**note, **over}})
+                link = w.connector(wire, {ask.model_name: told})
                 link.bind_book(object())  # 看说明这一步不碰书库
                 with self.assertRaisesRegex(CannotSend, words):
                     link.bound(ask)
@@ -322,7 +326,7 @@ class LocalUpdates(Home):
         ref = self.add("openai")
         good = self.path.read_bytes()
         model = {"ref": ref, "context_tokens": 300_000}
-        secret = "sk" + "-" + "x9" * 14
+        secret = "sk" + "-NOTREAL" + "x9" * 14
         for name, bad in {
             "认不得的项": {"models": [{**model, "script": "print(1)"}]}, "钥匙": {"models": [{**model, "api_key": secret}]},
             "请求头": {"connections": [{"id": ref.split("/")[0], "headers": {"Authorization": secret}}]},
@@ -353,23 +357,24 @@ class LocalUpdates(Home):
         self.assertIsNone(c.rates(ref))
 
 
-class OldTables(Home):
-    OLD = {"version": 1, "next": 7, "店家扩展": {"留": 1}, "connections": {
-        "anthropic": {"label": "官方", "protocol": "anthropic", "base": "", "models": []},
-        "openai-3": {"label": "中转", "protocol": "openai", "base": BASES["openai"], "颜色": "蓝", "models": [
-            {"name": "vendor/m", "sees_images": True, "context_tokens": 1000, "max_output_tokens": None, "image_tokens": 7, "basis": "你填的", "批注": "别丢"}]}},
-        "rates": {"openai-3/vendor/m": {"input": "1.5", "备注": "旧"}, "openai-1/gone": {"input": "3"}}}
+class SavedTables(Home):
+    """存着的连接表：认不得的项留着、读者清掉的不填回去、写到一半断了不坏；别的格式一概不读不改。"""
 
-    def old(self) -> dict[str, Any]:
-        data = json.loads(json.dumps(self.OLD, ensure_ascii=False))
+    def saved(self) -> dict[str, Any]:
         preset = c.OFFICIAL["anthropic"]
         five = ("name", "sees_images", "context_tokens", "max_output_tokens", "image_tokens", "basis")
-        data["connections"]["anthropic"].update(base=preset["base"], models=[{k: m[k] for k in five} for m in preset["models"]]
-                                                + [{"name": "claude-later", "sees_images": True, "context_tokens": 9, "max_output_tokens": 8, "image_tokens": 7, "basis": "你填的"}])
-        return data
+        models = [{**{k: m[k] for k in five}, "from": {}} for m in preset["models"]]
+        models.append({"name": "claude-later", "sees_images": True, "context_tokens": 9, "max_output_tokens": 8, "image_tokens": 7,
+                       "basis": "你填的", "from": {}})
+        return {"version": 2, "next": 7, "店家扩展": {"留": 1}, "connections": {
+            "anthropic": {"label": "官方", "protocol": "anthropic", "base": preset["base"], "models": models},
+            "openai-3": {"label": "中转", "protocol": "openai", "base": BASES["openai"], "颜色": "蓝", "models": [
+                {"name": "vendor/m", "sees_images": True, "context_tokens": 1000, "max_output_tokens": None, "image_tokens": 7,
+                 "basis": "你填的", "from": {}, "批注": "别丢"}]}},
+            "rates": {"openai-3/vendor/m": {"input": "1.5", "备注": "旧"}, "openai-1/gone": {"input": "3"}}}
 
-    def test_reading_changes_nothing_and_the_first_write_keeps_the_original(self) -> None:
-        raw = self.put(self.old())
+    def test_reading_changes_nothing_and_writing_keeps_what_it_does_not_know(self) -> None:
+        raw = self.put(self.saved())
         fact = c.fact("openai-3/vendor/m")
         self.assertEqual((fact["context_tokens"], fact["max_output_tokens"], fact["thinking"], fact["cache"]["mode"], c.rates("openai-3/vendor/m")["input"]),
                          (1000, None, None, None, "1.5"))
@@ -381,56 +386,50 @@ class OldTables(Home):
         self.assertEqual((now["version"], now["next"], now["店家扩展"]), (2, 7, {"留": 1}))
         self.assertEqual((now["connections"]["openai-3"]["颜色"], now["connections"]["openai-3"]["models"][0]["批注"]), ("蓝", "别丢"))
         self.assertEqual((now["rates"]["openai-3/vendor/m"], now["rates"]["openai-1/gone"]), ({"input": "1.5", "备注": "旧"}, {"input": "3"}))
-        (kept,) = [x for x in c.home().iterdir() if x.name not in (c.FILE, c.LOCK)]
-        self.assertEqual(kept.read_bytes(), raw)  # 旧程序要的那一份，原字节
+        self.assertEqual(sorted(x.name for x in c.home().iterdir()), sorted([c.FILE, c.LOCK]))
         c.save("中转", "openai", BASES["openai"], [{"name": "vendor/m", "sees_images": True, "context_tokens": 2000, "image_tokens": 7}], id="openai-3")
         after = json.loads(self.path.read_text(encoding="utf-8"))["connections"]["openai-3"]
         self.assertEqual((after["颜色"], after["models"][0]["批注"], after["models"][0]["context_tokens"]), ("蓝", "别丢", 2000))
 
     def test_what_the_reader_cleared_stays_unknown(self) -> None:
-        """他把官方型号的一格清成不知道：换版以后还是不知道，不拿程序带的数填回去。"""
-        old = self.old()
-        old["connections"]["anthropic"]["models"][0].update(context_tokens=500_000, image_tokens=None, basis="你填的")
-        self.put(old)
+        """他把官方型号的一格清成不知道：以后一直是不知道，不拿程序带的数填回去。"""
+        saved = self.saved()
+        saved["connections"]["anthropic"]["models"][0].update(context_tokens=500_000, image_tokens=None, basis="你填的",
+                                                              **{"from": {"context_tokens": "reader", "image_tokens": "reader"}})
+        self.put(saved)
         seen = lambda: [c.fact("anthropic/claude-opus-5-6")[k] for k in ("context_tokens", "max_output_tokens", "image_tokens", "thinking", "trust")]  # noqa: E731
         self.assertEqual(seen(), [500_000, 128_000, None, "effort_low", "reader"])
         c.set_rates("anthropic/claude-later", RATES)
-        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["version"], 2)
         self.assertEqual(seen(), [500_000, 128_000, None, "effort_low", "reader"])
 
-    def test_moving_twice_ends_in_the_same_place(self) -> None:
-        raw = self.put(self.old())
-        c.set_rates("openai-3/vendor/m", {"input": "1.5"})
-        once = self.path.read_bytes()
-        names = sorted(x.name for x in c.home().iterdir())
-        c.set_rates("openai-3/vendor/m", {"input": "1.5"})
-        self.assertEqual((self.path.read_bytes(), sorted(x.name for x in c.home().iterdir())), (once, names))
-        self.put(raw)  # 退回旧件再来一次
-        c.set_rates("openai-3/vendor/m", {"input": "1.5"})
-        self.assertEqual((self.path.read_bytes(), sorted(x.name for x in c.home().iterdir())), (once, names))
-
-    def test_a_break_in_the_middle_leaves_the_old_file(self) -> None:
-        raw = self.put(self.old())
+    def test_a_break_in_the_middle_leaves_the_file(self) -> None:
+        raw = self.put(self.saved())
         for at in ("fsync", "replace"):
             with self.subTest(at), mock.patch.object(c.os, at, side_effect=OSError("断电")), self.assertRaises(OSError):
                 c.set_rates("openai-3/vendor/m", {"input": "2"})
             self.assertEqual(self.path.read_bytes(), raw)
             self.assertEqual([x.name for x in c.home().iterdir() if x.suffix == ".tmp"], [])
 
-    def test_a_newer_format_a_broken_file_and_clashing_names_are_left_alone(self) -> None:
-        old = self.old()
-        old["connections"]["openai-3"]["models"] *= 2
-        lost, odd = {**self.old(), "version": 2}, {**self.old(), "version": 2}
+    def test_another_format_a_broken_file_and_clashing_names_are_left_alone(self) -> None:
+        """格式 1 是从前的样子：照实说读不了，原文件一个字节不动，不当成空表盖掉。"""
+        saved = self.saved()
+        saved["connections"]["openai-3"]["models"] *= 2
+        lost, odd = self.saved(), self.saved()
         lost["connections"]["openai-3"]["models"][0]["from"] = {"thinking": "update"}  # 说改过这一项，又没有这一项
         odd["connections"]["openai-3"]["models"][0].update({"thinking": "level_low", "from": {"thinking": "update"}})  # 别家的做法
-        for name, data, words in (("未来", {**self.old(), "version": 3}, "更新的程序"), ("半截", b'{"version": 1, "nex', "读不出来"),
-                                  ("缺项", lost, "读不出来"), ("做法不对", odd, "读不出来"), ("重名", old, "vendor/m"), ("重复键", b'{"version": 1, "version": 1, "next": 1, "connections": {}, "rates": {}}', "读不出来")):
+        first = {"version": 1, "next": 2, "connections": {"openai-1": {"label": "中转", "protocol": "openai", "base": BASES["openai"], "models": [
+            {"name": "vendor/m", "sees_images": True, "context_tokens": 1000, "max_output_tokens": None, "image_tokens": 7, "basis": "你填的"}]}}, "rates": {}}
+        for name, data, words in (("从前", first, "格式 1.*读不了"), ("未来", {**self.saved(), "version": 3}, "不是这个版本的程序写的"),
+                                  ("半截", b'{"version": 2, "nex', "读不出来"), ("缺项", lost, "读不出来"), ("做法不对", odd, "读不出来"),
+                                  ("重名", saved, "vendor/m"), ("重复键", b'{"version": 2, "version": 2, "next": 1, "connections": {}, "rates": {}}', "读不出来")):
             with self.subTest(name):
                 raw = self.put(data)
-                for act in (c.listed, lambda: c.save("x", "openai", BASES["openai"], []), lambda: c.fact("openai-3/vendor/m")):
+                for act in (c.listed, lambda: c.save("x", "openai", BASES["openai"], []), lambda: c.fact("openai-3/vendor/m"),
+                            lambda: c.set_rates("openai-1/vendor/m", {"input": "1"}), lambda: c.remove("openai-1")):
                     with self.assertRaisesRegex(c.ConnectionProblem, words):
                         act()
                 self.assertEqual(self.path.read_bytes(), raw)
+                self.assertEqual(sorted(x.name for x in c.home().iterdir()), sorted([c.FILE, c.LOCK]))
 
 
 if __name__ == "__main__":

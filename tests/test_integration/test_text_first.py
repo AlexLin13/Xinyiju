@@ -10,7 +10,6 @@ import re
 import subprocess
 import sys
 import unittest
-import zipfile
 from dataclasses import replace
 from unittest import mock
 
@@ -87,6 +86,10 @@ class TestWhateverHappensToTheExtras(TextCase):
         self.unanswered("note_plan", "no_response")
         self.assertFalse(self.annotate())
 
+    def lose_guide(self) -> None:
+        self.unanswered("guide", "connector_unavailable", error_code="这一件装不下：预留输出超过型号上限")
+        self.assertFalse(self.annotate())
+
     def halt_midway(self) -> None:
         self.cut_at("n_audit")
         self.disp.stop_book()
@@ -95,7 +98,8 @@ class TestWhateverHappensToTheExtras(TextCase):
         """怎样断 → 两项各算哪一种、说给读者听的那一句。每一种都做得出正文，账一个数不动，原注都在。"""
         table = {
             "还没开始": (lambda: None, "未到", "未到", "正文可读。AI 注还没开始，导读还没写。此份不含这两项。"),
-            "写到一半": (lambda: self.cut_at("n_guide"), "未到", "未到", "正文可读。AI 注写好了，还没审，导读还没写。此份不含这两项。"),
+            "定了要注哪里": (lambda: self.cut_at("n_guide"), "未到", "未到", "正文可读。AI 注要注的地方定了，还没动笔，导读还没写。此份不含这两项。"),
+            "写到一半": (self.lose_guide, "未到", "在办", "正文可读。AI 注写好了，还没审，导读正在写。此份不含这两项。"),
             "容量拒发": (self.refuse_plan, "在办", "未到", "正文可读。AI 注正在统筹哪些地方要注，导读还没写。此份不含这两项。"),
             "没有回音": (self.lose_plan, "未知", "未到", "正文可读。AI 注正在统筹哪些地方要注，导读还没写。此份不含这两项。"),
             "停在复审前": (self.halt_midway, "未到", "未到", "正文可读。AI 注写好了，还没审，导读还没审。此份不含这两项。"),
@@ -162,12 +166,11 @@ class TestWhateverHappensToTheExtras(TextCase):
         sheet = takeaway.look(self.store)
         self.assertEqual((sheet["scope"], sheet["lacking"], sheet["problem"]),
                          ("正文", ["AI 注还没有办齐，不在这一份里", "导读还没有办齐，不在这一份里"], ""))
-        for kind in ("one_file", "zip", "folder"):  # 三种都带得走；一个网页里没有整页原图，用不着抄，后两种带走以前才抄齐
-            got = takeaway.take(self.store, self.tmp, kind=kind)
-            self.assertIn("还没有办齐", got["said"])
-            self.assertEqual((folder / "pages").exists(), kind != "one_file")
-        with zipfile.ZipFile(next(self.tmp.glob("*.zip"))) as pack:
-            self.assertEqual(sum("/pages/" in n for n in pack.namelist()), 8)
+        for content in takeaway.CONTENTS:  # 六种都带得走；扫描图取书内原件，不往那一版里添文件
+            for fmt in takeaway.FORMATS:
+                got = takeaway.take(self.store, self.tmp, content=content, fmt=fmt)
+                self.assertIn("还没有办齐", got["said"])
+        self.assertFalse((folder / "pages").exists())
         again = self.web(copy_pages=True)
         self.assertEqual((again.web_version, again.made_now, self.asked), ("v0001", False, False))
         self.assertEqual(len(list((folder / "pages").iterdir())), 8)
@@ -240,13 +243,16 @@ class TestWhateverHappensToTheExtras(TextCase):
             self.assertTrue(ready())
 
     def test_the_four_kinds_are_asked_once_for_the_same_place_and_basis(self) -> None:
-        """有一段没校完：先读的正文照旧要问，零请求；附项办齐再出完整的，同处同据不问第二遍。"""
+        """选了交书前问的，有一段没校完：先读的正文照旧要问，零请求；附项办齐再出完整的，同处同据不问第二遍。"""
         real, rowe = e_state.missing_items, None
 
         def unfinished(store, snapshot, states):
             return {**real(store, snapshot, states), "没校完": [{"segment_id": rowe, "pages": [4], "reasons": ["补查没有办成"]}]}
 
         self.open_noted()
+        with d.writing(self.store) as w:
+            c = cm.current(self.store)
+            cm.grant(w, {**c, "choices": {**c["choices"], "缺口照做": False}})
         rowe = self.sid("Captain Rowe")
         with mock.patch.object(e_state, "missing_items", unfinished):
             with self.assertRaisesRegex(e_publish.NeedsConfirmation, "没校完：原书第 4 页"):
@@ -366,7 +372,7 @@ class TestDoingTheFailedOnesAgain(TextCase):
         asked = app_annex.offer(self.store, "AI 注")
         self.assertEqual([(x["step"], x["units"]) for x in asked["items"]], [("统筹", ["book"])])
         self.assertTrue(0 < asked["estimate"] <= asked["most"] <= asked["cap"])
-        for words in ("决定哪些地方要注没办成 1 件", "导读跟着一起审、不重写", "手上那一版不动"):
+        for words in ("决定哪些地方要注没办成 1 件", "导读跟着一起审、不重写", "现有的一版不变"):
             self.assertIn(words, asked["words"])
         with self.assertRaises(cm.StaleConfirmation):
             app_annex.accept(self.store, "AI 注", "0" * 12)
@@ -472,7 +478,7 @@ class TestFromTheCommandLine(unittest.TestCase):
         self.assertIn("网页", self.tell("进度", self.book, *more))
         self.assertIn("还没有办完", self.tell("网页", self.book, "--只要正文", code=3))
         said = self.tell("确认报价", self.book, "--码", quote, "--缺页", "照做", *more, code=3, fault_hook=cut)
-        self.assertIn("正文定稿了，现在就能读", said)
+        self.assertIn("正文已完成，不用等注和导读就能读", said)
         sent = len(f.received(self.ledger, "fake_front"))
         self.assertIn("正文可读。AI 注还没开始，导读还没写。此份不含这两项。", self.tell("进度", self.book, *more))
 
@@ -483,7 +489,7 @@ class TestFromTheCommandLine(unittest.TestCase):
                                         env={**os.environ, "PYTHONIOENCODING": "utf-8"}) for _ in range(3)]  # 三个真的窗口同时要
             told = [w.communicate(timeout=60)[0] for w in windows]
             self.assertEqual([w.returncode for w in windows], [0, 0, 0], told)
-            self.assertEqual((sum("出了新的一版 v0001" in x for x in told), sum("没有另出" in x for x in told)), (1, 2), told)
+            self.assertEqual((sum("已生成新的一版 v0001" in x for x in told), sum("没有另出" in x for x in told)), (1, 2), told)
             self.assertEqual([p.name for p in (self.book / "web").iterdir()], ["v0001"])
             said = self.tell("网页", self.book, "--只要正文")
             self.assertIn("v0001", said)
@@ -495,7 +501,7 @@ class TestFromTheCommandLine(unittest.TestCase):
         self.assertIn(f'<p class="scope">{BOTH}</p>', (folder / "index.html").read_text(encoding="utf-8"))
         self.tell("停止", self.book)
         said = self.tell("网页", self.book)  # 要整夹带走：还是那一版，补齐原页图
-        self.assertIn("v0001 和现在这份书一样", said)
+        self.assertIn("v0001 和现在的书稿相同", said)
         self.assertEqual(len(list((folder / "pages").glob("*.png"))), 8)
         self.assertEqual(len(f.received(self.ledger, "fake_front")), sent, "读和带走一件也不发")
         self.assertEqual(len(f.rows(self.book, "SELECT 1 FROM artifact_versions WHERE artifact_kind = 'web_request'")), 1)

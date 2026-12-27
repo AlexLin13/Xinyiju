@@ -1,4 +1,4 @@
-"""DeepSeek 连接：发出去的是什么、回来的怎样分、钱怎样算。全用假钥匙和假传输，不联网。"""
+"""DeepSeek 写法走现行的那一条连接：发出去的是什么、回来的怎样分、账怎样记。全用假钥匙和假传输，不联网。"""
 
 from __future__ import annotations
 
@@ -12,39 +12,54 @@ import threading
 import unittest
 from unittest import mock
 
+from tests import api_wires as w
 from tests.helpers import make_temp_dir, rmtree_safe
-from tests.x_deepseek import FAKE_KEY, MONDAY_PEAK, SUNDAY, FakeWire, asked, connector, refusal, reply
-from tests import old_link
-from xinyiju import deepseek
+from xinyiju import api_connector, deepseek
+from xinyiju import api_protocols as protocols
 from xinyiju.connector import CannotSend, ConnectorRequest
+from xinyiju.credentials import Secret
 from xinyiju.page_images import encode_png_rgb
 from xinyiju.registry import PROCESS_REGISTRY, WorkUnit
 from xinyiju.storage import BookStore
 
+REF = w.ref(w.fact("deepseek"))
+PRO = w.fact("deepseek", model="deepseek-v4-pro", sees_images=False, image_tokens=None)  # 这一个不能看图
+FACTS = {REF: w.fact("deepseek"), w.ref(PRO): PRO}
+reply, refusal, asked = w.ds, w.refusal, w.asked
+
 
 def request(process: str = "translate", units=None, step_no: int = 1, model: str = "deepseek-flash", **context) -> ConnectorRequest:
     return ConnectorRequest(
-        attempt_id="att_内部单号_1", order_id="内部单号", connector_name="deepseek", model_name=model, process_name=process,
+        attempt_id="att_内部单号_1", order_id="内部单号", connector_name="api", model_name=f"deepseek/{model}", process_name=process,
         attempt_reason="initial", units=units or [WorkUnit("U0001", {"source_text": "One line."})], step_no=step_no,
         format_instructions=PROCESS_REGISTRY.build_format_instructions(process, step_no=step_no), step_context=context,
         include_required_markers=False)
 
 
-class WhatIsSent(unittest.TestCase):
+class Linked(unittest.TestCase):
     def setUp(self) -> None:
         self.root = make_temp_dir("ds_")
         self.addCleanup(rmtree_safe, self.root)
-        self.store = BookStore.create_book(self.root / "本机书夹", book_id="b", title="t", selected_connector_name="deepseek",
-                                           selected_model="deepseek-flash", budget_limit_micros=10_000_000)
+        self.store = BookStore.create_book(self.root / "本机书夹", book_id="b", title="t", selected_connector_name="api",
+                                           selected_model=REF, budget_limit_micros=10_000_000)
         self.addCleanup(self.store.close)
+
+    def connector(self, wire, **more):
+        link = w.connector(wire, FACTS, **more)
+        link.bind_book(self.store)
+        return link
+
+
+class WhatIsSent(Linked):
+    def setUp(self) -> None:
+        super().setUp()
         self.pngs = {}
         for n, (image_id, color) in enumerate((("page_img_p3", b"\x01\x02\x03"), ("page_img_p4", b"\x04\x05\x06"),
                                                ("rz_p3_a", b"\x07\x08\x09"), ("zoom_p3", b"\x0a\x0b\x0c"))):
             self.pngs[image_id] = encode_png_rgb(color * (n + 1), n + 1, 1)
             self.store.add_original(image_id, f"{image_id}.png", self.pngs[image_id])
-        self.wire = FakeWire(answer=lambda _: reply())
-        self.link = connector(self.wire)
-        self.link.bind_book(self.store)
+        self.wire = w.ApiWire(answer=lambda _: reply())
+        self.link = self.connector(self.wire)
 
     def images(self) -> list[bytes]:
         content = self.wire.bodies[-1]["messages"][1]["content"]
@@ -55,7 +70,7 @@ class WhatIsSent(unittest.TestCase):
         self.assertEqual(self.images(), [self.pngs["page_img_p3"], self.pngs["page_img_p4"]])  # 前页在前，不看键名的字母次序
         content = self.wire.bodies[-1]["messages"][1]["content"]
         self.assertEqual([p.get("text", "图") for p in content][1:], ["图1＝第 3 页（p3）整页图", "图", "图2＝第 4 页（p4）整页图", "图"])
-        self.assertEqual(asked(self.wire.bodies[-1])["materials"], {"prev_page_image": "图1", "next_page_image": "图2"})
+        self.assertEqual(asked(self.wire.sent[-1]["body"])["materials"], {"prev_page_image": "图1", "next_page_image": "图2"})
         self.assertEqual({p["image_url"]["detail"] for p in content if p["type"] == "image_url"}, {"original"})
         self.assertTrue(all(p["image_url"]["url"].startswith("data:image/png;base64,") for p in content if p["type"] == "image_url"))
 
@@ -63,14 +78,14 @@ class WhatIsSent(unittest.TestCase):
                                zoom_images=[{"page_id": "p3", "image": "rz_p3_a", "box": [0, 0, 1, 0.5]}, {"page_id": "p3", "image": "page_img_p3", "box": []}],
                                draft_segments=[], seams=[]))
         self.assertEqual(self.images(), [self.pngs[x] for x in ("page_img_p3", "page_img_p4", "rz_p3_a")])  # 点了两次的只发一张
-        self.assertEqual(asked(self.wire.bodies[-1])["materials"]["zoom_images"][1]["image"], "图1")
+        self.assertEqual(asked(self.wire.sent[-1]["body"])["materials"]["zoom_images"][1]["image"], "图1")
 
     def test_second_look_step_shows_the_pages_again_and_hides_inner_records(self) -> None:
         self.link.send(request("proofread", [WorkUnit("p3")], 2, page_images=["page_img_p3"], is_last_page=True, draft_segments=[], skipped_blocks=[],
                                previous_steps=[{"step_no": 1, "attempt_id": "att_密", "payload": {"status": "已看完", "notes": ""}}]))
         self.assertEqual(self.images(), [self.pngs["page_img_p3"]])
         text = self.wire.sent[-1]["body"].decode()
-        self.assertEqual(asked(self.wire.bodies[-1])["materials"]["previous_steps"], [{"step_no": 1, "payload": {"status": "已看完", "notes": ""}}])
+        self.assertEqual(asked(self.wire.sent[-1]["body"])["materials"]["previous_steps"], [{"step_no": 1, "payload": {"status": "已看完", "notes": ""}}])
         for inner in ("att_", "内部单号", "本机书夹", "originals", "check_data", str(self.root.name)):
             self.assertNotIn(json.dumps(inner)[1:-1], text)
 
@@ -88,8 +103,8 @@ class WhatIsSent(unittest.TestCase):
         self.assertIn("json", body["messages"][0]["content"].lower())
         self.assertIn("缺了 U0001", body["messages"][1]["content"])
         self.assertNotIn("绝密", body["messages"][1]["content"])
-        self.assertEqual(sent["headers"]["Authorization"], "Bearer " + FAKE_KEY)
-        self.assertNotIn(FAKE_KEY.encode(), sent["body"])
+        self.assertEqual(sent["headers"]["Authorization"], "Bearer " + w.FAKE_KEY)
+        self.assertNotIn(w.FAKE_KEY.encode(), sent["body"])
 
     def test_what_cannot_go_is_refused_before_anything_opens(self) -> None:
         big = "U" * 3_000_000
@@ -97,17 +112,15 @@ class WhatIsSent(unittest.TestCase):
         cases = {
             "不能看图": request("seam_observe", [WorkUnit("p3_p4")], model="deepseek-v4-pro", prev_page_image="page_img_p3", next_page_image="page_img_p4"),
             "多了约": request("translate", [WorkUnit("U1", {"source_text": big})]),
-            "不认得型号": request(model="gpt"),
+            "没有.*型号的服务说明": request(model="gpt"),
             "没有存在这本书里": request("transcribe", [WorkUnit("p8")], full_page="page_img_p8", expected_stamps=[]),
             "不是能发的图片格式": request("transcribe", [WorkUnit("p9")], full_page="page_img_p9", expected_stamps=[]),
         }
         for words, ask in cases.items():
             with self.subTest(words), self.assertRaisesRegex(CannotSend, words):
                 self.link.bound(ask)
-        with self.assertRaisesRegex(CannotSend, "没有钥匙"):
-            connector(self.wire, key=None).bound(request())
-        with self.assertRaisesRegex(CannotSend, "价表"):
-            connector(self.wire, at=SUNDAY + 30 * 86400).bound(request())
+        with self.assertRaisesRegex(CannotSend, "没有 API 密钥"):
+            self.connector(self.wire, keys={}).bound(request())
         self.assertEqual(self.wire.opened, 0)
 
     def test_the_size_limit_counts_every_picture(self) -> None:
@@ -115,15 +128,16 @@ class WhatIsSent(unittest.TestCase):
         for n, png in enumerate(noise, start=11):
             self.store.add_original(f"page_img_p{n}", f"p{n}.png", png)
         one = request("transcribe", [WorkUnit("p11")], full_page="page_img_p11", expected_stamps=[])
+        # 嫌大的先换一份字节少的来发，换了还大才拒
         two = request("seam_observe", [WorkUnit("p11_p12")], prev_page_image="page_img_p11", next_page_image="page_img_p12")
-        with mock.patch.object(deepseek, "MAX_IMAGE_BYTES", 1024 * 1024), self.assertRaisesRegex(CannotSend, "第 11 页（p11）整页图.*没有缩图"):
+        with mock.patch.dict(protocols.MAX_IMAGE, {"deepseek": 256 * 1024}), self.assertRaisesRegex(CannotSend, "第 11 页（p11）整页图.*没有缩图"):
             self.link.bound(one)
-        with mock.patch.object(deepseek, "MAX_BODY_BYTES", 3 * 1024 * 1024):
+        with mock.patch.dict(protocols.MAX_BODY, {"deepseek": 3 * 1024 * 1024}):
             self.link.bound(one)  # 一张装得下
             with self.assertRaisesRegex(CannotSend, "图加起来有 3 兆"):
                 self.link.bound(two)
 
-    def test_the_bound_covers_every_byte_and_picture_at_the_dearest_price(self) -> None:
+    def test_the_bound_covers_every_byte_and_picture(self) -> None:
         ask = request("transcribe", [WorkUnit("p3")], full_page="page_img_p3", expected_stamps=[])
         bound = self.link.bound(ask)
         self.link.send(ask)
@@ -131,29 +145,20 @@ class WhatIsSent(unittest.TestCase):
         texts = [body["messages"][0]["content"], *(p["text"] for p in body["messages"][1]["content"] if p["type"] == "text")]
         self.assertGreaterEqual(bound.input_tokens, sum(len(t.encode()) for t in texts) + 1024)
         self.assertEqual(bound.output_tokens, body["max_tokens"])
-        self.assertEqual(bound.cost_micros, bound.input_tokens * 2 + bound.output_tokens * 8)  # 高峰、没命中：每 token 2 和 8 微元
+        self.assertEqual(bound.cost_micros, bound.input_tokens + bound.output_tokens)  # 账上记的是 Token，占的就是两头之和
 
 
-class WhatComesBack(unittest.TestCase):
-    def one(self, *script, at: float = SUNDAY, **over):
-        self.wire = FakeWire(*script)
-        self.link = connector(self.wire, at=at)
+class WhatComesBack(Linked):
+    def one(self, *script, **over):
+        self.wire = w.ApiWire(*script)
+        self.link = self.connector(self.wire)
         return self.link.send(request(**over))
 
-    def test_good_reply_and_money(self) -> None:
-        got = self.one(reply("  {\"a\":1}\n", prompt=1000, hit=400, output=300), at=MONDAY_PEAK)
+    def test_good_reply_and_count(self) -> None:
+        got = self.one(reply("  {\"a\":1}\n", prompt=1000, hit=400, output=300))
         self.assertEqual((got.status, got.raw_text, got.truncated, got.refused, got.provider_request_id), ("ok", "  {\"a\":1}\n", False, False, "ds-1"))
-        self.assertEqual(got.actual_cost_micros, 16 + 1200 + 2400)
-        self.assertEqual((got.usage["时段"], got.usage["怎么算的"]), ("高峰", "按用量推算，不是厂家实扣"))
-        self.assertIn("2026-12-24", got.usage["价表"])
-        self.assertEqual(self.one(reply(prompt=1000, hit=400, output=300)).actual_cost_micros, 8 + 600 + 1200)
-        self.assertEqual(self.one(reply("", prompt=1, hit=1, output=0)).actual_cost_micros, 1)  # 无输出内容但有输入、不足一微元的进上去
-
-    def test_crossing_into_peak_is_charged_at_the_dearer_price(self) -> None:
-        times = iter([MONDAY_PEAK - 3601, MONDAY_PEAK - 3601, MONDAY_PEAK - 3500])
-        wire = FakeWire(reply(prompt=100, output=100))
-        link = old_link.DeepSeekConnector(key=connector(wire)._key, transport=wire, clock=lambda: next(times))
-        self.assertEqual(link.send(request()).usage["时段"], "高峰")
+        self.assertEqual((got.actual_cost_micros, got.usage["input"], got.usage["cache_read"], got.usage["output"]), (1300, 600, 400, 300))
+        self.assertEqual(self.one(reply("", prompt=1, hit=1, output=0)).actual_cost_micros, 1)  # 无输出内容但有输入
 
     def test_missing_or_contradicting_usage_is_left_to_the_ledger(self) -> None:
         bad_usages = (
@@ -181,7 +186,7 @@ class WhatComesBack(unittest.TestCase):
             with self.subTest(usage=usage):
                 got = self.one(reply('{"ok":1}', usage=usage))
                 self.assertEqual((got.status, got.actual_cost_micros), ("ok", None))
-                self.assertIn("先按最高记", got.usage["怎么算的"])
+                self.assertIn("先按最高记", got.usage["来源"])
 
     def test_how_it_ended(self) -> None:
         for finish, truncated, refused in (("length", True, False), ("insufficient_system_resource", True, False), ("aborted", True, False),
@@ -197,7 +202,7 @@ class WhatComesBack(unittest.TestCase):
         cases = {
             "型号": reply(model="别家 模型"), "不是要的那一个，回的是 deepseek-v9": reply(model="deepseek-v9"), "请求号": reply(id=""),
             "样子不对": reply(choices=body["choices"] * 2), "怎么结束": reply(finish="tool_calls"),
-            "没有交回东西": b"\n\n  \n", "看不懂": reply("正文秘密")[:-20], "断了线": TimeoutError(FAKE_KEY), "过了时限": http.client.IncompleteRead(b"x"),
+            "没有交回东西": b"\n\n  \n", "不是完整的 JSON": reply("正文秘密")[:-20], "断了线": TimeoutError(w.FAKE_KEY), "过了时限": http.client.IncompleteRead(b"x"),
             "状态 500": refusal(500), "状态 502": (502, b"<html>"), "状态 503": (503, b"<html>"),
             "503-空错误": (503, b'{"error":{}}'),
             "503-未证明": (503, b'{"error":{"type":"x","message":"busy"}}'),
@@ -225,37 +230,37 @@ class WhatComesBack(unittest.TestCase):
         self.assertEqual(self.link.query("a").state, "unknown")
 
     def test_plain_refusals_release_the_money(self) -> None:
-        for status, state, words in ((400, "connector_unavailable", "写法"), (401, "connector_unavailable", "换一把钥匙"),
+        for status, state, words in ((400, "connector_unavailable", "写法"), (401, "connector_unavailable", "换一个 API 密钥"),
                                      (402, "connector_unavailable", "余额不够"), (413, "connector_unavailable", "太大"),
                                      (307, "connector_unavailable", "没有跟过去")):
             with self.subTest(status):
                 got = self.one(refusal(status))
                 self.assertEqual(got.status, state)
                 self.assertIn(words, got.error_message)
-                self.assertNotIn(FAKE_KEY, json.dumps(got.to_dict(), ensure_ascii=False))
-        wire = FakeWire()
+                self.assertNotIn(w.FAKE_KEY, json.dumps(got.to_dict(), ensure_ascii=False))
+        wire = w.ApiWire()
         for error, state in ((ConnectionRefusedError(), "not_accepted"), (TimeoutError(), "not_accepted"), (ssl.SSLCertVerificationError(), "connector_unavailable")):
             wire.fail_open = error
-            self.assertEqual(connector(wire).send(request()).status, state)
+            self.assertEqual(self.connector(wire).send(request()).status, state)
         self.assertEqual(wire.sent, [])
 
     def test_usage_above_the_bound_is_paid_and_marked(self) -> None:
         """记号和回件一起进账；领活时照账停下，在 test_real_connection 里考。"""
         got = self.one(reply(prompt=100, output=20000))
-        self.assertEqual((got.actual_cost_micros, got.usage[deepseek.BROKEN]), (100 + 80000, deepseek.BOUND_RULES))
+        self.assertEqual((got.actual_cost_micros, got.usage[deepseek.BROKEN]), (20100, deepseek.BOUND_RULES))
         self.assertNotIn(deepseek.BROKEN, self.one(reply(prompt=100, output=16384)).usage)
 
 
-class HowMuchRoom(unittest.TestCase):
+class HowMuchRoom(Linked):
     """回件留多少跟着这一件的大小走。期望照 2026-12-24 真书的回件手算：统筹每题约 77 个，通读每字约三分之一个。"""
 
     def sent(self, process: str, units=None, step_no: int = 1, **context) -> int:
-        wire = FakeWire(reply())
-        link, ask = connector(wire), request(process, units, step_no, **context)
+        wire = w.ApiWire(reply())
+        link, ask = self.connector(wire), request(process, units, step_no, **context)
         bound = link.bound(ask)
         link.send(ask)
         self.assertEqual(wire.bodies[0]["max_tokens"], bound.output_tokens)  # 占的和发的是同一个数
-        self.assertGreaterEqual(bound.cost_micros, bound.output_tokens * 8)
+        self.assertGreaterEqual(bound.cost_micros, bound.output_tokens)
         return bound.output_tokens
 
     def test_long_books_are_not_cut_in_half(self) -> None:
@@ -286,10 +291,10 @@ class HowMuchRoom(unittest.TestCase):
         """材料装得下，照件数算回件却写不完：发了只会截断两回、钱照付，所以发以前就说。"""
         few, many = ([{"candidate_id": f"K{n}"} for n in range(count)] for count in (4000, 9000))
         self.assertLess(deepseek.fit_tokens(json.dumps(many)) + deepseek.MAX_OUTPUT_TOKENS, 1_000_000)
-        wire = FakeWire()
-        connector(wire).bound(request("note_plan", [WorkUnit("book")], candidates=few))
+        wire = w.ApiWire()
+        self.connector(wire).bound(request("note_plan", [WorkUnit("book")], candidates=few))
         with self.assertRaisesRegex(CannotSend, "写不下.*钱照付"):
-            connector(wire).bound(request("note_plan", [WorkUnit("book")], candidates=many))
+            self.connector(wire).bound(request("note_plan", [WorkUnit("book")], candidates=many))
         self.assertEqual(wire.opened, 0)
 
     def test_waiting_grows_with_the_reply(self) -> None:
@@ -297,10 +302,10 @@ class HowMuchRoom(unittest.TestCase):
         self.assertGreater(deepseek.total_seconds(60_000), deepseek.TOTAL_SECONDS + 600)
 
 
-class OverARealSocket(unittest.TestCase):
+class OverARealSocket(Linked):
     """真走一遍标准库的收发，只是对面是本机回环上的假服务。"""
 
-    def serve(self, *chunks: bytes, status: int = 200, headers: dict | None = None, whole: bool = True) -> tuple[old_link.DeepSeekConnector, list]:
+    def serve(self, *chunks: bytes, status: int = 200, headers: dict | None = None, whole: bool = True) -> tuple[api_connector.ApiConnector, list]:
         got: list = []
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -326,18 +331,18 @@ class OverARealSocket(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-        class Plain(deepseek.Https):
-            def _connection(self):
-                return http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
-
-        return connector(Plain()), got
+        at = f"127.0.0.1:{server.server_port}"
+        fact = w.fact("deepseek", base=f"http://{at}", host=at)
+        link = api_connector.ApiConnector(key=lambda _: Secret(w.FAKE_KEY), services=lambda _: {REF: fact}, rates=lambda _: None, known=lambda _: None)
+        link.bind_book(self.store)
+        return link, got
 
     def test_blank_lines_while_waiting_then_the_reply(self) -> None:
         good = reply({"segments": []})
         link, got = self.serve(b"\n", b"\n\n", good[:20], good[20:])
         self.assertEqual(link.send(request()).raw_text, '{"segments": []}')
         ((path, headers, body),) = got
-        self.assertEqual((path, headers["Authorization"], json.loads(body)["model"]), ("/chat/completions", "Bearer " + FAKE_KEY, "deepseek-flash"))
+        self.assertEqual((path, headers["Authorization"], json.loads(body)["model"]), ("/chat/completions", "Bearer " + w.FAKE_KEY, "deepseek-flash"))
 
     def test_cut_short_and_redirect(self) -> None:
         link, _ = self.serve(reply()[:30], whole=False)
@@ -347,7 +352,8 @@ class OverARealSocket(unittest.TestCase):
         self.assertEqual(len(got), 1)
 
     def test_the_real_line_checks_certificates_and_ignores_proxies(self) -> None:
-        made = deepseek.Https()._connection()
+        with mock.patch.object(http.client.HTTPSConnection, "connect", lambda line: setattr(line, "sock", mock.Mock())):
+            made = api_connector.ApiTransport().open(FACTS[REF])._connection
         self.assertIsInstance(made, http.client.HTTPSConnection)
         self.assertEqual((made.host, made.port), (deepseek.HOST, 443))
         self.assertEqual((made._context.verify_mode, made._context.check_hostname, made._context.keylog_filename), (ssl.CERT_REQUIRED, True, None))

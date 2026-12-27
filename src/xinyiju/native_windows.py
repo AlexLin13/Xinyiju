@@ -23,10 +23,11 @@ PICTURES = ("png", "jpg", "jpeg", "webp", "tif", "tiff")
 SOURCES = ("pdf", *PICTURES, "txt", "docx", "epub")
 MANY = ("images",)  # 一次点选好几份的
 FILES = {  # 点选哪一种文件 → 窗上的话、只列哪些
-    "pdf": ("选一份要办的 PDF", [("PDF", "*.pdf")]),
-    "source": ("选一份要办的原书", [("能办的原书", " ".join(f"*.{x}" for x in SOURCES)), ("全部文件", "*.*")]),
-    "images": ("选这本书的页图，可以多选；照文件名里的数字排先后", [("页图", " ".join(f"*.{x}" for x in PICTURES))]),
+    "pdf": ("选择 PDF", [("PDF", "*.pdf")]),
+    "source": ("选择原书", [("支持的原书", " ".join(f"*.{x}" for x in SOURCES)), ("全部文件", "*.*")]),
+    "images": ("选择这本书的页图，可以多选，按文件名里的数字排序", [("页图", " ".join(f"*.{x}" for x in PICTURES))]),
     "ledger": ("指出这本样书开办时用的那份收件记录", [("收件记录", "*.sqlite3"), ("全部文件", "*.*")]),
+    "renew": ("选择模型资料文件", [("资料文件", "*.json"), ("全部文件", "*.*")]),
 }
 
 
@@ -43,14 +44,14 @@ class KeyForm:
         root.protocol("WM_DELETE_WINDOW", self.cancel)
         box = ttk.Frame(root, padding=18)
         box.grid()
-        ttk.Label(box, text=f"API 密钥只留在这台电脑上，只在向 {label} 发请求时用。这里不显示内容。").grid(columnspan=3, sticky="w")
+        ttk.Label(box, text=f"API 密钥只留在这台电脑上，只在向 {label} 发送请求时使用。这里不显示内容。").grid(columnspan=3, sticky="w")
         self.entry = ttk.Entry(box, show="●", width=52)
         self.entry.grid(row=1, columnspan=3, pady=10, sticky="we")
         self.entry.bind("<Return>", lambda _: self.confirm())
         self.where = tk.StringVar(root, "memory" if may_keep_in_memory else "manager")
         if may_keep_in_memory:
-            ttk.Radiobutton(box, text="仅本次使用：只在工作台开着时用，不保存", variable=self.where, value="memory").grid(row=2, columnspan=3, sticky="w")
-        ttk.Radiobutton(box, text="存到这台电脑：放进 Windows 凭据管理器，以后不用再填", variable=self.where, value="manager").grid(row=3, columnspan=3, sticky="w")
+            ttk.Radiobutton(box, text="仅本次使用：不保存，关闭工作台后需要重新填写", variable=self.where, value="memory").grid(row=2, columnspan=3, sticky="w")
+        ttk.Radiobutton(box, text="存到这台电脑：放进 Windows 凭据管理器", variable=self.where, value="manager").grid(row=3, columnspan=3, sticky="w")
         self.said = ttk.Label(box, wraplength=440)
         self.said.grid(row=4, columnspan=3, pady=8, sticky="w")
         ttk.Button(box, text="从一份 Word 文档里取…", command=self.pick).grid(row=5, column=0, sticky="w")
@@ -60,7 +61,7 @@ class KeyForm:
     def pick(self) -> None:
         from tkinter import filedialog
 
-        path = filedialog.askopenfilename(parent=self.root, title="选那一份写着 API 密钥的 Word 文档", filetypes=[("Word 文档", "*.docx")])
+        path = filedialog.askopenfilename(parent=self.root, title="选择写有 API 密钥的 Word 文档", filetypes=[("Word 文档", "*.docx")])
         if path:
             self.take(Path(path))
 
@@ -72,7 +73,7 @@ class KeyForm:
             return
         self.entry.delete(0, "end")
         self.entry.insert(0, found.reveal())
-        self.said["text"] = "找到唯一的一把，已经放进上面的格子。点“确认”才算数。"
+        self.said["text"] = "已填入上面的格子，点“确认”以后生效。"
 
     def confirm(self) -> None:
         try:
@@ -137,7 +138,7 @@ def ask_child(kind: str, *extra: str) -> dict[str, Any]:
     try:
         return json.loads(done.stdout)
     except ValueError:
-        raise KeyProblem("小窗没有打开，或者中途关掉了") from None
+        raise KeyProblem("填写窗口没有打开，或者中途关闭了") from None
 
 
 class Window:
@@ -153,7 +154,7 @@ class Window:
         try:
             self.said = self._done(self._ask(self.kind))
         except subprocess.TimeoutExpired:
-            self.said = "小窗开了太久没有填，已经关掉。"
+            self.said = "窗口太久没有填写，已关闭。"
         except Exception as exc:  # noqa: BLE001 - 只说固定的话，免得把内容带出来
             self.said = f"{exc}。" if isinstance(exc, KeyProblem) else f"没有办成（{type(exc).__name__}）。"
 

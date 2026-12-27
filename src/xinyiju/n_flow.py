@@ -1,4 +1,4 @@
-"""注释和导读的主入口：译稿定了以后，统筹 → 按章写注 → 导读 → 复审 → 落下来。
+"""注释和导读的主入口：译稿定了以后，统筹 → 按章写注，连同导读 → 复审 → 落下来。
 
 下一步办什么每次从库里现算（n_state），强行关掉再开走同一条路，办成的不重派、不重收费。
 停止以后不开新单，也不替谁查译文。只在这里拼要外发的材料，写注能看到哪里为止也只在这里定。
@@ -381,7 +381,12 @@ def _audit(text: _Text, facts: s.NoteFacts, config: Any, fit: _Fit) -> dict[str,
     return {f"{s.PREFIXES[s.AUDIT]}{n}": x for n, x in enumerate(sheets, start=1 + len(facts.of(s.AUDIT)))}
 
 
-_SHEETS = {s.PLAN: _plan, s.WINDOW: _plan, s.WRITE: _write, s.INTRO: _intro, s.AUDIT: _audit}
+def _write_and_intro(text: _Text, facts: s.NoteFacts, config: Any, fit: _Fit) -> dict[str, Sheet]:
+    """写注和导读同一轮派：导读不看注稿，不必等它们写完。"""
+    return {**_write(text, facts, config, fit), **(_intro(text, facts, config, fit) if facts.intro_due else {})}
+
+
+_SHEETS = {s.PLAN: _plan, s.WINDOW: _plan, s.WRITE: _write_and_intro, s.INTRO: _intro, s.AUDIT: _audit}
 
 
 def sheets(store: Any, facts: s.NoteFacts, fit: _Fit, config: Any = DEFAULT_CONFIG) -> dict[str, Sheet]:
@@ -533,6 +538,8 @@ def annotate_book(store: Any, dispatcher: Any, *, fault_hook: Any = None) -> boo
         if fault_hook is not None:
             fault_hook({s.PLAN: "n_plan", s.WINDOW: "n_plan", s.WRITE: "n_write", s.INTRO: "n_guide", s.AUDIT: "n_audit"}.get(step.kind, "n_land")
                        if step.what == "派" else "n_land")
+            if (step.what, step.kind) == ("派", s.WRITE) and facts.intro_due:
+                fault_hook("n_guide")
         if step.what == "落":
             _sum_up(store, facts) if step.kind == s.PLAN else _land(store, facts)
             continue

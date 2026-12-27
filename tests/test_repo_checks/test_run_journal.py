@@ -31,6 +31,10 @@ class JournalCase(unittest.TestCase):
         self.tmp = make_temp_dir("journal_")
         self.addCleanup(rmtree_safe, self.tmp)
         self.journal = self.tmp / "首跑.jsonl"
+        # 假跑的用时不记进本机的记录
+        patcher = mock.patch.dict(os.environ, {"XINYIJU_TEST_HISTORY": str(self.tmp / "上次.json")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def run_real(self, *args: str) -> subprocess.CompletedProcess:
         """在假仓里用原入口真跑：storage 四条都跑得完，resume 的第三条让所在进程当场退出。"""
@@ -203,7 +207,7 @@ class TestRunJournal(JournalCase):
         return run_tests.read_journal(self.journal)
 
     def test_function_budget_and_record_are_told_apart(self) -> None:
-        """限 60 秒的快检：功能对不对、用时超没超、记录可不可信，三句话各说各的。"""
+        """旧记录（计划里没有 alarm_only，超时算不过）照旧读：功能对不对、用时超没超、记录可不可信，三句话各说各的。"""
         self.run_main(["a", "b"], "--tier", "fast", "--journal", str(self.journal))
         good = self.events()
         self.journal = self.tmp / "一败.jsonl"
@@ -212,6 +216,9 @@ class TestRunJournal(JournalCase):
         self.journal = self.tmp / "无限额.jsonl"
         self.run_main(["a", "b"], "--module", "storage", "--journal", str(self.journal))
         free = self.events()
+        for rows in (good, bad, free):
+            del rows[0]["alarm_only"]
+        good[0]["limit_seconds"] = bad[0]["limit_seconds"] = 60.0
         self.journal = self.tmp / "副本.jsonl"
         slow = {"over_limit": True, "passed": False}
         whole, broken = "记录：完整，前后一致", "记录：有问题，或者不完整"

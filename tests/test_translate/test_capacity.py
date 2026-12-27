@@ -57,7 +57,7 @@ class TestBeforeOpening(unittest.TestCase):
         self.assertIn("份", rows["通读"]["where"])
         self.assertEqual(huge["ok_until"], "复看")  # 通书不能悄悄改成节选
         self.assertEqual([(x["what"], x["stops"]) for x in huge["blocked"]], [("通书", True), ("定名", True)])
-        for word in ("只能办到“复看”", "已经抄好的页都留着", "加授权没有用"):
+        for word in ("只能办到“复看”", "已经抄好的页都留着", "提高上限没有用"):
             self.assertIn(word, huge["words"])
 
     def test_an_annex_that_does_not_fit_leaves_the_book_alone(self) -> None:
@@ -66,7 +66,7 @@ class TestBeforeOpening(unittest.TestCase):
         told = capacity.by_pages({**plan(), "processes": {"note_plan": "c/s"}, "services": {"c/o": preset(), "c/s": preset(max_output_tokens=2_000)}}, 20)
         self.assertEqual([(x["what"], x["only"], x["stops"]) for x in told["blocked"]], [("注释统筹", "AI 注", False)])
         self.assertEqual(told["ok_until"], "成书")
-        self.assertIn("只欠AI 注，不挡正文", told["words"])
+        self.assertIn("只缺AI 注，不影响正文", told["words"])
 
     def test_the_page_never_hands_over_a_path(self) -> None:
         root = make_temp_dir("fit_")

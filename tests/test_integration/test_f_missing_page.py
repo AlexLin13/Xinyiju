@@ -143,7 +143,7 @@ class TestMissingPage(unittest.TestCase):
 
         code, said = f.command("开办", pdf, self.tmp / "另一本", "--书名", "四页", "--收件记录", self.tmp / "另一份")
         self.assertEqual(code, 2, said)
-        self.assertIn("只备了这一份", said)
+        self.assertIn("它只能办这一份", said)
         self.assertFalse((self.tmp / "另一本").exists())
         self.assertFalse((self.tmp / "另一份").exists())
 

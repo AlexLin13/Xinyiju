@@ -92,7 +92,7 @@ class FromPickToBook(TwoReadings):
         app_connect._take(self.desk, [self.book])
         told = self.seen()["encoding"]
         self.book.write_bytes(RAW + b"More.\n")
-        with self.assertRaisesRegex(workbench.Refused, "变了"):
+        with self.assertRaisesRegex(workbench.Refused, "变过"):
             self.desk.do({"action": "choose_encoding", "id": told["id"], "encoding": "utf-8"})
         self.assertIsNone(self.seen()["picked"])
 

@@ -13,7 +13,7 @@ from xinyiju import connections
 from xinyiju.api_connector import ApiConnector
 from xinyiju.credentials import Secret
 
-FAKE_KEY = "sk" + "-" + "fakeapimark0123456789abcdefFAKE"  # 虚构的
+FAKE_KEY = "sk" + "-" + "fakeapimarkNOTREAL0123456789abcdefFAKE"  # 虚构的
 
 MODELS = {"anthropic": "claude-opus-5-6", "openai": "gpt-5.4-2026-03-05", "gemini": "gemini-3-flash-preview",
           "deepseek": "deepseek-flash", "other": "vendor/some-model"}
@@ -21,17 +21,21 @@ THIRD = "https://third.example.invalid/v1"
 
 
 def fact(which: str, **over: Any) -> dict[str, Any]:
+    """书里那一份服务说明，样子和 connections.snapshot 配出来的一样；摘要照改过以后的内容算。"""
     if which == "other":
         made = {"connection": "openai-1", "label": "别家兼容服务", "protocol": "openai", "base": THIRD, "model": MODELS[which],
                 "sees_images": True, "context_tokens": 200_000, "max_output_tokens": 64_000, "image_tokens": 3000,
-                "basis": "你填的"}
+                "basis": "你填的", **connections._blank(), "trust": "reader"}
     else:
         preset = connections.OFFICIAL[which]
         model = next(m for m in preset["models"] if m["name"] == MODELS[which])
         made = {"connection": which, "label": preset["label"], "protocol": preset["protocol"], "base": preset["base"],
                 "model": model["name"], **{k: v for k, v in model.items() if k != "name"}}
+    made.update(format=connections.FORMAT, protocol_version=connections.VERSIONS[made["protocol"]], rates=None, facts_version="0" * 12,
+                rates_version=None)
     made.update(over)
     made.setdefault("host", connections.host_of(made["base"]))
+    made["digest"] = connections.digest(made)
     return made
 
 
@@ -86,6 +90,32 @@ def other(text: str = "{}", **over: Any) -> bytes:
     return openai(text, **{"model": MODELS["other"], **over})
 
 
+def ds(content: Any = "{}", *, prompt: int = 100, hit: int = 0, output: int = 50, finish: str = "stop", **over: Any) -> bytes:
+    """数和项可以随意改的 DeepSeek 回件：over 换掉顶层的哪几项，给 None 就去掉那一项。"""
+    body = {
+        "id": "ds-1", "object": "chat.completion", "created": 1, "model": MODELS["deepseek"], "system_fingerprint": "fp",
+        "choices": [{"index": 0, "finish_reason": finish, "logprobs": None, "message": {
+            "role": "assistant", "content": content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)}}],
+        "usage": {"prompt_tokens": prompt, "completion_tokens": output, "total_tokens": prompt + output,
+                  "prompt_tokens_details": {"cached_tokens": hit, "prompt_cache_hit_tokens": hit, "prompt_cache_miss_tokens": prompt - hit}},
+        **over}
+    return json.dumps({k: v for k, v in body.items() if v is not None}, ensure_ascii=False).encode("utf-8")
+
+
+def refusal(status: int, *, error_type: str | None = None, message: str | None = None) -> tuple[int, bytes]:
+    kinds = {408: "request_timeout_before_accept", 429: "rate_limit_error", 503: "server_overloaded"}
+    kind = error_type if error_type is not None else kinds.get(status, "x")
+    said = message if message is not None else f"原话里带着 {FAKE_KEY}"
+    return status, json.dumps({"error": {"message": said, "type": kind}}).encode()
+
+
+def asked(body: bytes) -> dict[str, Any]:
+    """从 OpenAI、DeepSeek 写法的请求正文里取回这次要办的单位和材料。"""
+    content = json.loads(body)["messages"][1]["content"]
+    text = content if isinstance(content, str) else content[0]["text"]
+    return json.loads(text.split("\n", 1)[1].split("\n\n上一次交回的", 1)[0])
+
+
 REPLY = {"anthropic": anthropic, "openai": openai, "gemini": gemini, "deepseek": deepseek, "other": other}
 # 默认回件里的数：没走缓存的输入、缓存读、缓存写、输出、其中思考
 COUNTS = {"anthropic": (70, 10, 20, 50, 5), "openai": (90, 10, 0, 50, 5), "gemini": (90, 10, 0, 50, 5),
@@ -102,9 +132,15 @@ class ApiWire:
         self.script, self.answer = list(script), answer
         self.sent: list[dict[str, Any]] = []
         self.opened = 0
+        self.before_begin: Any = lambda: None  # 连好了、还没进闸写头
+        self.before_read: Any = lambda: None  # 写完了、还在等回件
+        self.fail_open: Exception | None = None
 
     def open(self, fact: dict[str, Any]) -> "_Link":
         self.opened += 1
+        if self.fail_open is not None:
+            raise self.fail_open
+        self.before_begin()
         return _Link(self, fact)
 
     @property
@@ -126,6 +162,7 @@ class _Link:
         self.now["body"] = body
 
     def read(self, seconds: float) -> tuple[int, bytes]:
+        self.wire.before_read()
         step = self.wire.script.pop(0) if self.wire.script else self.wire.answer(self.now["body"])
         if isinstance(step, BaseException):
             raise step

@@ -29,14 +29,13 @@ from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
 from . import d_draft as d
-from . import commission, contents, e_check, e_state, e_store, e_web, edition, n_state, r_state
+from . import commission, contents, e_check, e_state, e_store, e_web, edition, n_state, quote, r_state
 from .config import DEFAULT_PAGE_IMAGE_CONFIG, PageImageConfig
 from .d_deliver import read_snapshot
 from .registry import FIGURE_MODES, WEB_ENTRY_FILE
 
 # 现在新出的网页用这一号。书稿版号与网页格式号各自独立。
-WEB_FORMAT = contents.SINCE
-_OLDER_FORMATS = (5,)  # 已经在读者手里的旧号：拼法留着不动，丢了、坏了照它原来那一号重做
+WEB_FORMAT = 6
 DEFAULT_FIGURE_MODE = "裁图"
 _PENDING = (e_store.REQUEST_UNFINISHED, e_store.REQUEST_PREPARED)
 
@@ -150,20 +149,16 @@ def _mode_when_requested(store: Any, segment_id: str) -> str:
 # --- 制作依据 ---
 
 
-# 起初就记进依据的几项，等不等于默认都写；_NOT_IN_WEB 和网页长什么样无关，从来不写
-_FIRST_CONFIG = ("page_image_long_side_px", "crop_scale_factor", "figure_padding_ratio", "review_zoom_overlap")
-_NOT_IN_WEB = ("zoom_min_side_ratio",)
+_NOT_IN_WEB = ("zoom_min_side_ratio",)  # 和网页长什么样无关，从来不记进依据
 
 
-def _config_basis(page_config: PageImageConfig, web_format: int = WEB_FORMAT) -> dict[str, Any]:
-    """输出配置里决定网页的几项。后来添的项等于默认就不写：先前的程序没有这一项，旧书的依据要照样对得上。"""
-    plain = asdict(DEFAULT_PAGE_IMAGE_CONFIG)
-    return {"网页格式": web_format, "页图": {
-        k: v for k, v in asdict(page_config).items() if k in _FIRST_CONFIG or (k not in _NOT_IN_WEB and v != plain[k])}}
+def _config_basis(page_config: PageImageConfig) -> dict[str, Any]:
+    """输出配置里决定网页的几项。"""
+    return {"网页格式": WEB_FORMAT, "页图": {k: v for k, v in asdict(page_config).items() if k not in _NOT_IN_WEB}}
 
 
 def _annotated_basis(store: Any, got: n_state.Annotations) -> dict[str, Any]:
-    """要不要、注和导读各用哪一版。老书没有这几样，依据里一个字也不添。书末怎样措辞是程序的事，不进依据。"""
+    """要不要、注和导读各用哪一版。没做这几道的书，依据里一个字也不添。书末怎样措辞是程序的事，不进依据。"""
     if got.said is None:
         return {}
     if got.why_no_guide == n_state.NOT_IN_THIS_ONE:  # 先读的正文：只写选了哪几样还没到，不写办到哪一步
@@ -186,7 +181,7 @@ def _basis(
     return {
         **annotated,
         "目录": contents.rows_of(store, snapshot, e_state.web_segments(states), frozenset(aside), commission.book_title(store)),
-        **({"题名区": front} if (front := contents.front(store)) else {}),
+        **({"题名区": front} if (front := {**contents.front(store), **quote.told_in_book(store)}) else {}),
         **({"待定位": loose} if annotated.get("注") and (loose := _loose(store, snapshot, states, edits)) else {}),
         **({"收在书末": aside} if aside else {}),  # 没有的不写，先前的书依据不变
         **({"读者改书": {"改到第几个动作": edits.standing, "有效记号": snapshot["reader_marks"], "销掉的缺口": snapshot["closed_gaps"]}}
@@ -196,9 +191,9 @@ def _basis(
         "段": [{"段号": s["segment_id"], "来源版本": s["version_id"], "处置": states[s["segment_id"]].state,
                "译文版本": states[s["segment_id"]].translation_version_id} for s in snapshot["segments"]],
         "图的放法": figures,
-        "输出配置": _config_basis(page_config, WEB_FORMAT),
+        "输出配置": _config_basis(page_config),
         "没办成的": missing,
-        # 真去写的时候，列出来的都确认过了；没有要确认的就空着，多给的码不算
+        # 真去写的时候，列出来的要么确认过，要么签单时说好照实标出、不再问；没有缺项就空着，多给的码不算
         "确认的范围": sorted(kind for kind, items in missing.items() if items),
     }
 
@@ -231,7 +226,7 @@ def _changes(store: Any, request: dict[str, Any], basis: dict[str, Any], snapsho
         return e_store.production_digest(candidate) == request["input_digest"]
 
     if not matches(then):
-        if matches({**then, "输出配置": _config_basis(DEFAULT_PAGE_IMAGE_CONFIG, basis["输出配置"]["网页格式"])}):
+        if matches({**then, "输出配置": _config_basis(DEFAULT_PAGE_IMAGE_CONFIG)}):
             said.append("输出配置：开始时用的是默认的，现在不是")
         else:
             said.append(f"{'另外，' if said else ''}书名、输出配置、各段的处置、注和导读、没办成的清单里至少有一样变了"
@@ -366,19 +361,18 @@ def _builder(store: Any, now: edition.Edition, basis: dict[str, Any], figures: d
 
 
 def _layout(basis: dict[str, Any]) -> dict[str, Any]:
-    """照依据里钉着的格式号、目录和欠项拼；旧版重做也从这里取。"""
+    """照依据里钉着的目录和欠项拼；补制从前出过的一版也从这里取。"""
     if not can_lay(basis) or "目录" not in basis:
         raise ValueError("此版网页格式不受支持或目录依据缺失")
-    return {"web_format": format_of(basis), "outline": basis["目录"], "not_yet": tuple(_owed(basis)),
-            "loose": frozenset(basis.get("待定位", ())), "front": basis.get("题名区", {})}
+    return {"outline": basis["目录"], "not_yet": tuple(_owed(basis)), "loose": frozenset(basis.get("待定位", ())), "front": basis.get("题名区", {})}
 
 
 def can_lay(basis: dict[str, Any]) -> bool:
     """这一份依据用的那一号格式，这个程序还拼不拼得出。"""
-    return format_of(basis) in (*_OLDER_FORMATS, WEB_FORMAT)
+    return format_of(basis) == WEB_FORMAT
 
 
-def format_of(basis: dict[str, Any]) -> float:
+def format_of(basis: dict[str, Any]) -> int:
     """这一份依据照的是哪一号格式；没有记下的算 0。"""
     return basis.get("输出配置", {}).get("网页格式", 0)
 
@@ -410,7 +404,7 @@ def _put_out(store: Any, request: dict[str, Any], now: edition.Edition, basis: d
 def _check(store: Any, folder: Path, now: edition.Edition, basis: dict[str, Any], figures: dict[str, str], page_config: PageImageConfig,
            *, pages_copied: bool) -> None:
     e_check.check_web(store, folder, now.snapshot, e_state.web_segments(now.states), title=basis["书名"], figure_modes=figures,
-                      page_config=page_config, aside=now.aside, web_format=basis["输出配置"]["网页格式"], scope=now.scope,
+                      page_config=page_config, aside=now.aside, scope=now.scope,
                       pages_copied=pages_copied)
 
 
@@ -491,9 +485,7 @@ def look(store: Any, now: edition.Edition | None = None) -> dict[str, Any]:
     same = record is not None and basis is not None and record in _twins(store, e_store.production_digest(basis))
     half = _half(store, now, basis)
     openable = [r["web_version"] for r in r_state.published(store) if r != record and e_store.fault_of(store, r, glance=True) is None]
-    saved = record and r_state.basis_of(store, record["production_id"])
-    older = bool(saved) and format_of(saved["basis"]) in _OLDER_FORMATS  # 从前的排版：照样读，要新排版由读者自己点
-    out = {"version": record and record["web_version"], "older": older, "scope": record and e_store.scope_of(store, record["production_id"]),
+    out = {"version": record and record["web_version"], "scope": record and e_store.scope_of(store, record["production_id"]),
            "same": same or (record is not None and not changes), "healthy": record is not None and fault is None,
            "changes": changes, "half": half, "others": openable, "damaged": [] if fault is None else fault[1]}
     reading = [READ_ON, TAKE] * (record is not None and fault is None)
@@ -507,7 +499,7 @@ def look(store: Any, now: edition.Edition | None = None) -> dict[str, Any]:
         what = {e_store.GONE: "整个文件夹不见了", e_store.NO_ENTRY: "入口 index.html 不见了"}.get(kind, f"里头有 {len(files)} 个文件和出的时候不一样：{'、'.join(files[:5])}")
         able = bool(changes) or now is not None
         return {**out, "state": kind, "can": [UPDATE if changes else REPAIR] if able else [], "words":
-                f"{name} {what}，没有动它。" + (("书后来也改过，照现在的另出一版就是。" if changes else "正文的依据都在，可以照现在的排版另出一份。" if older else "依据都在，可以另号修一份一模一样的。") if able else "眼下修不了。")
+                f"{name} {what}，没有动它。" + (("书后来也改过，照现在的另出一版就是。" if changes else "依据都在，可以另号修一份一模一样的。") if able else "眼下修不了。")
                 + (f"还能打开的旧版：{'、'.join(openable)}。" if openable else "")}
     if changes and now is not None:
         return {**out, "state": CHANGED, "can": [UPDATE, *reading], "words": f"{name} 以后又变了 {len(changes)} 处：{'；'.join(changes)}。阅读版还没有更新。"}
@@ -576,11 +568,8 @@ def _facts(basis: dict[str, Any]) -> dict[str, Any]:
 
 
 def _both_facts(was: dict[str, Any], now: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """两份依据里书上的事实。从前那一号没有题名区，也就没有记；缺着它不算书改过，不催读者重出。"""
-    a, b = _facts(was), _facts(now)
-    if "题名区" not in was and format_of(was) in _OLDER_FORMATS:
-        b.pop("题名区", None)
-    return a, b
+    """两份依据里书上的事实。"""
+    return _facts(was), _facts(now)
 
 
 def _same_facts(was: dict[str, Any], now: dict[str, Any]) -> bool:

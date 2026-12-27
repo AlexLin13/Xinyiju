@@ -20,6 +20,8 @@ from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 
+from . import connections
+
 KINDS = ("requests", "tokens", "input_tokens", "output_tokens")
 LONGEST_WAIT = 65.0  # 等额度至多这么久，过了照发
 ABSURD = 600.0  # 说要等这么久以上的，当作没说
@@ -67,15 +69,10 @@ def read_headers(protocol: str, headers: dict[str, str], now: float) -> tuple[di
     except (KeyError, TypeError, ValueError):
         pass
     found: dict[str, tuple[int, float, int | None]] = {}
-    for kind in KINDS:
-        if protocol == "anthropic":
-            name = f"anthropic-ratelimit-{kind.replace('_', '-')}-"
-            left, limit, reset = low.get(name + "remaining"), low.get(name + "limit"), _sane(_until(low.get(name + "reset"), server_now))
-        elif protocol == "openai":
-            left, limit = low.get(f"x-ratelimit-remaining-{kind}"), low.get(f"x-ratelimit-limit-{kind}")
-            reset = _sane(_duration(low.get(f"x-ratelimit-reset-{kind}")))
-        else:
-            continue
+    where = connections.PACE_HEADERS.get(protocol)
+    for kind in KINDS if where else ():
+        left, limit, until = (low.get(where[k].format(kind=kind, dashed=kind.replace("_", "-"))) for k in ("left", "limit", "reset"))
+        reset = _sane(_until(until, server_now) if where["clock"] else _duration(until))
         if _count(left) is not None and reset is not None:
             found[kind] = (_count(left), now + reset, _count(limit))
     retry = None

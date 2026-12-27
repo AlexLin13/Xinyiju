@@ -178,11 +178,12 @@ class TestWholeBook(unittest.TestCase):
 
         # 2 骑缝开了，只照录了一页
         killed(*go_on, kill_at="one_transcribe")
-        self.assertEqual(sent(), ["seam_p1_p2", "seam_p2_p3", "seam_p3_p4", "seam_p4_p5", "tr_p1"])
+        looks = [f"pf_p{i}" for i in range(1, 6)]  # 先看原页和看接缝同一轮
+        self.assertEqual(sent(), ["seam_p1_p2", "seam_p2_p3", "seam_p3_p4", "seam_p4_p5", *looks, "tr_p1"])
 
         # 3 第 3 页照录，对方已经受理，回件还没存下
         killed(*go_on, changed={"tr_p3#1": {"crash_before_returning": True}})
-        self.assertEqual(sent()[5:], ["tr_p2", "tr_p3"])
+        self.assertEqual(sent()[10:], ["tr_p2", "tr_p3"])
         third = f.received(ledger)[-1]["attempt_id"]
         self.assertEqual(self.sending(book, third), ("in_flight", None))
         self.assertEqual(f.queries(ledger), [])
@@ -200,7 +201,7 @@ class TestWholeBook(unittest.TestCase):
         self.assertIn("attempt_uncertain", events)
         self.assertNotIn("response_persisted", events)
         self.assertEqual(f.queries(ledger), [third])
-        self.assertEqual(len(sent()), 7)
+        self.assertEqual(len(sent()), 12)
 
         # 5 底本已经交出，第一张翻译还没派。途中压住第 4 页照录，看一次进度
         entered, release = self.tmp / "第四页在外", self.tmp / "放行第四页"
@@ -225,7 +226,7 @@ class TestWholeBook(unittest.TestCase):
         # 换了地方，先认过才接着花钱；没认以前点继续，一件也不发
         code, said = f.command("继续", moved, "--收件记录", ledger)
         self.assertEqual((code, len(sent())), (3, 24), said)
-        self.assertIn("像是搬来的", said)
+        self.assertIn("可能是移动过来的", said)
         self.assertEqual(f.command("认这里", moved)[0], 0)
         self.assertTrue((self.home / "办理处.json").is_file())  # 登记落在隔开的设置夹里
         go_on = ("继续", moved, "--收件记录", ledger)
@@ -304,9 +305,10 @@ class TestWholeBook(unittest.TestCase):
                 self.assertEqual(second["zoom_crop"], "zoom_p3")
 
     def test_transcribe_zoom_stops_if_the_second_step_cannot_get_budget(self) -> None:
-        store, fake, disp, snap = self.run_book(strong=False, zoom=True, budget=108_000)
+        # 看接缝 4 件、先看原页 5 件、照录 5 件，各花一千、各占十万：第 14 件正好占得下，第 3 页的第二步差一千
+        store, fake, disp, snap = self.run_book(strong=False, zoom=True, budget=113_000)
         self.assertIsNone(snap)
-        self.assertEqual(fake.count_received_requests(), 9)
+        self.assertEqual(fake.count_received_requests(), 14)
         self.assertEqual(store.get_book_meta()["stop_reason"], "budget_exhausted")
         order = disp.get_work_order("tr_p3")
         self.assertEqual(order["status"], "pending")

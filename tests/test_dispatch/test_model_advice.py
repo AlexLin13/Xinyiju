@@ -133,7 +133,7 @@ class Challenges(Advised):
             plan["services"][OPUS]["sees_images"] = None
             rows = self.see(books.CLEAR, plan)
         self.assertEqual((rows["transcribe"]["advice"], rows["transcribe"]["suggest"]), ("blocked", None))
-        self.assertIn("没有一个办得了", rows["transcribe"]["words"])
+        self.assertIn("现有的模型都不能用", rows["transcribe"]["words"])
         self.assertEqual(rows["translate"]["advice"], "keep")
 
 

@@ -14,7 +14,7 @@ from typing import Any
 from . import commission as cm
 from . import d_doubts as doubts_mod
 from . import d_draft as d
-from . import api_connector, api_protocols, d_across, d_phase, decisions, e_state, estimate_scope, money_guard, pricing, r_state, scenes, tokens, tryout
+from . import api_connector, api_protocols, batches, d_across, d_phase, decisions, e_state, estimate_scope, money_guard, pricing, r_state, scenes, tokens, tryout
 from . import plan as plans
 from .config import DEFAULT_CONFIG
 from .d_deliver import NOT_ASKED, read_snapshot
@@ -82,7 +82,7 @@ def accept_first(store: Any, token: str, made: dict[str, Any], early: dict[str, 
         if step(store) != HOLD:
             raise cm.StaleConfirmation("这本书已经委托过了")
         if made["token"] != token:
-            raise cm.StaleConfirmation("给的码对不上现在这张单子：原书、页、服务、价或者上限变过。请看过新的一张再点")
+            raise cm.StaleConfirmation("报价已经变化：原书、页、服务、价格或上限变过。请核对新的报价再确认")
         if made["why_not"]:
             raise ValueError("；".join(made["why_not"]))
         said, _ = decisions.record(w.conn, decisions.SIGN, "首次委托", token, {"停点": cm.TO_TRIAL, "上限": early["cap_micros"], "试译": made["try_translate"]["on"]})
@@ -122,7 +122,7 @@ def early_commission(pages: list[str], trial_pages: int, model: str, cap_micros:
 def _check_second(second: str, model: str, offered: tuple[str, ...] | None = None) -> None:
     """offered 是这条连接上能看图的型号；不给就不核。"""
     if second and second == model:
-        raise ValueError(f"更强型号和平时用的 {model} 一样，等于没选；要选就选另一个，不换就空着")
+        raise ValueError(f"更强型号和默认的 {model} 相同，请选另一个，或者留空")
     if second and offered is not None and second not in offered:
         raise ValueError(f"更强型号“{second}”这条连接上没有，或者它看不了图；能选的有：{'、'.join(offered)}")
 
@@ -514,7 +514,7 @@ def _findings(store: Any, phase: d_phase.Phase, by_id: dict[str, Any]) -> list[d
 
 def start_offer(store: Any, *, pages: list[str] | None = None, cap_micros: int | None = None,
                 model: str | None = None, second: str | None = None, plan: dict[str, Any] | None = None, stop: str = cm.TO_NAMES,
-                title: str | None = None, notes: bool = True, guide: bool = True, keep_missing: bool = False,
+                title: str | None = None, notes: bool = True, guide: bool = True, keep_missing: bool = True,
                 front_matter: bool = False, money: Any = None) -> dict[str, Any]:
     """看完试读以后的那一张单子。范围、上限、型号、办到哪里由读者定；不给的用默认：全书、现在的上限、原来的型号、办到定名。
 
@@ -523,13 +523,14 @@ def start_offer(store: Any, *, pages: list[str] | None = None, cap_micros: int |
     second：复看仍拿不准时换哪个更强的型号再看一次；不给照原来选的，给空就是不换。
     stop：办到定名（开译前再看报价），或者办到成书（贯通）。估计和建议上限只算到那里。title 是读者这次定的中文书名。
     notes、guide、keep_missing、front_matter（出版事务也译）只有办到成书才用得上，和定名那一张一起存着，不生效。
+    keep_missing 默认是真：没抄出、没对校、没译成、没校完的照实标在成书里；读者选了交书前问的是假。
     """
     c, order = cm.current(store), d.page_ids(store)
     trial = next(p for p in d_phase.phases(store) if p.kind == d_phase.TRIAL)
     if stop not in (cm.TO_NAMES, cm.TO_BOOK):
         raise ValueError(f"只能选办到“{cm.TO_NAMES}”还是“{cm.TO_BOOK}”")
     if stop == cm.TO_BOOK and not pricing.by_token(store):
-        raise ValueError("这本书不是按 Token 办的，要读完页看过报价再开译")
+        raise ValueError("这本书不是按 Token 计量的，要看过正式报价再开译")
     if unknown := sorted(set(pages or ()) - set(order)):
         raise ValueError(f"原书没有第 {'、'.join(p[1:] for p in unknown)} 页")
     if pages is None:  # 按 Token 办的书，开书时写过范围的照那个范围，不悄悄变回全书；要读全书由他在单子上改
@@ -595,7 +596,8 @@ def start_offer(store: Any, *, pages: list[str] | None = None, cap_micros: int |
             "bound": basis.get("预计累计界"), "rates": rates,
             "scope": estimate_scope.scope(store, estimate_scope.TO_BOOK if stop == cm.TO_BOOK else estimate_scope.TO_NAMES, est, pages=pages,
                                           options={"AI 注": notes, "导读": guide} if stop == cm.TO_BOOK else {}, spent=spent)} if plan else {}),
-        "money": guard["view"], "why_not": guard["why"], "stop": stop, "chosen": chosen, "plan": plan, "price": basis["计价"], "second_model": second,
+        **({"batch": batches.on_sheet(plan, est, spent, basis["上限"], tokens.suggest_cap(spent, est, est["单件最大"]), guard["view"])} if plan else {}),
+        "money": guard["view"], "why_not": [*batches.unchosen(plan), *guard["why"]], "stop": stop, "chosen": chosen, "plan": plan, "price": basis["计价"], "second_model": second,
         "token": cm.token_of(basis), "basis": basis, "pages": pages, "all_pages": order, "model": model,
         "spent": spent, "estimate": est, "cap_micros": basis["上限"],
         "title": got["title"] if got else "", "author": got["author"] if got else "", "reader_title": basis["书名"],
@@ -621,17 +623,18 @@ def _model_advice(store: Any, trial: d_phase.Phase, model: str) -> str:
     for page, who in read_by(store).items():
         if page in trial.pages and who != model:
             copied.setdefault(who, []).append(page[1:])
-    said = [f"第 {'、'.join(sorted(pages, key=int))} 页是 {who} 试读时抄的，照旧留用，不重抄；往后的用 {model}。"
-            for who, pages in copied.items()] or [f"照旧用 {model}。"]
+    said = [f"第 {'、'.join(sorted(pages, key=int))} 页是 {who} 试读时照录的，继续使用；之后的用 {model}。"
+            for who, pages in copied.items()] or [f"继续使用 {model}。"]
     if unsure := sum(len(r["doubt_ids"]) for r in snap["unsure"]):
-        said.append(f"试读里有 {unsure} 处复看以后仍拿不准，可以选一个更强的型号，只在这种时候换它再看一次。")
+        said.append(f"试读里有 {unsure} 处复看以后仍拿不准，可以选一个更强的模型，只在这种情况使用。")
     if lost := snap["pending_pages"]:
         said.append(f"第 {'、'.join(p[1:] for p in lost)} 页没有抄出来。")
-    return "".join(said) + "没有试过的型号，不说它行；换不换由你定。"
+    return "".join(said) + "没有真实用过的模型，效果未知。"
 
 
-CONDITIONS = ("读完全书重新算，已用加还要用的（照高的那一头）没有超过这次签的预计累计界", "上限够用", "没有缺页，没有没核过的地方",
-              "读者定的名字之间不冲突", "每一件都装得下", "范围、服务、派单、选项、价都没有变", "签了以后没有停过、暂停过", "签了以后没有改过名、改过稿")
+CONDITIONS = ("读完全书重算，已用和较高的预计没有超过这次确认的预计累计界", "上限够用", "每一件都装得下",
+              "范围、服务、模型、选项、价格都没有变", "确认以后没有停止或暂停过")
+CARRIED = "没抄出来的页、没对校的地方、没核完的疑问、确认以后改的名字，不会因此停下，成书里照实写明"
 
 
 def accept_start(store: Any, token: str, **asked: Any) -> bool:
@@ -644,10 +647,12 @@ def accept_start(store: Any, token: str, **asked: Any) -> bool:
         if c is not None and c["stage"] == cm.READING and c["token"] == token:
             return False
         if step(store) != WAIT_START:
-            raise cm.StaleConfirmation("现在没有等着确认的开工单")
+            raise cm.StaleConfirmation("现在没有等待确认的报价")
         offer = start_offer(store, **asked)
         if offer["token"] != token:
-            raise cm.StaleConfirmation("给的码对不上现在这张开工单：范围、上限、型号、书名或者账变过。请看过新的一张再确认")
+            raise cm.StaleConfirmation("报价已经变化：范围、上限、模型、书名或费用记录变过。请核对新的报价再确认")
+        if why := batches.unchosen(offer["plan"]):
+            raise ValueError(why[0])
         to_book = offer["stop"] == cm.TO_BOOK
         said, _ = decisions.record(w.conn, decisions.SIGN, "开工单", token, {
             "停点": offer["stop"], "选项": offer["chosen"] if to_book else {}, "上限": offer["cap_micros"], "预计累计界": offer.get("bound")})

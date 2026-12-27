@@ -106,7 +106,7 @@ def estimate(counts: dict[str, int], plan: dict[str, Any], page_count: int, *, w
     standard = pricing._TOKENS_PER_PAGE
     per_page = standard if whole is None or page_count <= 0 else whole / page_count
     rows: dict[tuple[str, str], dict[str, Any]] = {}
-    largest, guessed = 0, set()
+    largest, guessed, each = 0, set(), {}
     for label, n in counts.items():
         process, images, text, out = pricing._SIZES.get(label, pricing._OTHER)
         more_in, more_out, items = pricing._GROWS.get(label, (0, 0, 0))
@@ -145,6 +145,8 @@ def estimate(counts: dict[str, int], plan: dict[str, Any], page_count: int, *, w
         most = pictures + 4 * text + deepseek.FRAME_TOKENS + _output_cap(process, load, fact)
         bound = largest_bound(fact, process) if largest_bound else None
         largest = max(largest, most, bound or 0)
+        # 真占额的那个最坏数：说明、最低输出（连思考）照连接给的，材料照四倍，比平常写得长的再加上
+        each[label] = most if bound is None else pictures + 4 * text + deepseek.FRAME_TOKENS + bound + max(0, _output_cap(process, load, fact) - _output_cap(process, deepseek.Load(), fact))
         row = rows.setdefault((process, ref), {"工序": process, "型号引用": ref, "件数": 0, "预计输入": 0, "预计输出": 0, "最高": 0})
         row["件数"] += n
         row["预计输入"] += n * (pictures + text)
@@ -153,7 +155,7 @@ def estimate(counts: dict[str, int], plan: dict[str, Any], page_count: int, *, w
     parts = list(rows.values())
     words = [f"{ref} 没写一张页图最多记几个 Token，预计里暂按每张 {IMAGE_TOKENS_GUESS} 个估" for ref in sorted(guessed)]
     return {"件数": counts, "预计": sum(r["预计输入"] + r["预计输出"] for r in parts), "最高": sum(r["最高"] for r in parts),
-            "单件最大": largest, "分项": parts, "words": words}
+            "单件最大": largest, "各件最大": each, "分项": parts, "words": words}
 
 
 def density(store: Any) -> tuple[int, int] | None:
@@ -168,6 +170,15 @@ def density(store: Any) -> tuple[int, int] | None:
     return round(sum(map(deepseek.fit_tokens, texts)) / len(texts)), round(chars / len(texts))
 
 
+def needed_cap(spent: int, est: dict[str, Any]) -> int | None:
+    """选了批处理的单子，上限至少给到多少才放得下最大的一轮同时在外：已花的，加这一段往高里估的用量，再加那一轮每件都照最坏的占。没选的是空。
+
+    占额办完就放，不是会花掉的数。读完书件数比估的还多的，到装不下的那一轮照平常“上限不够”停下。
+    """
+    out = est.get("批处理占用")
+    return None if not out else spent + est["高"] + out
+
+
 def suggest_cap(spent: int, est: dict[str, Any] | int, largest_single: int,
                 at_once: int = DEFAULT_CONFIG.max_in_flight_orders) -> int:
     """建议上限（累计总数，和总账同一个口径）。spent 是已经花掉和占着的，est 是这一次要准的那一段还要办的“预计”。
@@ -179,7 +190,7 @@ def suggest_cap(spent: int, est: dict[str, Any] | int, largest_single: int,
     只算这一次拟准的范围：开书只管识书和试读，办到定名只管读页和定名，办到成书管到附项。单另加一件的（试译）只加那一件的占额。
     """
     likely = est["预计"] if isinstance(est, dict) else est
-    need = max(math.ceil(likely * MARGIN), likely + largest_single * at_once)
+    need = max(math.ceil(likely * MARGIN), likely + largest_single * at_once, needed_cap(0, est) or 0 if isinstance(est, dict) else 0)
     return -(-(spent + need) // CAP_STEP) * CAP_STEP
 
 
@@ -223,7 +234,7 @@ def dollars(rows: list[dict[str, Any]], rates: Rates | None = None) -> dict[str,
     priced, unpriced, unknown = False, 0, 0
     for row in rows:
         if "预计输入" in row:
-            count, own = row["件数"], rates(row["型号引用"]) if rates else None
+            count, own = row["件数"], _price_of(row, rates) if rates else None
             tokens = {"input": row["预计输入"], "output": row["预计输出"]}
         elif row["input"] is None:
             unknown += bool(row["charged"])
@@ -256,6 +267,12 @@ def dollars(rows: list[dict[str, Any]], rates: Rates | None = None) -> dict[str,
     return {**result, "words": f"至少约 {told}，另有 {'，'.join(gaps)}"}
 
 
+def _price_of(row: dict[str, Any], rates: Rates) -> dict[str, Any] | None:
+    """预计的一行照哪份价：走批处理的只认填过的批处理价，没填就是没有，不拿平时价打折顶替。"""
+    own = rates(row["型号引用"])
+    return connections.batch_price(own) if row.get("批处理") else own
+
+
 def flat(est: dict[str, Any]) -> dict[str, Any]:
     """只有一个数的估计，低、高两头写成一样，和两种情景的那种一样用。"""
     rows = [{**r, **{side + k: r["预计" + k] for side in ("低", "高") for k in ("输入", "输出")}} for r in est["分项"]]
@@ -278,16 +295,17 @@ def priced(est: dict[str, Any], rates: Rates) -> dict[str, Any]:
 
     价是读者在“连接”里填的每百万 Token 几块；另写了币种的照那个币种，几种币不换算、不混加。
     """
-    models: dict[str, dict[str, Any]] = {}
+    models: dict[Any, dict[str, Any]] = {}
     for row in est["分项"]:
-        made = models.setdefault(row["型号引用"], {"model": row["型号引用"], "input": [0, 0], "output": [0, 0]})
+        batch = bool(row.get("批处理"))
+        made = models.setdefault((row["型号引用"], batch), {"model": row["型号引用"], **({"batch": True} if batch else {}), "input": [0, 0], "output": [0, 0]})
         for n, side in enumerate(("低", "高")):
             made["input"][n] += row[side + "输入"]
             made["output"][n] += row[side + "输出"]
     known: dict[str, list[Decimal]] = {}
     lacking = []
-    for ref, row in models.items():
-        own = rates(ref) or {}
+    for (ref, batch), row in models.items():
+        own = _price_of({"型号引用": ref, "批处理": batch}, rates) or {}
         currency, missing = str(own.get("currency") or "USD"), []
         sums = [Decimal(0), Decimal(0)]
         for key, words in _RATE_WORDS.items():
@@ -303,7 +321,7 @@ def priced(est: dict[str, Any], rates: Rates) -> dict[str, Any]:
             sums = [s + n * r / 1_000_000 for s, n, r in zip(sums, row[key], (rate, max(rate, top)))]
         row |= {"rates": dict(own), "currency": currency, "lacking": missing, "subtotal": None if len(missing) == 2 else [f"{x:f}" for x in sums]}
         if missing:
-            lacking.append({"model": ref, "what": missing})
+            lacking.append({"model": ref, "what": [f"批处理的{x}" for x in missing] if batch else missing})
         if row["subtotal"] is not None:
             known[currency] = [a + b for a, b in zip(known.get(currency, [Decimal(0)] * 2), sums)]
     told = "，另加 ".join(_span(*both, _SIGNS.get(c, f"{c} ")) for c, both in known.items())
@@ -316,13 +334,13 @@ def priced(est: dict[str, Any], rates: Rates) -> dict[str, Any]:
 def cost(est: dict[str, Any], rates: Rates | None) -> dict[str, Any]:
     """单子上“预计”那一格：几个 Token，照读者填的价约多少钱；没有价的，展开才看的例价。钱只供参考，不进授权。"""
     money = priced(est, rates or (lambda _: None))
-    example = priced(est, lambda _: EXAMPLE_RATES)
+    example = priced(est, lambda _: {**EXAMPLE_RATES, "batch": {k: str(Decimal(v) / 2) for k, v in EXAMPLE_RATES.items()}})
     return {"low": est["低"], "high": est["高"], "likely": est["预计"], "words": f"{span(est['低'], est['高'])} {UNIT}", "money": money,
             "example": {**EXAMPLE_RATES, "words": example["words"], "note": f"按例价算一遍：每百万入 $4、出 $20。{EXAMPLE_NOTE}"}}
 
 
-MONEY_NOTES = ("缓存读写、阶梯价、按图或者按次另收的费、抵扣和优惠都没有算进去，这些条件不明的，以各家账单为准",
-               "价改了只影响往后，已经发出的照当时记下的价")
+MONEY_NOTES = ("没有计入缓存读写、阶梯价、按图或按次另收的费用、抵扣和优惠，以各家账单为准",
+               "改费率只影响之后的件，已经发送的按当时的费率")
 
 
 # --- 读账 ---
@@ -362,7 +380,7 @@ def sums(store: Any) -> dict[str, int]:
             "committed": committed, "cap": cap, "left": cap - committed}
 
 
-_WHY = {"initial": "首发", "retry_with_feedback": "带毛病再派", "split": "拆小再发", "reissue": "补发"}
+_WHY = {"initial": "首发", "retry_with_feedback": "带毛病再派", "split": "拆小再发", "reissue": "补发", "refill": "批内失败后补发"}
 
 
 def _count(value: Any) -> int | None:
@@ -411,16 +429,17 @@ def _corrections(store: Any) -> dict[str, list[dict[str, Any]]]:
 def _item(row: Any, corrections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     state, estimated = row["accounting_state"], bool(row["cost_estimated"])
     if state in ("reserved", "uncertain_charged"):
-        charged, result = int(row["reserved_max_cost_micros"]), "在途，按最高占着" if state == "reserved" else "结果不明，按最高占着"
+        charged, result = int(row["reserved_max_cost_micros"]), ("已提交，等待取回，按最高用量预留" if row["outcome"] == "awaiting_batch" else "在途，按最高用量预留") if state == "reserved" \
+            else "批内没有办成，是否收费未写明，按最高用量预留" if row["outcome"] == "failed_in_batch" else "结果不明，按最高用量预留"
     elif state == "settled":
         charged = int(row["actual_cost_micros"])
-        result = "没拿到用量，按最高暂记" if estimated else "迟到的回件，已结" if row["outcome"] == "late_archived" else "已结"
+        result = "没有用量，按最高用量暂记" if estimated else "迟到的回件，已结" if row["outcome"] == "late_archived" else "已结"
     else:
-        charged, result = 0, "没受理，没有占用"
+        charged, result = 0, "批内没有办成，服务商写明不收费，没有占用" if row["outcome"] == "failed_in_batch" else "没受理，没有占用"
     used = _reported(row["raw_response_json"], charged) if state == "settled" and not estimated else None
     said, served = _said(row["raw_response_json"]), json.loads(row["service"] or "null") or {}
     locked = (json.loads(row["money"] or "null") or {}).get("rates")  # 过金额保护时锁定的价；没有的认收件时记下的
-    held = {"reserved": "还在外面，照发出以前算的最高数占着", "uncertain_charged": row["error_detail"] or "没有回音",
+    held = {"reserved": "在途，按发送前计算的最高用量预留", "uncertain_charged": row["error_detail"] or "没有回音",
             "settled": (said.get("来源") or said.get("怎么算的") or "回件没有带用量") if estimated else ""}.get(state, "")
     return {
         "attempt_id": row["attempt_id"], "at": row["sent_at"], "process": row["process_name"], "model": row["model_name"],
@@ -428,7 +447,8 @@ def _item(row: Any, corrections: dict[str, list[dict[str, Any]]]) -> dict[str, A
         "order_id": row["order_id"], "label": _process_label(row["process_name"]), "units": [u["unit_id"] for u in json.loads(row["target_units_json"])],
         "connection": served.get("connection") or row["connector_name"], "host": served.get("host") or "", "reserved": int(row["reserved_max_cost_micros"]),
         "received_at": row["received_at"], "settled_at": row["settled_at"], "raw_usage": said.get("原始"), "held_because": held,
-        "corrections": corrections.get(row["attempt_id"], []),
+        "way": "批处理" if row["batch_id"] else "即时",
+        "corrections": corrections.get(row["attempt_id"], []), "batch": row["batch_id"], "refill_of": row["refill_of"],
         "result": result, "charged": charged, "estimated": state == "settled" and estimated,
         **({**used, "rates": locked or used["rates"], "times": "1.1" if money_guard.factor(said.get("原始"), served) == money_guard.WORST else None} if used else {**dict.fromkeys((*_PARTS, "reasoning")), "source": None, "rates": None, "extra": [], "cache_write_1h": None, "times": None}),
     }
@@ -489,7 +509,7 @@ def detail(store: Any) -> dict[str, Any]:
         "rows": [{"process": p, "label": _process_label(p), "model": m, **_sum_row(group)} for (p, m), group in groups.items()],
         "total": _sum_row(items), "items": items,
         "usd": money["words"] if money["known"] else None,
-        "usd_note": f"{money['words']}。照每件发出时填的费率算，只供参考，实际扣费看供应商",
+        "usd_note": f"{money['words']}。按每件发送时的费率估算，实际扣费以服务商账单为准",
     }
 
 

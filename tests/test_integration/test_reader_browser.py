@@ -420,7 +420,7 @@ class TestReadingInARealBrowser(unittest.TestCase):
         self.assertIn("Salt & <b>bread</b>", page.run("document.querySelector('#side-body').textContent"))
         page.run("document.querySelector('.part button').click()")  # 从原文那一截去看它印在哪里
         page.wait("document.querySelector('#side .mark') && document.querySelector('#side .leaf-title').textContent.includes('第 2 页')")
-        self.assertIn("大概", page.run("document.querySelector('#side .leaf-note').textContent"))
+        self.assertIn("大致范围", page.run("document.querySelector('#side .leaf-note').textContent"))
         page.run("document.querySelector('#side [data-leaf=next]').click()")
         self.assertIn("不在这一页", page.run("document.querySelector('#side .leaf-note').textContent"))
         self.assertEqual(page.troubles, [])
@@ -665,7 +665,7 @@ class TestBackFromRevising(ReviseBook):
         page.run("new Promise((done) => setTimeout(done, 700))")
         self.assertAlmostEqual(page.run(f"{text}.getBoundingClientRect().top - document.querySelector('.bar').offsetHeight"), was, delta=3)
         page.wait("document.querySelector('#undo')")
-        self.assertIn("已经锁住", page.run("document.querySelector('#side-body').textContent"))
+        self.assertIn("已锁定，模型不会改动", page.run("document.querySelector('#side-body').textContent"))
 
         # 请复看：先看单子，再过发送确认；看单子、取消都不发，确认了只发这一次，交回来的是建议
         before = len(self.sent_since())
@@ -673,13 +673,13 @@ class TestBackFromRevising(ReviseBook):
             document.querySelector('#ask-model textarea').value = '“沙洲”是哪里的？'; document.querySelector('#see-offer').click(); })()""")
         page.wait("document.querySelector('#offer')")
         offer = page.run("document.querySelector('#offer').textContent")
-        for words in ("第 6 页", "这一次最多（连同出错重发）300 模拟单位", "其中发一次最多占 100", "这一段的原文和译文", "累计上限", "交回来的只是建议"):
+        for words in ("第 6 页", "这一次最多（连同出错重发）300 模拟单位", "其中发一次最多占 100", "这一段的原文和译文", "累计上限", "返回的只是建议", "不论是否采纳都可能计费"):
             self.assertIn(words, offer)
         self.assertEqual(len(self.sent_since()), before)
         page.run("(() => { const b = document.querySelector('#pay'); b.focus(); b.click(); })()")
         page.wait("document.querySelector('#ask').open")
         sure = page.run("document.querySelector('#ask').textContent")
-        for words in ("将发送 1 项：普通 1 项，补发 0 项", "接收方", "第 6 页的整页图", "最多 300 模拟单位", "模拟服务，不扣钱", "授权范围", "不会发送", "不能撤回，可能仍会上传、返回并计费"):
+        for words in ("将发送 1 项", "接收方", "第 6 页的整页图", "最多 300 模拟单位", "模拟服务，不产生费用", "只限这一次复看", "不能撤回，可能仍会上传、返回并计费"):
             self.assertIn(words, sure)
         self.assertEqual(page.run("document.activeElement.textContent"), "取消")
         page.key("Escape", 27)
@@ -739,17 +739,11 @@ class TestBackFromRevising(ReviseBook):
         page.size(1000, 360)
         seg = SEG.format(sid)
         page.run(f"{seg}.querySelector('.text').click(); document.querySelector('#tab-edit').click()")
-        page.wait("document.querySelector('#side a.wrong')")
-        page.run("document.querySelector('#side a.wrong').click()")
-        page.wait(f"location.hash.startsWith('#/book/revise/revise/{sid}?v=v0001&from=read')")
-
-        def position() -> dict[str, Any]:
-            return desk.ask({"what": "reading_state", "book": base["book"], "book_id": base["id"]})["position"] or {}
-
-        end = time.monotonic() + 10
-        while position().get("segment") != sid:
-            self.assertLess(time.monotonic(), end, position())
-            time.sleep(0.05)
+        page.wait("document.querySelector('#preview')")
+        self.assertFalse(page.run("Boolean(document.querySelector('#side a[href*=revise]'))"))  # 修订页收起了，这里没有去处
+        page.call("Page.navigate", url=page.run(f"location.origin + '/#/book/revise/revise/{sid}'"))  # 从前存下的地址：打开的是这本书，不是那一页
+        page.wait("document.querySelectorAll('[data-key=tabs] button').length === 4")
+        self.assertNotIn("修订", page.run("document.querySelector('[data-key=tabs]').innerText"))
 
         self.change(sid, old + "（读者改过这一句）")
         banner = "document.querySelector('#banner').textContent"

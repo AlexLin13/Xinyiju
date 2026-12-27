@@ -111,7 +111,7 @@ class TestWhatIsInHand(Sample):
         self.spoil("p3")
         self.opened(trial_pages="2-3")
         self.assertEqual(self.tried()["headline"], "原文照录了 1 页，第 3 页没有抄出来；没有选中文试译，现在还没有中文")
-        self.assertIn({"kind": "没办成", "what": "第 3 页", "words": "没有抄出来。接着办整本的时候会再抄一次", "annex": False}, self.desk.look("书")["left"])
+        self.assertIn({"kind": "没办成", "what": "第 3 页", "words": "没有抄出来。办理整本时会再照录一次", "annex": False}, self.desk.look("书")["left"])
 
     def test_ticked_but_the_cap_is_too_small(self) -> None:
         """开书时勾了，读完页额度不够占下这一件：不发，说差在额度；加够了再点，只发一次。"""

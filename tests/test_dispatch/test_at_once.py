@@ -7,8 +7,8 @@ import threading
 import unittest
 
 from tests.h_books import QuickBook, orders, plain
+from tests import api_wires as w
 from tests.test_dispatch.test_real_connection import RealCase
-from tests.x_deepseek import FakeWire, asked, connector, reply
 from xinyiju import book_app
 from xinyiju import commission as cm
 from xinyiju import d_draft as d
@@ -19,18 +19,21 @@ from xinyiju.resume import BookRunner
 from xinyiju.storage import BookStore
 
 
-def good(body: dict) -> bytes:
+reply, asked = w.ds, w.asked
+
+
+def good(body: bytes) -> bytes:
     """照发来的那几段交齐。"""
     return reply({"segments": [{"segment_id": u["unit_id"], "translation": f"译{u['unit_id']}", "new_names": []} for u in asked(body)["units"]]},
                  prompt=50, output=20)
 
 
 class AtOnce(RealCase):
-    COST = 50 + 80
+    COST = 50 + 20
 
-    def many(self, wire: FakeWire, count: int = 8, helpers: int = 4, **more) -> BookDispatcher:
+    def many(self, wire: w.ApiWire, count: int = 8, helpers: int = 4, **more) -> BookDispatcher:
         self.store = self.book(more.pop("name", "书"), budget=more.pop("budget", 10_000_000))
-        disp = self.dispatcher(self.store, connector(wire), **more)
+        disp = self.dispatcher(self.store, wire, **more)
         disp.at_once = helpers
         for n in range(count):
             disp.create_work_order(order_id=f"tl_{n}", round_no=11, process_name="translate", max_cost_micros=1,
@@ -44,35 +47,35 @@ class AtOnce(RealCase):
         self.assertEqual([t.name for t in threading.enumerate() if t.name.startswith("发件")], [])
 
     def test_really_together_and_the_same_book_in_the_end(self) -> None:
-        together, wire, seen = threading.Barrier(4), FakeWire(answer=good), {}
+        together, wire, seen = threading.Barrier(4), w.ApiWire(answer=good), {}
         wire.before_read = lambda: together.wait(20)  # 四件都写出去了才有一件回得来；一件件办的话在这里等到超时
         disp = self.many(wire)
         BookRunner(disp).run_until_idle()
         for name, helpers in (("一件", 1), ("四件", 4)):
             if helpers == 1:
-                disp = self.many(FakeWire(answer=good), helpers=1, name=name)
+                disp = self.many(w.ApiWire(answer=good), helpers=1, name=name)
                 BookRunner(disp).run_until_idle()
             seen[name] = ({k: v.content for k, v in self.store.list_adopted_artifacts(artifact_kind="translation").items()},
                           self.statuses(disp), self.money(self.store), len(disp.list_attempts()))
             if helpers == 1:
                 self.store = BookStore.open_book(self.root / "书")
                 self.addCleanup(self.store.close)
-                disp = self.dispatcher(self.store, connector(wire))
+                disp = self.dispatcher(self.store, wire)
         self.assertEqual(seen["一件"], seen["四件"])
         self.assertEqual(seen["四件"][2], (8 * self.COST, 0, 0))
         self.no_helper_left()
 
     def test_only_one_gets_the_last_of_the_money(self) -> None:
-        disp = self.many(FakeWire(answer=good), count=1)
+        disp = self.many(w.ApiWire(answer=good), count=1)
         need = disp.claim_next_attempt().reserved_max_cost_micros
-        wire = FakeWire(answer=good)
+        wire = w.ApiWire(answer=good)
         disp = self.many(wire, count=4, name="抢", budget=need)
         BookRunner(disp).run_until_idle()
         self.assertEqual((len(wire.sent), self.money(self.store)), (1, (self.COST, 0, 0)))
         self.assertEqual(self.store.get_book_meta()["stop_reason"], "budget_exhausted")
 
     def test_stop_lets_what_is_out_come_back_and_takes_no_more(self) -> None:
-        wire, together, stopped = FakeWire(answer=good), threading.Barrier(4), threading.Event()
+        wire, together, stopped = w.ApiWire(answer=good), threading.Barrier(4), threading.Event()
 
         def stop_when_all_are_out() -> None:
             if together.wait(20) == 0:  # 四件都在外了，由另一个窗口敲停止
@@ -93,10 +96,10 @@ class AtOnce(RealCase):
         self.no_helper_left()
 
     def test_one_line_breaks_and_the_book_follows_the_usual_rules(self) -> None:
-        def answer(body: dict):
+        def answer(body: bytes):
             return TimeoutError() if asked(body)["units"][0]["unit_id"] == "U0002" else good(body)
 
-        wire = FakeWire(answer=answer)
+        wire = w.ApiWire(answer=answer)
         disp = self.many(wire)
         runner = BookRunner(disp)
         runner.run_until_idle()  # 别的照办完，断的那一件占着钱等
@@ -117,7 +120,7 @@ class AtOnce(RealCase):
             if len(hits) == 2:
                 raise Boom
 
-        wire = FakeWire(answer=good)
+        wire = w.ApiWire(answer=good)
         disp = self.many(wire, fault_injector=FaultInjectionConfig("after_reserve_before_send", boom))
         with self.assertRaises(Boom):
             BookRunner(disp).run_until_idle()
@@ -134,11 +137,14 @@ class TheChoice(RealCase):
         app = book_app._App(book_app.Seams(), io.StringIO())
 
         def made(store: BookStore) -> tuple[int, int]:
-            disp = app.dispatcher(store, connector(FakeWire()))
+            disp = app.dispatcher(store, self.link(w.ApiWire(), store))
             disp.close()
             return disp.at_once, disp.config.max_in_flight_orders
 
-        real, fake = self.book("真"), self.book("假", "fake_front")
+        real = self.book("真")
+        fake = BookStore.create_book(self.root / "假", book_id="b2", title="t", selected_connector_name="fake_front",
+                                     selected_model="fake-m1", budget_limit_micros=10_000_000)
+        self.addCleanup(fake.close)
         self.assertEqual((made(real), made(fake)), ((4, 4), (1, 4)))
         cm.set_at_once(real, 1)
         cm.set_at_once(fake, 6)
@@ -148,8 +154,8 @@ class TheChoice(RealCase):
         for bad in ("0", "17", "多"):
             with self.assertRaises(book_app.Halt):
                 book_app._parse(["继续", "x", "--同时", bad])
-        with self.assertRaises(ValueError), d.writing(real) as w:
-            w.save(cm.AT_ONCE, d.BOOK_ID, {"count": 0}, "reader")
+        with self.assertRaises(ValueError), d.writing(real) as writer:
+            writer.save(cm.AT_ONCE, d.BOOK_ID, {"count": 0}, "reader")
 
 
 class TheSampleBook(QuickBook):

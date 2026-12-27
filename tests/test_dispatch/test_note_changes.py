@@ -11,9 +11,8 @@ from typing import Any
 
 from tests import api_wires as w
 from tests.test_connector.test_service_notes import BASES
-from tests.test_dispatch.test_token_gate import DEEPSEEK, GOOD, Ledger, on_the_wire
-from xinyiju import commission as cm
-from xinyiju import connections, d_draft as d, quote
+from tests.test_dispatch.test_token_gate import GOOD, Ledger, on_the_wire
+from xinyiju import connections, quote
 from xinyiju import plan as plans
 from xinyiju.api_connector import ApiConnector
 from xinyiju.config import FoundationConfig
@@ -312,48 +311,20 @@ class WhatIsOutStaysAsItWas(Changed):
         self.assertIn("校验值对不上", store.get_book_meta()["stop_reason"])
 
 
-class OldBooks(Changed):
-    def test_choices_from_the_first_release_come_through_the_new_format(self) -> None:
-        """v1.0.0 的连接表、DeepSeek 引用和逐工序另选：重新配一份单子，选的、连到哪里、装多少都不变，也不算换了服务。"""
-        told = ("connection", "label", "protocol", "base", "host", "model", "sees_images", *connections.CAPACITY, "basis")
-        relay = f"openai-8/{NAME}"
-        raw = json.dumps({"version": 1, "next": 9, "connections": {"openai-8": {"label": "中转", "protocol": "openai", "base": BASES["openai"], "models": [
-            {**FACTS, "basis": "你填的"}]}}, "rates": {DEEPSEEK: {"input": "2"}, relay: {"input": "1.5", "output": "6"}}}, ensure_ascii=False).encode()
-        path = connections.home() / connections.FILE
-        path.write_bytes(raw)
-        store = self.book(default=DEEPSEEK, processes={"translate": relay})
-        old = {ref: {k: connections.fact(ref)[k] for k in told} for ref in (DEEPSEEK, relay)}
-        self.grant(store, {"default": DEEPSEEK, "processes": {"translate": relay}, "second": "", "services": old})
+class MakingTheSheetAgain(Changed):
+    def test_choices_stay_and_only_a_real_change_counts_as_another_service(self) -> None:
+        """重新配一份单子：逐工序另选、连到哪里、价都照旧；装得下多少变了才算换了服务。只看不写连接表。"""
+        relay = f"{connections.save('中转', 'openai', BASES['openai'], [FACTS])}/{NAME}"
+        connections.set_rates(relay, {"input": "1.5", "output": "6"})
+        store = self.book(default=self.ref, processes={"translate": relay})
+        before = (connections.home() / connections.FILE).read_bytes()
         made = plans.make(None, store)
-        self.assertEqual((made["default"], made["processes"]), (DEEPSEEK, {"translate": relay}))
-        self.assertEqual({ref: {k: f[k] for k in told} for ref, f in made["services"].items()}, old)
-        self.assertEqual([made["services"][r]["rates"]["input"] for r in (DEEPSEEK, relay)], ["2", "1.5"])
+        self.assertEqual((made["default"], made["processes"]), (self.ref, {"translate": relay}))
+        self.assertEqual([made["services"][r]["rates"]["input"] for r in (self.ref, relay)], ["2", "1.5"])
         self.assertTrue(quote._same_served(made, plans.current(store)))
         less = {**made, "services": {**made["services"], relay: {**made["services"][relay], "context_tokens": 5}}}
         self.assertFalse(quote._same_served(less, plans.current(store)))
-        self.assertEqual(path.read_bytes(), raw)  # 只看不写，旧件一个字节没动
-
-    def test_a_note_from_the_first_release_goes_on_and_is_checked_too(self) -> None:
-        """v1.0.0 的说明只有十样，没有版次：照旧能发，资料收紧或者签过的价变了照样挡。"""
-        old = {"connection": self.cid, "label": "合成甲", "protocol": "anthropic", "base": BASE, "host": "jia.example.invalid", "model": NAME,
-               **{k: v for k, v in FACTS.items() if k != "name"}, "basis": "你填的"}
-        for name, change in (("容量", lambda: self.edit(max_output_tokens=50_000)), ("价", lambda: connections.set_rates(self.ref, {**RATES, "input": "4"}))):
-            with self.subTest(name):
-                self.edit()
-                connections.set_rates(self.ref, RATES)
-                store = self.book(name, default=self.ref)
-                with d.writing(store) as writer:
-                    cm.grant(writer, {**cm.current(store), "basis": {"单子": "正式报价", "价": {self.ref: RATES}},
-                                      "choices": {**cm.current(store)["choices"], cm.SERVICE: {"default": self.ref, "processes": {}, "second": "", "services": {self.ref: old}}}})
-                wire = w.ApiWire(answer=lambda body: self.reply())
-                disp = self.dispatcher(store, wire)
-                self.order(disp, "tl_1")
-                self.order(disp, "tl_2")
-                self.one(disp)
-                self.assertEqual(len(wire.sent), 1)
-                change()
-                self.assertIsNone(self.one(disp))
-                self.assertEqual((len(wire.sent), self.money(store)), (1, (150, 0, 0)))
+        self.assertEqual((connections.home() / connections.FILE).read_bytes(), before)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ from xml.etree import ElementTree
 
 TARGETS = {"deepseek": "新译局第二代/DeepSeek 钥匙"}  # 连接名 → 凭据管理器里的目标名
 PIPE_FLAG = "--钥匙走管道"  # 工作台起子命令时用：钥匙从标准输入的第一行来，不上命令行，写法里不列
-IN_MANAGER, IN_MEMORY = "存在 Windows 凭据管理器里", "只在内存里，关掉就没有了"
+IN_MANAGER, IN_MEMORY = "存在 Windows 凭据管理器里", "仅本次使用，关闭工作台后需要重新填写"
 UNCHECKED = "尚未检查（普通查看不读取 Windows 凭据管理器）"
 ANSWERS = "连接近况.json"
 
@@ -81,10 +81,10 @@ def check(text: Any, name: str = "deepseek") -> Secret:
     text = text.strip() if isinstance(text, str) else ""
     if name not in TARGETS:
         if not _ANY_KEY.fullmatch(text):
-            raise KeyProblem("这不像一把钥匙（应该是一整串字母、数字和符号，中间没有空格和中文）。没有存，也没有用")
+            raise KeyProblem("这不像一把密钥（应该是一整串字母、数字和符号，没有空格和中文）。没有保存，也没有使用")
         return Secret(text)
     if not _KEY.fullmatch(text):
-        raise KeyProblem("这不像一把 DeepSeek 钥匙（应该是 sk- 开头的一长串字母数字，中间没有空格）。没有存，也没有用")
+        raise KeyProblem("这不像一把 DeepSeek 密钥（应该是 sk- 开头的一长串字母数字，没有空格）。没有保存，也没有使用")
     return Secret(text)
 
 
@@ -251,7 +251,7 @@ def save(name: str, secret: Secret) -> None:
     done, code = api.CredWriteW(ctypes.byref(record), 0), ctypes.get_last_error()
     ctypes.memset(raw, 0, len(blob))
     if not done:
-        raise KeyProblem(f"Windows 凭据管理器不肯存（代码 {code}）。钥匙没有存下")
+        raise KeyProblem(f"Windows 凭据管理器拒绝保存（代码 {code}）。密钥没有保存")
     note_saved(name)
     forget_answers(name)
 
@@ -272,7 +272,7 @@ def load(name: str) -> Secret | None:
     try:
         return check(blob.decode("utf-8"), name)
     except (UnicodeDecodeError, KeyProblem):
-        raise KeyProblem("凭据管理器里存的那一条不像钥匙，请删掉重填") from None
+        raise KeyProblem("凭据管理器里保存的内容不像密钥，请删除以后重新填写") from None
 
 
 def delete(name: str) -> bool:
@@ -287,7 +287,7 @@ def delete(name: str) -> bool:
         _known_in_manager[name] = False
         return True
     if (code := ctypes.get_last_error()) != _NOT_FOUND:
-        raise KeyProblem(f"Windows 凭据管理器不肯删（代码 {code}）")
+        raise KeyProblem(f"Windows 凭据管理器拒绝删除（代码 {code}）")
     _known_in_manager[name] = False
     return had
 
@@ -299,20 +299,20 @@ def from_docx(path: Path, name: str = "deepseek") -> Secret:
     """只读正文的字，找唯一的一把钥匙。不跑宏，不跟链接，不解嵌入的东西；没有或者不止一把就不取。"""
     try:
         if path.suffix.lower() != ".docx" or path.stat().st_size > _MAX_DOCX:
-            raise KeyProblem("只认一份 .docx 文档，而且不能太大。没有取")
+            raise KeyProblem("只支持一份 .docx 文档，而且不能太大。没有读取")
         with zipfile.ZipFile(path) as pack:
             entry = pack.getinfo("word/document.xml")
             if entry.file_size > _MAX_XML:
-                raise KeyProblem("这份文档太大，没有取")
+                raise KeyProblem("这份文档太大，没有读取")
             with pack.open(entry) as part:
                 data = part.read(_MAX_XML + 1)
         if len(data) > _MAX_XML or b"<!DOCTYPE" in data or b"<!ENTITY" in data:
-            raise KeyProblem("这份文档的写法不寻常，没有取")
+            raise KeyProblem("这份文档的格式不能识别，没有读取")
         body = ElementTree.fromstring(data)
     except (OSError, KeyError, zipfile.BadZipFile, RuntimeError, NotImplementedError, ElementTree.ParseError):
-        raise KeyProblem("这份文档读不出来：不是 .docx、坏了、加了密，或者正被占着。没有取") from None
+        raise KeyProblem("这份文档读不出来：不是 .docx、坏了、加了密，或者正被占用。没有读取") from None
     # 一把钥匙在文档里常被切成几截，照段落接起来再找
     found = {m.group(0) for p in body.iter(_WORDS + "p") for m in _IN_TEXT.finditer("".join(t.text or "" for t in p.iter(_WORDS + "t")))}
     if len(found) != 1:
-        raise KeyProblem("这份文档里没有找到钥匙，没有取" if not found else "这份文档里不止一把钥匙，分不出用哪一把，没有取")
+        raise KeyProblem("这份文档里没有找到密钥，没有读取" if not found else "这份文档里不止一把密钥，不能确定用哪一把，没有读取")
     return check(found.pop(), name)

@@ -15,6 +15,7 @@ from typing import Any, Callable
 from tests import d_book_scripts as scripts
 from tests.d_seeded_book import SeededCase, blk
 from tests.helpers import book_template, cache_page_rendering, make_temp_dir, rmtree_safe
+from xinyiju import contents
 from xinyiju.config import DEFAULT_PAGE_IMAGE_CONFIG, PageImageConfig
 from xinyiju.d_deliver import read_snapshot
 from xinyiju.d_flow import read_book
@@ -34,6 +35,13 @@ class WebBook:
     figure_modes: dict[str, str]
     title: str
     page_config: PageImageConfig
+    outline: list[dict[str, Any]]  # 照产品那样排好的目录和卷首题名区
+    front: dict[str, Any]
+
+    def laid(self, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+        """交给 build_web 的目录和题名区；改过底本的，目录里只留还在的段。"""
+        kept = {s["segment_id"] for s in (snapshot or self.snapshot)["segments"]}
+        return {"outline": [row for row in self.outline if row["segment_id"] in kept], "front": self.front}
 
 
 def open_web_book(add_cleanup: AddCleanup, template: Path, figure_modes: dict[str, str],
@@ -45,7 +53,9 @@ def open_web_book(add_cleanup: AddCleanup, template: Path, figure_modes: dict[st
     store = BookStore.open_book(tmp / "book")
     add_cleanup(store.close)
     states = json.loads((tmp / "states.json").read_text(encoding="utf-8"))
-    return WebBook(store, read_snapshot(store), states, figure_modes, store.get_book_meta()["title"], config)
+    snapshot, title = read_snapshot(store), store.get_book_meta()["title"]
+    return WebBook(store, snapshot, states, figure_modes, title, config,
+                   contents.rows_of(store, snapshot, states, frozenset(), title), contents.front(store))
 
 
 # --- 五页书 ---

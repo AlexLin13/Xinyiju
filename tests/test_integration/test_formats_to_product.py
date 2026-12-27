@@ -46,7 +46,7 @@ class TestEveryFormatReachesTheReader(ApiBookCase):
         paths = [self.root / n for n in files]
         for path, data in zip(paths, files.values()):
             path.write_bytes(data)
-        self.tell("委托", paths[0], folder, "--型号", self.ref["甲家"], "--上限", "9M", "--试读", 1, *(["--接着的图", *paths[1:]] if paths[1:] else []), code=7)
+        self.tell("委托", paths[0], folder, "--型号", self.ref["甲家"], "--上限", "9M", "--试读", 1, *(["--接着的图", *paths[1:]] if paths[1:] else []), "--批处理", "都即时", code=7)
         self.confirm(folder, "开工单", code=7)
         self.confirm(folder, "报价", "--不要注", "--不要导读", code=0)
 
@@ -148,7 +148,7 @@ class TestEveryFormatReachesTheReader(ApiBookCase):
         self.service.answer = answer
         path = self.root / "旧俄文.pdf"
         path.write_bytes(old_scan.scanned_pdf(self.root, dpi=150))
-        self.tell("委托", path, folder, "--型号", self.ref["甲家"], "--上限", "9M", "--试读", 3, code=7)
+        self.tell("委托", path, folder, "--型号", self.ref["甲家"], "--上限", "9M", "--试读", 3, "--批处理", "都即时", code=7)
         (pictures,) = zoomed
         zoom = next(data for name, data in pictures.items() if name.startswith("zoom"))
         width, height = int.from_bytes(zoom[16:20], "big"), int.from_bytes(zoom[20:24], "big")

@@ -4,9 +4,9 @@
 程序每次启动和正常办书共用同一条推进逻辑：
 1. 把已死亡进程遗留的 in_flight 发送转为结果不明（不误伤存活并发进程）；
 2. 收下外部已送达的迟件/在途回件，优先处理所有已落盘尚未处理的回件（即使全书已停或暂停，已发出的照收照记账）；
-3. 核对缺失费用的预估账更正与结果不明的查询/超时收场；
+3. 核对缺失费用的预估账更正与结果不明的查询/超时收场；交出去的批到时候去问，有结果的取回入账；
 4. 检查全书是不是停着、暂停着；若停着或暂停着，绝不发起任何新发送；
-5. 只有确实该发送、又没停的，才过闸领活发送。
+5. 只有确实该发送、又没停的，才过闸领活发送；选了走批处理的整批交，别的照旧一件件发。
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ class StepReport:
     sent_count: int
     run_state: str
     stop_reason: str | None
+    batches_moved: int = 0  # 收拾、交出、取回了几批
 
 
 def _send(dispatcher: BookDispatcher, most: int, halt: threading.Event | None = None) -> int:
@@ -60,6 +61,8 @@ class BookRunner:
         """执行一轮统一检查与推进。"""
         # 1. 清理崩溃进程遗留的孤立在办记录（一律照结果不明办）
         dead_converted = self.dispatcher.mark_dead_in_flight_as_uncertain()
+        desk = self.dispatcher.batch_desk
+        moved = desk.recover()  # 等取回的批不随进程作废；交到一半断了的，没建批的放掉，说不清的先去找
 
         # 2. 提取连接上待送达的迟件/重复回件（停止状态下已发出的也照收照记账）
         connector = self.dispatcher._get_selected_connector()
@@ -82,6 +85,7 @@ class BookRunner:
                 "costs_corrected": 0,
             }
         else:
+            moved += desk.collect()
             reconcile_stats = self.dispatcher.reconcile_uncertain_and_estimated()
 
         # 5. 检查没受理是否已到等待上限（到上限全书暂停，不记没办成）
@@ -90,6 +94,9 @@ class BookRunner:
         # 6. 检查全书状态：只有确实在运行、没停没暂停，才过闸发送
         meta = self.dispatcher.store.get_book_meta()
         sent_count = 0
+        if meta["run_state"] == "running":
+            moved += desk.submit()
+            meta = self.dispatcher.store.get_book_meta()  # 整轮装不下、探路没办成的，这一步会停书
         if meta["run_state"] == "running":
             helpers = min(self.dispatcher.at_once, self.dispatcher.ready_count())
             if helpers > 1 and connector.can_twin:
@@ -107,6 +114,7 @@ class BookRunner:
             sent_count=sent_count,
             run_state=final_meta["run_state"],
             stop_reason=final_meta["stop_reason"],
+            batches_moved=moved,
         )
 
     def _send_together(self, connector: ModelConnector, count: int) -> int:
@@ -172,6 +180,7 @@ class BookRunner:
                 or rep.late_responses_delivered > 0
                 or rep.persisted_responses_applied > 0
                 or rep.sent_count > 0
+                or rep.batches_moved > 0
                 or rep.not_accepted_timed_out
                 or reconcile_mutated
             )

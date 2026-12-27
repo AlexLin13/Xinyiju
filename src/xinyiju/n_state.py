@@ -29,7 +29,9 @@ from .n_formats import AI, DROP, DROP_PARTS, GUIDE, IN_USE, KEEP, NOT_USED, READ
 from .storage import TERMINAL_ORDER_STATUSES
 
 PLAN, WINDOW, WRITE, INTRO, AUDIT = "统筹", "分窗统筹", "写注", "导读", "复审"
-ROUNDS: dict[str, int] = {PLAN: 71, WINDOW: 71, WRITE: 72, INTRO: 73, AUDIT: 74}  # 分窗和一件的统筹是同一步，一本书只走其中一样
+# 分窗和一件的统筹是同一步，一本书只走其中一样。导读的材料里没有注稿，不用等，和写注同一轮
+ROUNDS: dict[str, int] = {PLAN: 71, WINDOW: 71, WRITE: 72, INTRO: 72, AUDIT: 74}
+SHOWN = {**ROUNDS, INTRO: 73}  # 看进度时一步一行，导读另列
 PROCESSES: dict[str, str] = {PLAN: "note_plan", WINDOW: "note_window", WRITE: "note_write", INTRO: "guide", AUDIT: "note_audit"}
 _KINDS = {PLAN: "note_plan", WINDOW: "note_window", WRITE: "note_draft", INTRO: "guide_draft", AUDIT: "note_verdict"}  # 收下的成果
 PLAN_ORDER, INTRO_ORDER = "np_book", "gd_book"
@@ -152,8 +154,8 @@ class NoteFacts:
         for row in store.conn.execute(
                 "SELECT *, NOT EXISTS (SELECT 1 FROM send_attempts a WHERE a.order_id = w.order_id AND a.accounting_state != 'released') "
                 "AS unsent, EXISTS (SELECT 1 FROM send_attempts a WHERE a.order_id = w.order_id AND a.outcome = 'uncertain' AND a.is_superseded = 0) "
-                f"AS unknown FROM work_orders w WHERE round_no IN ({','.join('?' * len(ROUNDS))}) AND status != 'voided' "
-                "ORDER BY round_no, w.rowid", tuple(ROUNDS.values())):
+                f"AS unknown FROM work_orders w WHERE round_no IN ({','.join('?' * len(set(ROUNDS.values())))}) AND status != 'voided' "
+                "ORDER BY round_no, w.rowid", tuple(set(ROUNDS.values()))):
             if row["order_id"] not in without:
                 self._read(row)
         self.owner = {(o.kind, uid): o for o in self.orders.values() for uid in o.unit_ids}  # 改名以后重写、重审过的，认最后一张
@@ -339,6 +341,11 @@ class NoteFacts:
         """题目定下以后，写注用的号：照落点在书里的先后从 A0001 编起。"""
         return [f"A{n:04d}" for n in range(1, self.topic_count + 1)]
 
+    @property
+    def intro_due(self) -> bool:
+        """导读还要不要派去写。"""
+        return self.wanted["导读"] and (not self.of(INTRO) or GUIDE in self.outdated) and (INTRO, d.BOOK_ID) not in self.blocked
+
     def _plan_step(self) -> Step | None:
         """统筹还差哪一步；定完了、办不成了、发不出去的都是空的。"""
         if self.plan is not None or self.of(PLAN) or (PLAN, d.BOOK_ID) in self.blocked:
@@ -359,7 +366,7 @@ class NoteFacts:
                 return step
             if self.unwritten(self.topic_ids):
                 return Step("派", WRITE)
-        if self.wanted["导读"] and (not self.of(INTRO) or GUIDE in self.outdated) and (INTRO, d.BOOK_ID) not in self.blocked:
+        if self.intro_due:
             return Step("派", INTRO)
         if self.unaudited():
             return Step("派", AUDIT)

@@ -126,9 +126,9 @@ class TestApart(shell.ShellCase):
         busy = self.root / "有东西的"
         busy.mkdir()
         (busy / "我的.txt").write_text("别动", encoding="utf-8")
-        self.assertIn("已经有别的东西", self.box(self.launch("--独立", str(busy))))
+        self.assertIn("已经有别的文件", self.box(self.launch("--独立", str(busy))))
         self.assertEqual([p.name for p in busy.iterdir()], ["我的.txt"])
-        self.assertIn("平时那一套", self.box(self.launch("--独立", str(self.home))))
+        self.assertIn("平时存放设置的位置", self.box(self.launch("--独立", str(self.home))))
         self.assertIn("认不得", self.box(self.launch("--独力", str(busy))))
 
         # 退出以后什么都没删；经随包的 .cmd 再开，还是那一套

@@ -21,7 +21,7 @@ const read = (r) => location.assign(readUrl(r.name, r.book_id, r.book.current));
 const HELD = "先收着，还没有委托";
 const SHEETS = { "等你看开工单": ["试读已完成，等你决定要不要翻译整本", "查看试读"], "等你看正式报价": ["全书已读完，等你确认报价", "查看报价"] };
 const DOING = { "识书": "正在识书", "试读": "正在试读", "正式读页": "正在读全书", "重读": "正在重读几页", "定名": "正在定名", "翻译": "正在翻译、校对", "作注和导读": "正在补充所选的注释、导读", "出网页": "正在生成阅读版" };
-const WEB = { making: ["正在生成阅读版"], lost: ["阅读版的文件不见了", "去修复"], half: ["上一次生成阅读版停在半路", "查看怎么处理"], gaps: ["正文已完成，有缺项要你看过才能生成阅读版", "查看缺项"] };
+const WEB = { making: ["正在生成阅读版"], lost: ["阅读版的文件不见了", "去修复"], half: ["上一次生成阅读版停在半路", "查看处理办法"], gaps: ["正文已完成，有缺项要你看过才能生成阅读版", "查看缺项"] };
 const why = (state) => state.split("，原因：")[1] || "";
 export const rowState = (r) => {
   const open = () => openBook(r.name), b = r.book;
@@ -79,13 +79,13 @@ $(".seek").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.targ
 
 export const addBook = async (me) => {
   const got = await chooseFolder({ action: "shelf_add" }, undefined, me);
-  if (got?.name) { await loadShelf(); await openBook(got.name); tell("已列进书架。书还在原来的位置，没有移动。"); }
+  if (got?.name) { await loadShelf(); await openBook(got.name); tell("已列入书架，文件位置不变。"); }
 };
 const removeRow = async (row) => {
-  if (!await sure(`把《${row.title || row.name}》移出书架？\n\n只是不再列出，书和文件都不移动，也不删除。以后要用，点“找回已有书档”，再选一次它的文件夹。`, "移出书架")) return;
+  if (!await sure(`把《${row.title || row.name}》移出书架？\n\n只从列表移除，不移动、不删除文件。以后可以用“找回已有书档”重新列入。`, "移出书架")) return;
   await talk("/do", { action: "shelf_remove", row: row.name, book_id: row.book_id });
   await loadShelf();
-  tell("已移出书架，文件没有动。");
+  tell("已移出书架，文件没有改动。");
   await go("home");
 };
 /* --- 现在是哪个书架：一直摆在书房顶上 --- */
@@ -97,8 +97,8 @@ const switchShelf = async (ask, words, me) => {
   view.pile = "";
   await loadShelf();
   drawHome();
-  tell([ask.keep ? `以后就用这个书架：${got.shelf}` : `换到这个书架了：${got.shelf}`, got.from ? "原来那个一样没动，随时可以换回来。" : "",
-    got.left.length ? `那边还有 ${got.left.length} 本没有处理完，写在书房顶上。` : "", got.said].filter(Boolean).join("\n"), Boolean(got.left.length || got.said));
+  tell([ask.keep ? `书架已设为：${got.shelf}` : `已切换到书架：${got.shelf}`, got.from ? "原来的书架没有改动。" : "",
+    got.left.length ? `原来的书架里还有 ${got.left.length} 本没有处理完，列在书房顶部。` : "", got.said].filter(Boolean).join("\n"), Boolean(got.left.length || got.said));
 };
 const shortPlace = (place) => {
   const bits = place.split(/[\\/]/).filter(Boolean), head = place.startsWith("\\\\") ? `\\\\${bits[0]}` : bits[0];
@@ -110,17 +110,17 @@ const otherShelves = () => (lib.shelf.recent || []).filter((r) => !r.left?.lengt
 /* 离开的书架里还没有处理完的：哪个书架、停在哪里、怎么回去 */
 const leftBehind = () => (lib.shelf.recent || []).filter((r) => r.left?.length).map((r) => el("div", { class: "inset" },
   p(`书架“${r.name}”里还有 ${r.left.length} 本没有处理完。这是 ${r.when} 离开时的情况：`), list(r.left.map((b) => `《${b.title}》：${b.words}`)),
-  hint("那边已经开始的照常进行、照常记录费用；在这里不会替它续办，也不会补发。要查看结果或者继续，请换回去。"), el("p", { class: "path" }, r.place), acts(goBack(r))));
+  hint("那里已经开始的请求照常进行并记录费用；在这个书架里不会续办，也不会补发。要查看结果或者继续，请切换回去。"), el("p", { class: "path" }, r.place), acts(goBack(r))));
 const shelfBar = () => {
   const s = lib.shelf, name = s.shelf_name || s.shelf.split(/[\\/]/).pop();
   return el("section", { "data-key": "shelf", "aria-label": "现在的书架" },
     fold("switch", [`书架“${name}”　`, el("span", { class: "path" }, shortPlace(s.shelf)), "　完整位置、切换书架"],
-      el("p", { class: "path", "data-k": "shelf-place" }, s.shelf), s.made === false ? hint("这个文件夹还没有建，放进第一本书的时候才建。") : null,
-      p("一个书架就是一个文件夹，里面一本书一个子文件夹。切换只改变现在看哪一处，书都不移动，也不会替你继续哪一本。"), otherShelves(), acts(pickShelf())),
-    s.apart ? hint(`这是一套独立环境，设置、API 密钥、窗口里的浏览器状态和平时用的分开。程序不会自动删它，用完文件都留在：${s.apart}`) : null,
-    s.read_only ? p("这个书架只能看：放在只读的位置，或者没有写入的权限。书能读，新书放不进来，也不能继续翻译。", { class: "bad" }) : null,
+      el("p", { class: "path", "data-k": "shelf-place" }, s.shelf), s.made === false ? hint("这个文件夹还没有建立，放进第一本书时自动建立。") : null,
+      p("书架是一个文件夹，每本书一个子文件夹。切换只改变查看的位置，不移动书，也不会继续办理任何一本。"), otherShelves(), acts(pickShelf())),
+    s.apart ? hint(`这是一套独立环境，设置、API 密钥和窗口里的浏览器状态与平时的分开。程序不会自动删除它，文件都在：${s.apart}`) : null,
+    s.read_only ? p("这个书架是只读的，或者没有写入权限。可以阅读，不能加入新书，也不能继续翻译。", { class: "bad" }) : null,
     s.first ? el("div", { class: "inset" }, p(`第一次打开，还没有选过书架。书会放在 ${s.shelf}${lib.rows.length ? `，那里已经有 ${lib.rows.length} 本书` : ""}。`),
-      hint("可以直接用，也可以换成别的文件夹，以后随时能换。现在不选也不影响翻译。"),
+      hint("可以直接使用，也可以换成别的文件夹，以后随时能换。"),
       acts(button("就用这里", (me) => switchShelf({ keep: true }, undefined, me), { "data-k": "shelf-keep" }), pickShelf("换一个文件夹……", { "data-k": "shelf-other" }))) : null,
     leftBehind());
 };
@@ -128,10 +128,10 @@ const shelfBar = () => {
 const lostShelf = () => {
   const s = lib.shelf, usual = s.recent.some((r) => r.place === s.usual?.place) ? null : s.usual;
   return [el("section", { "data-key": "lost" }, el("h2", {}, s.shelf ? `书架“${s.shelf_name}”现在打不开` : "不知道上次的书架在哪里"), p(s.why_shut, { class: "bad" }),
-    s.shelf ? el("p", { class: "path" }, s.shelf) : null, p("没有动过里面的书，也没有另建一个空书架。找回来以后，书、费用记录和进度都照旧。"),
-    acts(button("再找一次", async (me) => { await loadShelf(); drawHome(); if (lib.shelf.reselect) wrong(me, `刚才又找了一次，还是打不开。${lib.shelf.why_shut}`); }, { class: "go", "data-k": "shelf-again" }), pickShelf("另选一个书架……"),
-      usual ? button(`用“${usual.name}”`, (me) => switchShelf({ usual: true }, undefined, me), { "data-k": "shelf-usual", "aria-label": `用平常的位置，${usual.place}` }) : null),
-    usual ? hint(`“${usual.name}”是没有选过书架时放书的地方：${usual.place}`) : null, otherShelves(), leftBehind())];
+    s.shelf ? el("p", { class: "path" }, s.shelf) : null, p("里面的书没有改动，也没有另建空书架。找回以后，书、费用记录和进度照旧。"),
+    acts(button("再找一次", async (me) => { await loadShelf(); drawHome(); if (lib.shelf.reselect) wrong(me, `仍然打不开。${lib.shelf.why_shut}`); }, { class: "go", "data-k": "shelf-again" }), pickShelf("另选一个书架……"),
+      usual ? button(`用“${usual.name}”`, (me) => switchShelf({ usual: true }, undefined, me), { "data-k": "shelf-usual", "aria-label": `用默认位置，${usual.place}` }) : null),
+    usual ? hint(`“${usual.name}”是默认的书架位置：${usual.place}`) : null, otherShelves(), leftBehind())];
 };
 
 const newBook = (which) => go("new", null, null, "", { way: which });
@@ -162,9 +162,9 @@ const drawHome = () => {
 };
 const emptyShelf = () => [shelfBar(), el("section", { "data-key": "books", class: "empty" }, el("h2", {}, "书架上还没有书"),
   el("div", { class: "starts" },
-    el("div", {}, el("h3", {}, "翻译新书"), p("选一份 PDF、图片、TXT、DOCX 或 EPUB。先在这台电脑上核对页序和费用估算，确认以前，不会把书交出去。"), acts(button("翻译新书", () => newBook("自己的书"), { class: "go", "data-k": "own" }))),
-    el("div", {}, el("h3", {}, "找回已有书档"), p("以前翻译过的书、从别的电脑移来的书，选它的文件夹，沿用原来的费用记录和进度。"), acts(button("找回已有书档", addBook, { "data-k": "add" }))),
-    el("div", {}, el("h3", {}, "打开示例书"), p("自带的小书，译文和费用都是模拟的，不向任何模型服务发送内容，不产生费用。只用来了解怎么使用。"), acts(button("打开示例书", () => newBook("示例"), { "data-k": "sample" })))))];
+    el("div", {}, el("h3", {}, "翻译新书"), p("选一份 PDF、图片、TXT、DOCX 或 EPUB。先在本机核对页序和费用估算，确认以前不会发送。"), acts(button("翻译新书", () => newBook("自己的书"), { class: "go", "data-k": "own" }))),
+    el("div", {}, el("h3", {}, "找回已有书档"), p("选书的文件夹，沿用原来的费用记录和进度。从别的电脑移来的书也这样加入。"), acts(button("找回已有书档", addBook, { "data-k": "add" }))),
+    el("div", {}, el("h3", {}, "打开示例书"), p("用自带的小书了解流程。译文和费用都是模拟的，不向任何模型服务发送内容，不产生费用。"), acts(button("打开示例书", () => newBook("示例"), { "data-k": "sample" })))))];
 VIEWS.home = async () => {
   const turn = at.turn;
   if (lib.shelf) drawHome(); else draw(section("books", "", p("正在取书目……", { class: "soft" })));
@@ -184,11 +184,11 @@ VIEWS.row = async () => {
   }
   if (!row.problem) { await openBook(row.name); return; }
   draw(el("section", { "data-key": "row" }, el("h2", {}, `《${row.title || row.name}》找不到书档`), p(row.problem), row.notes.map((n) => p(n)),
-    el("p", { class: "path" }, row.place), hint("重新定位先验身份：书号对得上才沿用原来的费用记录和进度，选错了什么都不动。"),
+    el("p", { class: "path" }, row.place), hint("书号一致才会重新定位，并沿用原来的费用记录和进度；选错不会有任何改动。"),
     acts(button("重新定位", async (me) => {
       const got = await chooseFolder({ action: "shelf_relocate", row: row.name, book_id: row.book_id }, undefined, me);
       if (got?.name) { await loadShelf(); await openBook(got.name); tell("已找到，沿用原来的费用记录和进度。"); }
-    }, { class: "go", "data-k": "row-find" }), button("再看一次", async () => { await loadShelf(); await openBook(row.name); }, { "data-k": "row-again" }), button("移出书架（不删文件）", () => removeRow(row), { class: "quiet", "data-k": "row-drop" }))));
+    }, { class: "go", "data-k": "row-find" }), button("重试", async () => { await loadShelf(); await openBook(row.name); }, { "data-k": "row-again" }), button("移出书架（不删文件）", () => removeRow(row), { class: "quiet", "data-k": "row-drop" }))));
 };
 /* --- 翻译案例 --- */
 const FIELDS = [["problem", "问题", "遇到了什么难处"], ["practice", "做法", "当时怎么处理的"], ["lesson", "教训", "以后要记住什么"], ["conditions", "适用条件", "什么样的书、什么情形才适用"]];
@@ -196,7 +196,7 @@ export const noteForm = (was, words, save) => {
   const quote = "quote" in was ? el("input", { type: "text", value: was.quote, maxlength: 120 }) : null;
   const boxes = FIELDS.map(([k, name, ask]) => [k, name, el("textarea", { maxlength: 1000, placeholder: ask }, was[k] || "")]);
   return el("div", { class: "inset" }, quote ? field("依据原话：照书里的字摘一句，最多 120 个字", quote) : null, boxes.map(([, name, x]) => field(name, x)),
-    hint("要给别的书的模型参考的，不要写书名、书号、文件位置，也不要抄原书的整句，否则不能准许。"),
+    hint("不要写书名、书号、文件位置，也不要抄原书的整句。"),
     acts(button(words, () => save(Object.fromEntries(boxes.map(([k, , x]) => [k, x.value])), quote?.value), { class: "go" })));
 };
 const caseRow = (c, refreshCases) => {
@@ -208,7 +208,7 @@ const caseRow = (c, refreshCases) => {
     const changed = Object.fromEntries(FIELDS.map(([k]) => k).filter((k) => given[k].trim() !== c[k].trim()).map((k) => [k, given[k]]));
     const got = await talk("/do", { action: "case_correct", case_id: c.case_id, reason: why_.value, ...changed,
       ...(check?.box.checked ? { book: from.name, book_id: from.book_id, version: c.source.web_version || null } : {}) });
-    tell(`${got.case_id} 已更正，现在是第 ${got.revision} 版。先前准许过的书，要重新准许。`);
+    tell(`${got.case_id} 已更正，现在是第 ${got.revision} 版。`);
     await refreshCases();
   });
   correct.prepend(field("为什么更正（必填）", why_), check ? check.row : "");
@@ -235,7 +235,7 @@ const newHunt = (value) => {
     return openBook(b.name, words);
   };
   const found = (got) => [p(got.books.length || got.cases.length ? `“${got.words}”：${got.books.length} 本书里有，${got.cases.length} 个翻译案例提到。` : `没有找到“${got.words}”。`),
-    got.books.length ? hint("进单书再返回，词和结果都还在。打开阅读版、刷新或者关掉这个页面以后，要重新搜索。") : null,
+    got.books.length ? hint("打开阅读版、刷新或者关闭本页以后，要重新搜索。") : null,
     got.books.map((b) => el("div", {}, el("h4", {}, `《${b.title}》　${b.name}`), hint(`共 ${b.total} 处（${tally(b)}）`),
       el("ul", { class: "hits" }, b.hits.map((h) => hitRow(h, { name: b.name, id: b.book_id, pages: null }, false))),
       acts(button(b.next ? "到这本书里查看全部" : "打开这本书", enter(b, got.words), { class: "small", "data-k": `into-${b.name}` })))),
@@ -257,7 +257,7 @@ const newHunt = (value) => {
   self.again = () => { wipe(); return find(); };
   self.box = wordsBox("everywhere", value, find, wipe);
   self.node = section("everywhere", "跨书搜索", el("div", { class: "form" }, field("在书架上所有的书和翻译案例里搜索", self.box), acts(button("搜索", () => { find(); }, { class: "go", "data-k": "everywhere-go" }))),
-    hint("只在这台电脑上搜索，不发送，不产生费用。"), out);
+    hint("只在本机搜索，不发送，不产生费用。"), out);
   return self;
 };
 let hunt = null;
@@ -273,7 +273,7 @@ VIEWS.library = async () => {
       if (!still(turn)) return;
       holder.replaceChildren(el("h3", {}, `翻译案例（${got.cases.length} 个）`),
         p(`从翻译过的书里保存的经验。要新增：在一本书的“${tabName("找一找")}”里找到那一处，点“存为翻译案例”。`),
-        hint(`默认只给你自己看。要让哪本书的模型参考，到那本书的“${tabName("书情和历史")}”里准许；连着外部服务的书一律不带。`),
+        hint("只供自己查看，默认不发给任何一本书的模型；连着外部服务的书一律不带。"),
         got.cases.length ? el("ul", { class: "hits" }, got.cases.map((c) => caseRow(c, loadCases))) : p("还没有保存过。"),
         el("p", { class: "path" }, `存储位置：${got.library}`));
     } catch (e) {
@@ -288,7 +288,7 @@ VIEWS.library = async () => {
   await loadCases();
 };
 
-/* 翻译案例准不准给这本书的通书参考：默认一个也不准 */
+/* 翻译案例准不准给这本书的通书参考：默认一个也不准。这一块收起了，页上不摆，命令照用 */
 export const fillGrant = ([use, all]) => {
   const usable = all.cases.filter((c) => c.usable && c.source.book_id !== at.id);
   const ticks = usable.map((c) => [c, tick(`${c.case_id}　${c.problem.split("\n")[0]}`, { checked: use.granted.includes(c.case_id), "data-k": `grant-${c.case_id}` })]);

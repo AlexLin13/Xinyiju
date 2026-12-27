@@ -19,9 +19,9 @@ const sources = (a) => {
   return section("sources", "官方下载与源码",
     a.version ? p(`你正在用的是 ${a.version} 版${a.tag ? `，源码标签 ${a.tag}` : ""}。`) : null,
     a.download || a.source ? acts(a.download ? outside("官方免费下载", a.download, "about-download") : null, a.source ? outside("此版本对应源码", a.source, "about-source") : null) : null,
-    a.official ? [field("官方仓库地址", place), acts(button("复制地址", () => copyOut(place, "官方仓库地址已复制。"), { "data-k": "about-copy" }))] : p("这一份程序里没有写官方仓库的地址，因此没有下载链接。"),
+    a.official ? [field("官方仓库地址", place), acts(button("复制地址", () => copyOut(place, "官方仓库地址已复制。"), { "data-k": "about-copy" }))] : p("这一份程序里没有写官方仓库的地址，不能提供下载链接。"),
     a.source ? null : p("这一份程序里没有写对应源码的地址。从别人那里得到程序的，可以向他索取这一版的源码，许可要求他提供。"),
-    a.download || a.source ? hint("只有点了上面的链接，才会用浏览器打开外部网页。打开本页、查看许可、复制地址，都只在本机。") : null);
+    a.download || a.source ? hint("只有点了上面的链接才会联网，由浏览器打开。") : null);
 };
 
 const licence = (a) => section("licence", "许可",
@@ -29,7 +29,7 @@ const licence = (a) => section("licence", "许可",
   p(`${a.name}是自由软件，依 GNU Affero General Public License 第 3 版发布，仅第 3 版（AGPL-3.0-only）。你可以照这份许可使用、研究、修改、再分发，也可以收费。`),
   p(`在法律准许的范围内，${a.name}不附带任何担保。各项条件以许可全文为准。`),
   p("版权人另给了两条附加许可，只放宽：你导出的网页书里带着的样式和脚本，可以随书自由转给别人；和微软的几个组件合用时，不必给出它们的源码。"),
-  hint("随程序附带的第三方组件，各按自己的许可。下面三份从本机读取，断网也能查看。"),
+  hint("随附的第三方组件各按自己的许可。下面三份从本机读取。"),
   a.texts.map((t) => lazyFold(`about-${t.id}`, t.name, () => talk(`/about/text?id=${encodeURIComponent(t.id)}`),
     (got) => [got.text ? el("pre", { class: "said fulltext", tabindex: "0", role: "region", "aria-label": got.name }, got.text) : p(got.why, { class: "bad" }), got.text ? hint(`文件是${t.where}。`) : null])));
 

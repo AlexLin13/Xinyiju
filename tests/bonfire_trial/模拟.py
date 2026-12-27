@@ -33,7 +33,7 @@ EMPTY = "空架首办"
 OFFICIAL, OFFICIAL_ID = "api." + "anthropic.com", "anthropic"
 WATCHED = "走查.txt"  # 运行夹里有它，页面就多开一个只在本机的调试口，给自动走查用
 APART = "独立一套"  # 独立环境放在用户目录里的这个夹
-KEY = "sk" + "-fakeMONI0123456789abcdef"  # 给人往钥匙小窗里填的假钥匙，哪里都不认
+KEY = "sk" + "-fakeMONINOTREAL0123456789abcdef"  # 给人往钥匙小窗里填的假钥匙，哪里都不认
 PARTS = ("家", "AppData", "Local", "临时", "凭据")
 # 初态只存书架、设置、凭据替身，和模拟服务的收件簿：派生以后件数接着往下数，两端仍一件对一件
 SAVED = ("家/新译局书架", "Local/新译局第二代", "凭据", "服务/实收/收件簿.jsonl")

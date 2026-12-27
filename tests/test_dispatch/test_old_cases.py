@@ -221,13 +221,13 @@ class TestWhatReachesTheModel(StagedBook):
             return casebook.for_overview(self.store), [h["why"] for h in casebook._allowed(self.store)[1]]
         self.assertEqual(told(), ({"old_cases": [FIRST]}, []))
         for problem, patch in (("外送禁用", mock.patch.object(self.store, "get_book_meta", return_value={
-                                   **self.store.get_book_meta(), "selected_connector_name": "deepseek"})),
+                                   **self.store.get_book_meta(), "selected_connector_name": "api"})),
                                ("识书没有办成", mock.patch.object(casebook, "scouted", return_value=None))):
             with patch:
                 got, why = told()
                 self.assertEqual(got, {})
                 self.assertIn(problem, why[0])
-        self.store.conn.execute("UPDATE book_meta SET selected_connector_name = 'deepseek'")
+        self.store.conn.execute("UPDATE book_meta SET selected_connector_name = 'api'")
         with self.assertRaisesRegex(casebook.CaseError, "外送禁用"):
             casebook.grant(self.store, self.library, ["C0001"], [])
         self.store.conn.execute("UPDATE book_meta SET selected_connector_name = 'fake_front'")

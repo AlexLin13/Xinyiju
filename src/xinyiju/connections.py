@@ -40,11 +40,12 @@ CAPACITY = ("context_tokens", "max_output_tokens", "image_tokens")  # 正整数�
 RATE_KEYS = ("input", "output", "cache_read", "cache_write", "cache_write_1h")  # 每百万 Token 几块；缓存写分五分钟（cache_write）和一小时两档
 RATE_ABOUT = ("currency", "conditions", "checked", "source")  # 这个价是哪种币（空着是美元）、适用什么条件、哪天确认的、从哪里抄的
 RATE_MORE = ("effective", "expires", "tiers", "batch")  # 哪天起、到哪天止（写年-月-日）；按整件总输入分的档；批处理的价，只作资料
-FORMAT = 2  # 连接表和服务说明的格式版。1 是 v1.0.0 的：没有版次以外的新项，照旧读，头一次写时换过来
+FORMAT = 2  # 连接表和服务说明的格式版；别的号一概不读、不改
 VERSIONS = {"anthropic": "2023-06-01", "openai": "v1", "gemini": "v1beta", "deepseek": "v1"}  # 没写协议版本的就是这一版
 # 型号资料里后添的几项，空的都是不知道。含义见 docs/architecture.md
 IMAGE_KEYS, CACHE_KEYS = ("formats", "max_count", "max_edge", "rule"), ("mode", "min_tokens", "marks", "ttls")
-BATCH_KEYS = ("can", "max_items", "max_bytes", "wait_hours", "with_cache")
+BATCH_ADDED = ("max_batches", "queue_tokens", "queue_items", "keep_days")  # 先前的连接表里没有这几项
+BATCH_KEYS = ("can", "max_items", "max_bytes", "wait_hours", "with_cache", *BATCH_ADDED)
 CACHE_MODES, TTLS = ("marker", "auto", "none"), ("5m", "1h")  # 要写标记才缓存、对方自动缓存、没有缓存
 FORMATS = ("image/png", "image/jpeg", "image/gif", "image/webp")
 _OLD_FACTS = ("sees_images", *CAPACITY)
@@ -56,6 +57,10 @@ _LOOPBACK = ("localhost", "127.0.0.1", "::1")
 _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}")
 _MONEY = re.compile(r"[0-9]{1,6}(\.[0-9]{1,8})?")
 _thread_lock = threading.RLock()
+
+
+BATCH_WORDS = {"max_items": "一批最多几条", "max_bytes": "一批最多多少字节", "wait_hours": "多久没办完就过期", "with_cache": "折扣能不能和缓存叠着算",
+               "max_batches": "同时最多几批", "queue_tokens": "排队 Token 额度", "queue_items": "排队条数额度", "keep_days": "结果留存几天"}
 
 
 class ConnectionProblem(ValueError):
@@ -71,8 +76,13 @@ def _model(name: str, sees: bool | None, context: int | None, output: int | None
            **more: Any) -> dict[str, Any]:
     made = {"name": name, "sees_images": sees, "context_tokens": context, "max_output_tokens": output, "image_tokens": image, **_blank(),
             "basis": basis, "trust": trust}
+    note = more.pop("queue_note", "")
     for key, value in more.items():
         made[key] = {**made[key], **value} if isinstance(value, dict) else value
+    if made["batch"]["can"]:  # 空着的每一项都写明是页上没写，不让人以为是没有限制
+        gaps = "、".join(words for key, words in BATCH_WORDS.items() if made["batch"][key] is None)
+        made["basis"] += ("；批处理资料照官方页 2026-12-27 核对" + (f"，页上没写{gaps}" if gaps else "") + f"；排队额度照最低付费档填{note}，"
+                          "同一型号还有别的书、别的程序在排队的，本机看不见")
     return made
 
 
@@ -81,9 +91,18 @@ _RUN = "本机随附的接口说明（2026-12-10 版）；2026-12-25 真跑两�
 _OPENAI = "型号名和容量没有逐项对过官方文档，容量取保守值，未真验"
 _GEMINI = "型号名和容量没有对过官方文档，未真验"
 _DEEPSEEK = "2026-12-24 查官方文档核定（见 deepseek.py 开头），未真验调用"
-# 缓存和批处理出自同一份随附说明，真跑没有用到过；它自己写明最短前缀要对过官方页再用。批处理能不能和缓存叠着打折没有写清
+# 批处理照各家官方页核过写明的数，页上没写明的空着；随账号档位变的排队额度按型号填最低付费档
+_BATCH: dict[str, dict[str, Any]] = {
+    "anthropic": {"can": True, "max_items": 100_000, "max_bytes": 256_000_000, "wait_hours": 24, "queue_items": 200_000, "keep_days": 29},
+    "openai": {"can": True, "max_items": 50_000, "max_bytes": 200_000_000, "wait_hours": 24, "keep_days": 30},
+    "gemini": {"can": True, "max_bytes": 2_000_000_000, "wait_hours": 48, "max_batches": 100},
+}
+_INPUT = "，按排队中的输入 Token 合计"
+_MAYBE_INPUT = "，页上没写照输入还是照合计算，这里照输入算，是推测"
+# 缓存出自本机随附的接口说明，真跑没有用到过；它自己写明最短前缀要对过官方页再用
+_BATCH["anthropic"]["with_cache"] = True  # 官方批处理页写明两种折扣可以叠加
 _CLAUDE: dict[str, Any] = {"images": {"rule": "patch28"}, "cache": {"mode": "marker", "min_tokens": 512, "marks": 4, "ttls": ["5m", "1h"]},
-                           "batch": {"can": True, "max_items": 100_000, "max_bytes": 256_000_000, "wait_hours": 24}}
+                           "batch": _BATCH["anthropic"]}
 
 OFFICIAL: dict[str, dict[str, Any]] = {
     "anthropic": {"label": "Anthropic 官方", "protocol": "anthropic", "base": "https://api.anthropic.com/v1", "models": [
@@ -92,19 +111,35 @@ OFFICIAL: dict[str, dict[str, Any]] = {
         _model("claude-haiku-5-5", True, 1_000_000, 128_000, 4784, _SKILL, "bundled", thinking="disabled", **_CLAUDE),
     ]},
     "openai": {"label": "OpenAI 官方", "protocol": "openai", "base": "https://api.openai.com/v1", "models": [
-        _model("gpt-5.4-2026-03-05", True, 400_000, 128_000, 2500, _OPENAI, thinking="effort_none", images={"rule": "patch32"}),
+        _model("gpt-5.4-2026-03-05", True, 400_000, 128_000, 2500, _OPENAI, thinking="effort_none", images={"rule": "patch32"},
+               # https://developers.openai.com/api/docs/models/gpt-5.4，Build 档 Batch queue limit
+               batch={**_BATCH["openai"], "queue_tokens": 3_000_000}, queue_note=_INPUT),
         # mini 一类按倍数另算，没有把握，不给公式
-        _model("gpt-5.4-mini-2026-03-17", True, 400_000, 128_000, None, _OPENAI + "；看图最多记几个 Token 不知道", thinking="effort_none"),
+        _model("gpt-5.4-mini-2026-03-17", True, 400_000, 128_000, None, _OPENAI + "；看图最多记几个 Token 不知道", thinking="effort_none",
+               # https://developers.openai.com/api/docs/models/gpt-5.4-mini，同上
+               batch={**_BATCH["openai"], "queue_tokens": 20_000_000}, queue_note=_INPUT),
     ]},
     "gemini": {"label": "Google Gemini 官方", "protocol": "gemini", "base": "https://generativelanguage.googleapis.com/v1beta", "models": [
-        _model("gemini-3.1-pro-preview", True, 1_048_576, 65_536, 1120, _GEMINI, thinking="level_low"),
-        _model("gemini-3-flash-preview", True, 1_048_576, 65_536, 1120, _GEMINI, thinking="level_minimal"),
+        _model("gemini-3.1-pro-preview", True, 1_048_576, 65_536, 1120, _GEMINI, thinking="level_low",
+               # https://aistudio.google.com/docs/rate-limits，Batch API 第 1 档
+               batch={**_BATCH["gemini"], "queue_tokens": 5_000_000}, queue_note=_MAYBE_INPUT),
+        _model("gemini-3-flash-preview", True, 1_048_576, 65_536, 1120, _GEMINI, thinking="level_minimal",
+               batch={**_BATCH["gemini"], "queue_tokens": 3_000_000}, queue_note="（页上第 1 档没有列这个型号，照同页 Flash 各行里最低的填，是推测）" + _MAYBE_INPUT),
     ]},
     "deepseek": {"label": "DeepSeek 官方", "protocol": "deepseek", "base": "https://" + deepseek.HOST, "models": [
         _model(m.name, m.limits.sees_images, m.limits.context_tokens, m.limits.max_output_tokens,
                deepseek.IMAGE_TOKENS if m.limits.sees_images else None, _DEEPSEEK, "doc", thinking="disabled", aliases=[m.version])
         for m in deepseek.MODELS.values()
     ]},
+}
+# 下面三样是程序核过才写的，读者改不了，资料文件也带不进来。加一家、加一个型号要连着核过的依据一起加
+# 协议 → 型号 → 附加系数最坏是十分之几：官方地址上能证明一件最多花多少的，金额保护只对它们开放，见 money_guard
+PROVEN: dict[str, dict[str, int]] = {"anthropic": {"claude-opus-5-6": 11, "claude-sonnet-5-6": 11}}
+MARKED_CACHE = ("anthropic",)  # 核过断点怎样写、怎样收费的协议，见 cache_policy
+# 协议 → 每分钟额度写在哪几个标头里、几时回满是写时刻还是写还要多久，见 api_pace
+PACE_HEADERS: dict[str, dict[str, Any]] = {
+    "anthropic": {"left": "anthropic-ratelimit-{dashed}-remaining", "limit": "anthropic-ratelimit-{dashed}-limit", "reset": "anthropic-ratelimit-{dashed}-reset", "clock": True},
+    "openai": {"left": "x-ratelimit-remaining-{kind}", "limit": "x-ratelimit-limit-{kind}", "reset": "x-ratelimit-reset-{kind}", "clock": False},
 }
 # 官方地址上、预置表里没列、名字整个对上的几个型号，思考怎样关（出处同上面各家）。容量照样要读者自己填。别处地址上叫同样名字的不认
 _KNOWN: dict[str, dict[str, str]] = {
@@ -181,20 +216,6 @@ def strict_json(text: str) -> Any:
     return json.loads(text, object_pairs_hook=pairs, parse_constant=never)
 
 
-def _upgraded(data: dict[str, Any]) -> dict[str, Any]:
-    """v1.0.0 的表换成现在的样子：只补版次和各项的来处，认不得的项、地址、价、选择原样留着，缺的事实还是缺着。
-
-    读者把预置里有的数清成空的，也是他改的：记在他名下，不拿预置的数填回去。
-    """
-    made = {**data, "version": FORMAT, "connections": {}}
-    for cid, entry in data["connections"].items():
-        preset = {m["name"]: m for m in OFFICIAL.get(cid, {}).get("models", ())}
-        models = [{**m, "from": dict.fromkeys((k for k in _OLD_FACTS if m[k] is not None or preset.get(m["name"], {}).get(k) is not None), "reader")
-                   if m["basis"] == "你填的" else {}} for m in entry["models"]]
-        made["connections"][cid] = {**entry, "models": models}
-    return made
-
-
 def _read() -> dict[str, Any]:
     path = home() / FILE
     broken = ConnectionProblem(f"连接表“{FILE}”读不出来或者内容不对。没有动它，也没有当成空表。请把它改好，或者挪走以后重新填连接")
@@ -214,7 +235,9 @@ def _read() -> dict[str, Any]:
         data = strict_json(text)
         assert type(data["version"]) is int and data["version"] >= 1
         if data["version"] > FORMAT:
-            raise _Clash(f"连接表“{FILE}”是更新的程序写的（格式 {data['version']}），这一版认不全，没有读，也不会改它。请用新一点的程序打开")
+            raise _Clash(f"连接表“{FILE}”的格式是 {data['version']}，不是这个版本的程序写的，没有读取，也不会改动。请用写入它的那个版本打开，或者把它移走以后重新填写连接")
+        if data["version"] < FORMAT:
+            raise _Clash(f"连接表“{FILE}”是格式 {data['version']}，这一版读不了，没有读，也不会改它。请把它挪走以后重新填连接")
         assert type(data["next"]) is int and isinstance(data["rates"], dict)
         for cid, entry in data["connections"].items():
             assert "/" not in cid and entry["protocol"] in PROTOCOLS and isinstance(entry["label"], str)
@@ -223,10 +246,10 @@ def _read() -> dict[str, Any]:
             names = [m["name"] for m in entry["models"]]
             if twice := sorted({n for n in names if names.count(n) > 1}):
                 raise _Clash(f"连接表“{FILE}”里 {cid} 这条连接有重名的型号：{'、'.join(twice)}。说不清该用哪一份，没有替你合并，也没有动它。请留下对的那一份")
-        if data["version"] != FORMAT:
-            return _upgraded(data)
         for entry in data["connections"].values():
             for m in entry["models"]:
+                if isinstance(m.get("batch"), dict):  # 后添的几项没写就是不知道
+                    m["batch"] = {**dict.fromkeys(BATCH_ADDED), **m["batch"]}
                 mine, told = m.get("from") or {}, {k: m[k] for k in _NEW_FACTS if k in m}
                 assert isinstance(mine, dict) and set(mine) <= set(FACTS) & set(m) and _more_facts(told, entry["protocol"], m["name"]) == told
         return data
@@ -248,31 +271,10 @@ def _writing() -> Iterator[dict[str, Any]]:
                 data = _read()
                 was = copy.deepcopy(data)
                 yield data
-                if data != was or not _is_current(folder / FILE):  # 没有变就不写；旧格式的顺手换过来
-                    _keep_old(folder)
+                if data != was:  # 没有变就不写
                     _replace(folder, data)
             finally:
                 _unlock(guard)
-
-
-def _is_current(path: Path) -> bool:
-    try:
-        return json.loads(path.read_text(encoding="utf-8")).get("version") == FORMAT
-    except FileNotFoundError:
-        return False
-
-
-def _keep_old(folder: Path) -> None:
-    """要盖掉的是旧格式的，先照原字节另存一份，名字带校验值，读回来对过才往下走。旧程序认得它，改回原名就能用。"""
-    path = folder / FILE
-    if not path.exists() or _is_current(path):
-        return
-    raw = path.read_bytes()
-    kept = folder / f"连接.旧版-{hashlib.sha256(raw).hexdigest()[:16]}.json"
-    if not kept.exists():
-        _put(folder, kept, raw)
-    if kept.read_bytes() != raw:
-        raise ConnectionProblem(f"连接表的旧版备份“{kept.name}”和原件对不上，没有改连接表")
 
 
 def _lock(guard: Any) -> None:
@@ -455,7 +457,7 @@ def _more_facts(raw: dict[str, Any], protocol: str, name: str) -> dict[str, Any]
             raise ConnectionProblem(f"型号 {name} 的批处理，can 和 with_cache 只能是真、假、空")
         if box["can"] is False and any(box[k] is not None for k in BATCH_KEYS[1:]):
             raise ConnectionProblem(f"型号 {name} 写了没有批处理，就不能再写它的限制")
-        made["batch"] = {**box, **{k: _whole(box[k], f"批处理的 {k}") for k in ("max_items", "max_bytes", "wait_hours")}}
+        made["batch"] = {**box, **{k: _whole(box[k], f"批处理的 {k}") for k in BATCH_KEYS if k not in ("can", "with_cache")}}
     return made
 
 
@@ -582,8 +584,8 @@ def snapshot(ref: str) -> dict[str, Any] | None:
 
 
 def intact(note: dict[str, Any]) -> bool:
-    """书里那一份和它自己的摘要对不对得上。v1.0.0 的没有版次也没有摘要，不核；有版次却没了摘要的算对不上。"""
-    return ("format" not in note and "digest" not in note) or note.get("digest") == digest(note)
+    """书里那一份和它自己的摘要对不对得上；没有摘要的算对不上。"""
+    return note.get("digest") == digest(note)
 
 
 def essence(note: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -592,15 +594,8 @@ def essence(note: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def same_service(one: dict[str, Any] | None, other: dict[str, Any] | None) -> bool:
-    """两份说明发出去是不是一回事。有一份是 v1.0.0 的，比两边都有的那几项和实际会发的思考字段。"""
-    a, b = essence(one), essence(other)
-    if a is None or b is None or ("format" in a) == ("format" in b):
-        return a == b
-    from . import api_protocols
-
-    new = a if "format" in a else b
-    return (all(a[k] == b[k] for k in a.keys() & b.keys()) and api_protocols.thinking(a) == api_protocols.thinking(b)
-            and new["protocol_version"] == VERSIONS[new["protocol"]] and not new["params"])
+    """两份说明发出去是不是一回事。"""
+    return essence(one) == essence(other)
 
 
 def _today() -> date:
@@ -616,10 +611,11 @@ _FACT_WORDS = {"context_tokens": "一次能装的 Token", "max_output_tokens": "
 _PRICE_WORDS = {"input": "输入价", "output": "输出价", "cache_read": "缓存读价", "cache_write": "缓存写价（五分钟）", "cache_write_1h": "缓存写价（一小时）"}
 
 
-def changes(was: dict[str, Any], now: dict[str, Any] | None, *, prices: bool = True) -> list[dict[str, Any]]:
+def changes(was: dict[str, Any], now: dict[str, Any] | None, *, prices: bool = True, batch: bool = True) -> list[dict[str, Any]]:
     """签过的 was 和此刻的 now 比，会挡住新件的差异：换了接收方或协议、能力变紧、调价、过期。放宽了的、头一回填上的不算。
 
     now 为空（连接或者型号已经从这台电脑上删了）没有新消息可比，只看签过的价过没过期。prices 为假的不比价，由别处核。
+    batch 为假的是这本书不拿它走批处理：批处理的资料和价变了，管不到它。
     """
     out: list[dict[str, Any]] = []
 
@@ -639,14 +635,31 @@ def changes(was: dict[str, Any], now: dict[str, Any] | None, *, prices: bool = T
                 continue
             if old is not None and (new is None or (new > old if key == "image_tokens" else new < old)):
                 say("facts", key, old, new, f"{words}从 {old} 变成 {'不知道' if new is None else new}")
-        if "format" in was:
-            _new_facts_changed(was, now, say)
+        if batch:
+            _batch_changed(was.get("batch") or {}, now.get("batch") or {}, say)
+        _new_facts_changed(was, now, say)
         if prices:
-            _price_changed(was.get("rates") or {}, now.get("rates") or {}, say)
+            _price_changed(was.get("rates") or {}, now.get("rates") or {}, say, batch)
     price = (now or {}).get("rates") or was.get("rates")
     if expired(price):
         say("price", "expires", price["expires"], _today().isoformat(), f"价只管到 {price['expires']}，已经过期，要先在“模型服务”里重新核过价")
     return out
+
+
+_BATCH_LIMITS = {"max_items": "一批最多几条", "max_bytes": "一批最多多少字节", "wait_hours": "一批多久没办完就过期（小时）", "max_batches": "同时最多几批"}
+
+
+def _batch_changed(was: dict[str, Any], now: dict[str, Any], say: Any) -> None:
+    """只比管得住能不能交的几项。留存天数和排队额度只影响说明和接力，不拦。"""
+    if was.get("can") is True and now.get("can") is not True:
+        say("facts", "batch.can", True, now.get("can"), "现在写着没有批处理" if now.get("can") is False else "有没有批处理变成不知道")
+        return
+    if was.get("with_cache") is True and now.get("with_cache") is not True:
+        say("facts", "batch.with_cache", True, now.get("with_cache"), "批处理折扣不再写着能和缓存叠着算")
+    for key, words in _BATCH_LIMITS.items():
+        old, new = was.get(key), now.get(key)
+        if old is not None and (new is None or new < old):
+            say("facts", f"batch.{key}", old, new, f"{words}从 {old} 变成 {'不知道' if new is None else new}")
 
 
 def _new_facts_changed(was: dict[str, Any], now: dict[str, Any], say: Any) -> None:
@@ -677,7 +690,7 @@ def _new_facts_changed(was: dict[str, Any], now: dict[str, Any], say: Any) -> No
         say("facts", "cache.ttls", was["cache"]["ttls"], now["cache"]["ttls"], f"缓存不再有 {'、'.join(gone)} 这一档期限")
 
 
-def _price_changed(was: dict[str, Any], now: dict[str, Any], say: Any) -> None:
+def _price_changed(was: dict[str, Any], now: dict[str, Any], say: Any, batch: bool = True) -> None:
     if not was or not now:
         return
     if (old := was.get("currency") or "USD") != (new := now.get("currency") or "USD"):
@@ -688,6 +701,15 @@ def _price_changed(was: dict[str, Any], now: dict[str, Any], say: Any) -> None:
             say("price", key, old, new, f"{words}从 {old} 变成 {new}")
     if _plain_tiers(was) != _plain_tiers(now):
         say("price", "tiers", was.get("tiers"), now.get("tiers"), "阶梯价变了")
+    if not batch:
+        return
+    batch_was, batch_now = was.get("batch") or {}, now.get("batch") or {}
+    for key, words in _PRICE_WORDS.items():
+        old, new = batch_was.get(key), batch_now.get(key)
+        if old and new and Decimal(old) != Decimal(new):
+            say("price", f"batch.{key}", old, new, f"批处理的{words}从 {old} 变成 {new}")
+    if batch_was.get("with_cache") is True and batch_now and batch_now.get("with_cache") is not True:
+        say("price", "batch.with_cache", True, batch_now.get("with_cache"), "批处理价不再写着能和缓存叠着算")
 
 
 def _plain_tiers(price: dict[str, Any]) -> list[Any]:
@@ -700,6 +722,12 @@ def tier(price: dict[str, Any] | None, sent: int) -> dict[str, Any] | None:
         return price
     fits = [t for t in price["tiers"] if sent > t["above"]]
     return price if not fits else {**{k: v for k, v in price.items() if k not in RATE_KEYS}, **{k: v for k, v in fits[-1].items() if k != "above"}}
+
+
+def batch_price(price: dict[str, Any] | None) -> dict[str, Any] | None:
+    """走批处理的一件照哪份价记：只有填过的批处理价。没填就是空，不拿平时价顶替，也不照折扣去算。"""
+    found = (price or {}).get("batch")
+    return None if not found else {**{k: found[k] for k in RATE_KEYS if found.get(k)}, "currency": (price or {}).get("currency") or "USD", "办理方式": "批处理"}
 
 
 def price_gaps(note: dict[str, Any], caching: bool) -> list[str]:
@@ -759,7 +787,11 @@ def _clean_rates(values: dict[str, Any]) -> dict[str, Any]:
         elif key == "batch":
             if not isinstance(value, dict) or not isinstance(value.get("with_cache"), (bool, type(None))):
                 raise ConnectionProblem("批价要写价和 with_cache（能不能和缓存叠着算：真、假、空）")
-            more[key] = {**_amounts({k: v for k, v in value.items() if k != "with_cache"}, "批价"), "with_cache": value.get("with_cache")}
+            priced = _amounts({k: v for k, v in value.items() if k != "with_cache" and v not in (None, "")}, "批价")
+            if priced:
+                more[key] = {**priced, "with_cache": value.get("with_cache")}
+            elif value.get("with_cache") is not None:
+                raise ConnectionProblem("只写了批价能不能叠缓存，没有写批价")
         elif key in RATE_ABOUT:
             text = value.strip() if isinstance(value, str) else ""
             if not text or len(text) > 120 or any(ord(c) < 32 for c in text):
@@ -971,7 +1003,7 @@ def preview_update(given: Any) -> dict[str, Any]:
     doc, data = _document(given), _read()
     was = _mark(data)
     rows, kept = _apply(data, doc)
-    return {"rows": rows, "kept": kept, "source": doc["source"], "checked": doc["checked"], "effective": doc["effective"], "trust": doc["trust"],
+    return {"rows": rows, "kept": kept, "source": doc["source"], "checked": doc["checked"], "effective": doc["effective"], "trust": doc["trust"], "mine": doc["mine"],
             "token": _mark([was, doc])[:12]}
 
 

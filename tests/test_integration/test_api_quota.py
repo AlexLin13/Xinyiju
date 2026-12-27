@@ -22,7 +22,7 @@ class TestSmallQuota(ApiBookCase):
     def test_sixty_pages_to_the_quote_without_a_single_429(self) -> None:
         self.service.quota = QUOTA
         folder = self.shelf / "长"
-        self.tell("委托", self.pdf, folder, "--型号", self.ref["甲家"], "--上限", "100M", "--试读", 1, code=7)
+        self.tell("委托", self.pdf, folder, "--型号", self.ref["甲家"], "--上限", "100M", "--试读", 1, "--批处理", "都即时", code=7)
         begun = len(self.heard)
 
         def loosen(_request) -> None:  # 第九件到了，就是等过了；往下照平常的

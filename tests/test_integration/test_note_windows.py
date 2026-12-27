@@ -281,7 +281,7 @@ class TestFrontWindowChanged(WindowCase):
         self.assertEqual(self.item()["state"], "未到")
         offer = app_annex.offer(self.store, "AI 注")
         self.assertEqual([(x["step"], x["order"], x["units"]) for x in offer["items"]], [("分窗统筹", "np_w02", ["w02"])])
-        for words in ("第 2 窗起要重办", "译文后来改过", "前面的几窗照用，不重付", "最多再占"):
+        for words in ("第 2 窗起要重办", "译文后来改过", "前面的几窗沿用，不重复计费", "最多再预留"):
             self.assertIn(words, offer["words"])
         with self.assertRaises(cm.StaleConfirmation):
             app_annex.accept(self.store, "AI 注", "000000000000")

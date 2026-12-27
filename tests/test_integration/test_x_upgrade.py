@@ -1,10 +1,9 @@
-"""挑刺：程序升级、换了运行库以后，先前办完的、断在半路的书还续得了。五页主例，真页图，合起来约十秒。"""
+"""挑刺：换了排版号、换了运行库以后，办完的、断在半路的书还续得了。五页主例，真页图，合起来约十秒。"""
 
 from __future__ import annotations
 
 import unittest
 import zlib
-from dataclasses import asdict
 from types import SimpleNamespace
 from unittest import mock
 
@@ -12,8 +11,6 @@ from tests import helpers
 from tests.e_publish_books import FIVE, open_translated, publish
 from tests.r_books import FiveCase
 from xinyiju import e_publish, page_images, r_edit, r_make
-
-ADDED_SINCE = {"zoom_min_side_ratio"}  # 造旧书那时的 PageImageConfig 里没有的
 
 
 class Killed(BaseException):
@@ -38,7 +35,7 @@ class TestTheNextUpgrade(FiveCase):
             self.assertEqual(publish(store).web_version, "v0001")
 
     def test_the_same_picture_packed_by_another_zlib_is_the_same_picture(self) -> None:
-        """换一版 Python，zlib 压出来的字节就可能不同，画面一点没变：老书照样改得了、出得了。"""
+        """换一版 Python，zlib 压出来的字节就可能不同，画面一点没变：书照样改得了、出得了。"""
         store = open_translated(self, FIVE, published=True)
         r_edit.edit(store, [self.look(store, next(iter(self.seen(store))), "改了一句。")])
         packed = {k: getattr(zlib, k) for k in ("crc32", "decompress")} | {"compress": lambda data, level=9: zlib.compress(data, 6)}
